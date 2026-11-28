@@ -814,6 +814,52 @@ static int lw_stream(const char *line, long at_ms, char *url, int n)
 	return p->stream(H->account(), id, at_ms, url, n);
 }
 
+static int lw_signin(int pn, LIB_ACCOUNT *a, const char *password, char *why, int wn)
+{
+	const LIB_PLATFORM *p = pn > 0 ? lib_platform(pn - 1) : 0;
+	LIB_REQ r;
+	char *d = 0;
+	long len = 0;
+	int status = 0, ok, i;
+	if (!H || !p) {
+		lt_s(why, 0, wn, "no platform chosen");
+		return 0;
+	}
+	if (!a->server[0] || !a->user[0]) {
+		lt_s(why, 0, wn, "give the server and the user");
+		return 0;
+	}
+	a->token[0] = a->uid[0] = 0;
+	if (p->signin(a, password, H->version, &r) < 0) {
+		lt_s(why, 0, wn, "the name or password is too long");
+		return 0;
+	}
+	H->busy(1);
+	ok = H->http(a->server, &r, 16384, &d, &len, &status, why, wn);
+	H->busy(0);
+	for (i = 0; i < (int)sizeof(r.body); i++)
+		r.body[i] = 0;			/* (the password not left in memory) */
+	if (!ok)
+		return 0;
+	if (status == 401 || status == 403)
+		lt_s(why, 0, wn, "the name or password is wrong");
+	else if (status != 200) {
+		int k = lt_s(why, 0, wn, "the server answered ");
+		lt_n(why, k, wn, status);
+	} else if (!p->signed_in(a, d, len))
+		lt_s(why, 0, wn, "the server's answer isn't one EPlay reads");
+	H->release(d);
+	if (!a->token[0])
+		return 0;
+	if (open_) {
+		depth = 0;
+		ask(tab, 0, 0, 0);
+		slider();
+		again();
+	}
+	return 1;
+}
+
 /* at the start of LIBRARY.OVL's text (libovl/ovl.ld), where the program
    looks for it */
 __attribute__((section(".libovl"), used))
@@ -825,6 +871,6 @@ const LIBOVL libwin_table = {
 	"0.0",
 #endif
 	"Jellyfin",
-	lw_init, lw_open, lw_close, lw_sized, lw_draw, lw_click, lw_key, lw_scroll, lw_step, lw_stream
+	lw_init, lw_open, lw_close, lw_sized, lw_draw, lw_click, lw_key, lw_scroll, lw_step, lw_stream, lw_signin
 };
 

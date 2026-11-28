@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include "tos.h"
 #include "gem.h"
 #include "ui.h"
 #include "ovl.h"
@@ -346,6 +347,19 @@ int libh_url(const char *line, long at_ms, char *url, int n, char *err, int en)
 		return 0;
 	}
 	return 1;
+}
+
+int libh_signin(int plat, LIB_ACCOUNT *a, const char *password, char *why, int wn)
+{
+	if (!a->device[0]) {
+		/* this Atari's name to the server, made once: the server lists
+		   its devices by it */
+		snprintf(a->device, sizeof(a->device), "atari-%08lx",
+			 (unsigned long)tos_ms() * 2654435761UL ^ (unsigned long)a ^ (unsigned long)desk_w << 20);
+	}
+	if (!load(why, wn))
+		return 0;
+	return L->signin(plat, a, password, why, wn);
 }
 
 int libh_is_open(void)

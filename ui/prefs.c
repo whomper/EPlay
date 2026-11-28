@@ -28,6 +28,7 @@
 #include "alert.h"
 #include "midiplay.h"
 #include "lib.h"
+#include "libhost.h"
 
 static int output = OUT_AUTO;
 static int volume = VOL_FULL, volume_saved = VOL_FULL;	/* the bar's (0 to VOL_FULL), saved at the end */
@@ -567,6 +568,15 @@ int settings_midi(void)
 	return has_midi(MIDI_SYNTH) ? MIDI_SYNTH : MIDI_PORT;
 }
 static char d_gate[sizeof(gate)], d_port[6];
+/* the Library page (decided 28 Nov 2026): the platform, the server, the
+   user, the password (for Sign in only: never kept), the MP3's bit rate.
+   Sign in works on a copy, taken on OK */
+static short d_lplat, d_lkbps;
+static LIB_ACCOUNT d_lacct;
+static char d_lpass[64], d_lstate[24];
+static const char *const lplat_lab[] = { "None", "Jellyfin" };
+static const char *const lkbps_lab[] = { "128 kbit/s", "192 kbit/s", "320 kbit/s" };
+static const int lkbps_v[] = { 128, 192, 320 };
 static short f_port;
 
 static void page_playing(SETTINGS *s, short x, short y, void *user)
@@ -603,6 +613,54 @@ static void page_stations(SETTINGS *s, short x, short y, void *user)
 	f_port = set_field(s, (short)(x + 10), set_y(s, 2), d_port, 5, '9');
 }
 
+static void lib_state(void)
+{
+	snprintf(d_lstate, sizeof(d_lstate), "%s", d_lacct.token[0] ? "Signed in" : "Not signed in");
+}
+
+static void lib_signin(SETTINGS *s, void *user)
+{
+	char why[96];
+	(void)s, (void)user;
+	if (!d_lplat) {
+		alert(1, "[1][Choose the library's platform first.][ OK ]");
+		return;
+	}
+	/* (the server as typed, without a / at its end) */
+	{
+		size_t n = strlen(d_lacct.server);
+		while (n && d_lacct.server[n - 1] == '/')
+			d_lacct.server[--n] = 0;
+	}
+	if (libh_signin(d_lplat, &d_lacct, d_lpass, why, sizeof(why))) {
+		elog("Settings: signed in to the library as %s", d_lacct.user);
+		snprintf(d_lstate, sizeof(d_lstate), "Signed in");
+	} else {
+		elog("Settings: the library's sign-in refused: %s", why);
+		snprintf(d_lstate, sizeof(d_lstate), "Not signed in");
+		alert(1, "[3][Not signed in: %.60s.][ OK ]", why);
+	}
+	memset(d_lpass, 0, sizeof(d_lpass));
+}
+
+static void page_library(SETTINGS *s, short x, short y, void *user)
+{
+	(void)y;
+	(void)user;
+	set_text(s, x, set_y(s, 0), "Platform:");
+	set_popup(s, (short)(x + 10), set_y(s, 0), 12, lplat_lab, 2, &d_lplat);
+	set_text(s, x, set_y(s, 2), "Server:");
+	set_long(s, (short)(x + 10), set_y(s, 2), d_lacct.server, 30, (short)(sizeof(d_lacct.server) - 1), 0);
+	set_text(s, x, set_y(s, 3), "User:");
+	set_long(s, (short)(x + 10), set_y(s, 3), d_lacct.user, 20, (short)(sizeof(d_lacct.user) - 1), 0);
+	set_text(s, x, set_y(s, 4), "Password:");
+	set_long(s, (short)(x + 10), set_y(s, 4), d_lpass, 20, (short)(sizeof(d_lpass) - 1), '*');
+	set_button(s, (short)(x + 10), set_y(s, 5), 10, "Sign in", lib_signin, 0);
+	set_text(s, (short)(x + 22), set_y(s, 5), d_lstate);
+	set_text(s, x, set_y(s, 7), "Its MP3 for the Falcon:");
+	set_radio(s, x, set_y(s, 8), 12, lkbps_lab, 3, &d_lkbps);
+}
+
 static void page_files(SETTINGS *s, short x, short y, void *user)
 {
 	(void)y;
@@ -628,7 +686,7 @@ static int check(SETTINGS *s, void *user)
 void prefs_dialog(void)
 {
 	static const SET_PAGE pages[] = { { "Playing", page_playing }, { "Stations", page_stations },
-					   { "Files", page_files } };
+					   { "Library", page_library }, { "Files", page_files } };
 	SET_DEF d;
 	long pv;
 	int eff = settings_output();
@@ -639,14 +697,43 @@ void prefs_dialog(void)
 	d_log = (short)log_on;
 	snprintf(d_gate, sizeof(d_gate), "%s", gate);
 	snprintf(d_port, sizeof(d_port), "%ld", gateport > 0 ? gateport : 8580L);
+	d_lplat = (short)(libplat >= 0 && libplat <= 1 ? libplat : 0);
+	d_lacct = libacct;
+	d_lkbps = (short)(libacct.kbps == 128 ? 0 : libacct.kbps == 320 ? 2 : 1);
+	memset(d_lpass, 0, sizeof(d_lpass));
+	lib_state();
 	memset(&d, 0, sizeof(d));
 	d.title = "Settings";
 	d.pages = pages;
-	d.npages = 3;
+	d.npages = 4;
 	d.height = 19;
 	d.check = check;
-	if (!settings_dialog(&d))
+	if (!settings_dialog(&d)) {
+		memset(d_lpass, 0, sizeof(d_lpass));
 		return;
+	}
+	memset(d_lpass, 0, sizeof(d_lpass));
+	{
+		/* the library: a key kept only for the server and user it was
+		   given for */
+		LIB_ACCOUNT a = d_lacct;
+		size_t k = strlen(a.server);
+		while (k && a.server[k - 1] == '/')
+			a.server[--k] = 0;
+		if (strcmp(a.server, libacct.server) || strcmp(a.user, libacct.user)) {
+			if (strcmp(a.token, libacct.token) == 0)
+				a.token[0] = a.uid[0] = 0;	/* (changed, not signed in again) */
+		}
+		a.kbps = lkbps_v[d_lkbps];
+		if (d_lplat != libplat || memcmp(&a, &libacct, sizeof(a))) {
+			libplat = d_lplat;
+			libacct = a;
+			urls_dirty = 1;
+			save();
+			elog("Settings: the library %s, %s", lplat_lab[libplat],
+			     libacct.token[0] ? "signed in" : "not signed in");
+		}
+	}
 	pv = d_port[0] ? atol(d_port) : 8580;
 	if (strcmp(d_gate, gate) || pv != gateport) {
 		snprintf(gate, sizeof(gate), "%s", d_gate);

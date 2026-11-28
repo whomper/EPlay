@@ -28,6 +28,11 @@ void libh_step(void);
    0 with err (LIBRARY.OVL loaded for it if it wasn't) */
 int libh_url(const char *line, long at_ms, char *url, int n, char *err, int en);
 
+/* Settings' Sign in (LIBRARY.OVL loaded for it): 1 with a's uid and key
+   set, 0 with why; a's device named first if it has none */
+#include "lib.h"
+int libh_signin(int plat, LIB_ACCOUNT *a, const char *password, char *why, int wn);
+
 /* main.c's, for the window: the list replaced or added to (played from
    its first row when replaced) */
 void main_list_changed(int replaced);
