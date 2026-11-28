@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 AERA | Erez Yaary
+"""lib_test.py - EPlay's library (LIBRARY.OVL, ui/libhost.c) in Hatari
+against a stand-in Jellyfin server of this repo's on 127.0.0.1, through
+common's fakesting as stream_test.py's stations. EPlay alone (guidelines
+1.2: the stand-in is this repo's, no other program of the family).
+
+  python3 tests/hatari/lib_test.py WORK [CASE...] [SPEC]
+
+The account is in EPLAY.INF as a sign-in leaves it (LIBRARY=1, the server,
+the user's id and the key); the stand-in answers only that key.
+
+Cases:
+  play    a saved playlist of two library songs (jellyfin:<id> lines, as
+          EPlay writes them): the first plays from the stand-in's
+          /Audio/<id>/stream.mp3 with the key as ApiKey, its end is the
+          song's end (not a lost connection: no connecting again), the
+          second follows; the tone without a gap, the key nowhere in the
+          log
+  window  File > Library... by its keys (Shift+Control+L), Down and Return
+          open the first artist, Down and Return play its album: EPlay's
+          list replaced by the album's two songs, the first playing
+"""
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOP = os.path.join(HERE, "..", "..")
+sys.path.insert(0, os.path.join(TOP, "common", "tools"))
+sys.path.insert(0, HERE)
+import machines  # noqa: E402
+from natfeats import natfeats  # noqa: E402
+from play_test import cmd, wait_line, REC_RATE  # noqa: E402
+from stream_test import analyse, said  # noqa: E402
+
+CASES = ["play", "window"]
+UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
+ARTIST = "aa00000000000000000000000000000a"
+ALBUM = "bb00000000000000000000000000000b"
+SONGS = ["cc000000000000000000000000000001", "cc000000000000000000000000000002"]
+SECS = 7                                # (each song's length)
+
+
+class Jellyfin(threading.Thread):
+    """the stand-in: Jellyfin's answers as libjf.c asks for them"""
+
+    def __init__(self, mp3):
+        super().__init__(daemon=True)
+        self.mp3 = mp3
+        self.sock = socket.socket()
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(4)
+        self.port = self.sock.getsockname()[1]
+        self.log = []
+
+    def run(self):
+        while True:
+            try:
+                c, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.serve, args=(c,), daemon=True).start()
+
+    def item(self, kind, i, name, **more):
+        d = {"Name": name, "Id": i, "Type": kind, "ServerId": "rig", "ImageTags": {}}
+        d.update(more)
+        return d
+
+    def answer(self, path, head):
+        if path.startswith("/Audio/"):
+            m = re.match(r"/Audio/([0-9a-f]+)/stream\.mp3\?(.*)", path)
+            if not m or ("ApiKey=" + KEY) not in m.group(2) or m.group(1) not in SONGS:
+                return 401, "text/plain", b"no"
+            return 200, "audio/mpeg", self.mp3
+        if ('Token="%s"' % KEY) not in head:
+            return 401, "text/plain", b"no"
+        if path.startswith("/Artists/AlbumArtists"):
+            items = [self.item("MusicArtist", ARTIST, "Test Card")]
+        elif "AlbumArtistIds=" + ARTIST in path:
+            items = [self.item("MusicAlbum", ALBUM, "Signals", AlbumArtist="Test Card", ProductionYear=2025,
+                               ChildCount=2)]
+        elif "ParentId=" + ALBUM in path:
+            items = [self.item("Audio", s, "Song %d" % (k + 1), AlbumArtist="Test Card", Album="Signals",
+                               RunTimeTicks=SECS * 10 ** 7, IndexNumber=k + 1) for k, s in enumerate(SONGS)]
+        else:
+            items = []
+        return 200, "application/json", json.dumps({"Items": items, "TotalRecordCount": len(items),
+                                                    "StartIndex": 0}).encode()
+
+    def serve(self, c):
+        try:
+            req = b""
+            while b"\r\n\r\n" not in req and len(req) < 8192:
+                d = c.recv(1024)
+                if not d:
+                    return
+                req += d
+            head = req.split(b"\r\n\r\n")[0].decode(errors="replace")
+            line = head.split("\r\n")[0]
+            path = line.split()[1] if len(line.split()) > 1 else "/"
+            self.log.append(line)
+            status, kind, body = self.answer(path, head)
+            c.sendall(("HTTP/1.0 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" %
+                       (status, "OK" if status == 200 else "Refused", kind, len(body))).encode())
+            for k in range(0, len(body), 4096):
+                c.sendall(body[k:k + 4096])
+        except OSError:
+            pass
+        finally:
+            c.close()
+
+
+def run(work, case, spec):
+    w = os.path.join(work, spec.replace(":", "-") + "-" + case)
+    shutil.rmtree(w, ignore_errors=True)
+    hd = os.path.join(w, "hd")
+    os.makedirs(hd)
+    bin_dir = os.environ.get("EPLAY_RIG_BIN") or os.path.join(TOP, "binary")
+    shutil.copy(os.path.join(bin_dir, "eplay.prg"), os.path.join(hd, "eplay.prg"))
+    shutil.copy(os.path.join(bin_dir, "library.ovl"), os.path.join(hd, "library.ovl"))
+    shutil.copy(os.path.join(HERE, "build", "LAUNCH.PRG"), hd)
+    wav, mp3 = os.path.join(w, "tone.wav"), os.path.join(w, "tone.mp3")
+    subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", wav, "synth", str(SECS), "sine", "1000",
+                    "sine", "1500", "remix", "1", "2", "gain", "-6"], check=True)
+    subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "192", "--cbr", wav, mp3], check=True)
+    jf = Jellyfin(open(mp3, "rb").read())
+    jf.start()
+    with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
+        fh.write("LIBRARY=1\r\nLIBSERVER=http://127.0.0.1:%d\r\nLIBUSER=listener\r\nLIBUID=%s\r\nLIBKEY=%s\r\n"
+                 "LIBDEVICE=atari-rig\r\nLIBKBPS=192\r\nLOG=1\r\nWINDOW=87,89,472,251\r\n\r\n" % (jf.port, UID, KEY))
+    if case == "play":
+        with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
+            fh.write("#EXTM3U\r\n")
+            for k, s in enumerate(SONGS):
+                fh.write("#EXTINF:%d,Test Card - Song %d\r\njellyfin:%s\r\n" % (SECS, k + 1, s))
+    with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
+        fh.write(("C:\\LIB.M3U" if case == "play" else "") + "\r\n")
+    natfeats(hd)
+    m = machines.Machine(spec, hd)
+    net = m.network(40000)
+    margs = m.args()
+    rec = os.path.join(w, "rec.wav")
+    with open(os.path.join(m.home, ".config", "hatari", "hatari.cfg"), "w") as fh:
+        fh.write("[Sound]\nszYMCaptureFileName = %s\n" % rec)
+    fifo, log = os.path.join(w, "cmd.fifo"), os.path.join(w, "hatari.log")
+    shots = os.path.join(w, "shots")
+    os.makedirs(shots)
+    args = ["hatari"] + margs + net + ["--sound", str(REC_RATE), "--fast-boot", "yes", "--natfeats", "yes",
+                                          "--cmd-fifo", fifo, "--screenshot-dir", shots, "--log-level", "warn",
+                                          "--statusbar", "no", "--auto", "C:\\LAUNCH.PRG"]
+    env = m.env()
+    x = None
+    if case == "window":
+        disp = ":%d" % (60 + os.getpid() % 30)
+        x = machines.xvfb(disp)
+        env = m.env(dict(os.environ, DISPLAY=disp, SDL_VIDEODRIVER="x11"))
+    p = subprocess.Popen(args, env=env, stdout=open(log, "w"), stderr=subprocess.STDOUT)
+    try:
+        if not wait_line(log, lambda l: l.startswith("LAUNCH shel_write"), 120):
+            return False, m.describe(), "the launcher never ran"
+        if case == "window":
+            def xdo(*a):
+                return subprocess.run(["xdotool", *a], env=env, capture_output=True, text=True).stdout
+            wait_line(log, lambda l: l.startswith("EPLAY window"), 60)
+            time.sleep(4)
+            win = ""
+            for _ in range(50):
+                win = (xdo("search", "--name", "Hatari") or xdo("search", "--class", "hatari")).split()
+                if win:
+                    break
+                time.sleep(0.2)
+            xdo("windowfocus", win[0])
+            xdo("keydown", "shift")
+            xdo("keydown", "ctrl")
+            time.sleep(0.3)
+            xdo("key", "--delay", "120", "l")
+            time.sleep(0.3)
+            xdo("keyup", "ctrl")
+            xdo("keyup", "shift")
+            for _ in range(60):             # (the window's rows asked for)
+                if any("/Artists/AlbumArtists" in r for r in jf.log):
+                    break
+                time.sleep(0.5)
+            time.sleep(2)
+            cmd(fifo, "hatari-shortcut", "screenshot")
+            for want in ("AlbumArtistIds=", "ParentId="):
+                xdo("key", "--delay", "150", "Down")
+                time.sleep(0.8)
+                xdo("key", "--delay", "150", "Return")
+                for _ in range(60):
+                    if any(want in r for r in jf.log):
+                        break
+                    time.sleep(0.5)
+                time.sleep(2)
+                cmd(fifo, "hatari-shortcut", "screenshot")
+        cmd(fifo, "hatari-shortcut", "recsound")
+        played = wait_line(log, said, 120)
+        if not played or not played.startswith("EPLAY playing"):
+            return False, m.describe(), (played or "nothing played") + "; asked: " + " | ".join(jf.log[-4:])
+        time.sleep(5)
+        cmd(fifo, "hatari-shortcut", "recsound")
+        if case == "play":
+            # (the second song after the first's end)
+            wait_line(log, lambda l: l.startswith("EPLAY playing") and "Song 2" in l, SECS + 40)
+        time.sleep(1)
+        cmd(fifo, "hatari-shortcut", "screenshot")
+        text = open(log, errors="replace").read()
+        plays = [l for l in text.split("\n") if l.startswith("EPLAY playing")]
+        ok, what, gaps = analyse(rec, 0, 4)
+        streams = [r for r in jf.log if "/Audio/" in r]
+        elog = ""
+        for name in ("EPLAY.LOG", "eplay.log"):
+            if os.path.exists(os.path.join(hd, name)):
+                elog = open(os.path.join(hd, name), errors="replace").read()
+        note = "%s; %d played (%s); %d streams asked" % (what, len(plays), " / ".join(
+            l.split("|")[0][len("EPLAY playing: "):].strip() for l in plays), len(streams))
+        ok = ok and gaps == 0 and streams and all("ApiKey=" + KEY in r for r in streams)
+        if KEY in elog or KEY in text:
+            ok, note = False, note + "; THE KEY IS IN THE LOG"
+        if "connecting again" in elog:
+            ok, note = False, note + "; a song's end taken for a lost connection"
+        if case == "play":
+            ok = ok and len(plays) >= 2 and "Song 1" in plays[0] and "Song 2" in plays[1] and \
+                "the song's stream ended" in elog
+        else:
+            ok = ok and len(plays) >= 1 and "Song 1" in plays[0] and \
+                any("ParentId=" + ALBUM in r for r in jf.log)
+        return ok, m.describe(), note
+    finally:
+        p.kill()
+        p.wait()
+        jf.sock.close()
+        if x:
+            x.kill()
+
+
+def main():
+    work = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "/tmp/eplay-lib")
+    cases = [a for a in sys.argv[2:] if a in CASES] or CASES
+    specs = [a for a in sys.argv[2:] if a not in CASES] or [machines.ERZ_MACHINE]
+    nvdi_src = os.environ.get("AERA_NVDI", os.path.join(os.path.expanduser("~"), ".aera", "nvdi", "x"))
+    if specs == [machines.ERZ_MACHINE] and os.path.exists(os.path.join(nvdi_src, "auto", "nvdi.prg")):
+        os.environ.update(machines.erz_env())
+    failed = 0
+    for spec in specs:
+        for case in cases:
+            ok, desc, note = run(work, case, spec)
+            print("%-4s %s on %s: %s" % ("ok" if ok else "FAIL", case, desc, note))
+            sys.stdout.flush()
+            failed += not ok
+    print("all passed" if not failed else "%d failed" % failed)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
