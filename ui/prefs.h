@@ -96,4 +96,13 @@ void settings_set_url_typed(const char *t);
 const char *settings_find(void);
 void settings_set_find(const char *f);
 
+/* the library (LIBRARY=, LIBSERVER=, LIBUSER=, LIBUID=, LIBKEY=, LIBDEVICE=,
+   LIBKBPS=): the platform, 0 none, else lib_platform(n - 1); the account
+   (lib.h's), changed in place, then settings_lib_changed */
+#include "lib.h"
+int settings_libplat(void);
+void settings_set_libplat(int p);
+LIB_ACCOUNT *settings_lib(void);
+void settings_lib_changed(void);
+
 #endif

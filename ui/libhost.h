@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 AERA | Erez Yaary */
+/*
+ * libhost.h - the library window in EPlay (libhost.c): LIBRARY.OVL loaded
+ * the first time it is wanted, its GEM window, and what the overlay asks
+ * of the program (src/libovl.h's LIBHOST).
+ */
+#ifndef EPLAY_LIBHOST_H
+#define EPLAY_LIBHOST_H
+
+#include "gem.h"
+
+/* the list's line of a library song ("jellyfin:<id>"): 1 if p is one */
+int libh_is_line(const char *p);
+/* File > Library...: the window opened, or brought to the top; 0 with the
+   alert shown when it can't be (no platform chosen, no LIBRARY.OVL) */
+int libh_open(void);
+void libh_close(void);
+int libh_is_open(void);
+/* from the main loop: 1 when the message, the key or the click was the
+   library window's (handled) */
+int libh_message(short *msg);
+int libh_key(const AEVENT *ev);
+int libh_button(const AEVENT *ev);
+/* a turn's background work: the rows it waits for fetched */
+void libh_step(void);
+/* a library song's address to play from (at_ms on): 1 with it in url,
+   0 with err (LIBRARY.OVL loaded for it if it wasn't) */
+int libh_url(const char *line, long at_ms, char *url, int n, char *err, int en);
+
+/* main.c's, for the window: the list replaced or added to (played from
+   its first row when replaced) */
+void main_list_changed(int replaced);
+
+#endif

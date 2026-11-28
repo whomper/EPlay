@@ -3536,6 +3536,21 @@ common's `charset.c` holds that the library doesn't call (the link fails
 if anything kept needs more). 24 KB for the 68000, 23 KB for the
 ColdFire.
 
+EPlay's side (`ui/libhost.c`): File > Library... (Shift+Control+L,
+greyed with Platform: None) loads LIBRARY.OVL the first time and opens
+the window at the desk's right; it stays loaded. A request is sent over
+HTTP/1.0 (so never chunked, though a chunked answer is read) with
+Connection: close, the answer read whole up to 256 KB. Nothing it sends is
+logged, and the stream's address is logged without its query, so the key
+never reaches EPLAY.LOG. A song in the list keeps the title, artist,
+album and length it came with (`list_set_tags`), so it is never opened to
+be read. As it plays, its address is made then (the overlay is loaded for
+it if a saved playlist holds songs and the window was never opened); it
+plays as a station does, but its end is the song's end, not a lost
+connection (`play_net_song`), and its length shows on the bar. Not yet:
+seeking in a song (a new request from `StartTimeTicks`), and the
+pictures.
+
 A song in EPlay's list is the line `jellyfin:<id>`. The server, the user
 and the key come from Settings when it plays, so a saved playlist never
 carries them; only the key the sign-in gave is kept (in EPLAY.INF), never

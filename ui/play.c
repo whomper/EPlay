@@ -353,6 +353,7 @@ static long rate, out_rate, len_ms, file_size;
 static int net;
 static long net_pend_at, net_pend_n;	/* the first audio, read with the probe: in fbuf */
 int play_net_lost;		/* the connection ended: play_step connects again */
+static int net_song;		/* a library's song: its end is the end (play_net_song) */
 static unsigned char *fbuf;	/* the file's first bytes, fpos..fend */
 static long fpos, fend;
 static MP3PARSE parse;		/* the tick's */
@@ -1653,6 +1654,7 @@ int play_open(const char *path, char *err, int n)
 		}
 	}
 	net = surl_is(path);
+	net_song = 0;
 	if (net) {
 		/* a station: connected and its answer read (Esc stops it), the
 		   first few KB of its audio for the probe; no tags, no length,
@@ -1695,7 +1697,11 @@ int play_open(const char *path, char *err, int n)
 	cmp_wav = 0;
 #endif
 	pcm_got = 0;
-	elog("open %s (%ld bytes)", path, file_size);
+	{
+		/* (an address without its query: a library's key stays out of the log) */
+		const char *q = net ? strchr(path, '?') : 0;
+		elog("open %.*s (%ld bytes)", (int)(q ? q - path : (long)strlen(path)), path, file_size);
+	}
 	if (play_tags.title[0] || play_tags.artist[0] || play_tags.album[0] || play_tags.pic_end)
 		elog("tags: \"%s\", \"%s\", \"%s\"; album art %ld bytes%s", play_tags.title, play_tags.artist,
 		     play_tags.album, play_tags.pic_end - play_tags.pic_at, play_tags.pic_unsync ? " (unsynchronised)" : "");
@@ -3031,6 +3037,14 @@ long play_len_ms(void)
 	return len_ms;
 }
 
+void play_net_song(long ms)
+{
+	if (net) {
+		net_song = 1;
+		len_ms = ms;
+	}
+}
+
 /* CRASHAT=-ms (the rigs'): a routine of EPlay's on the VBL queue, off it
    again, then an illegal instruction at interrupt time (common's crash.c
    since 16 Nov 2026 lands none there: TOS's bombs, no file written) */
@@ -3253,6 +3267,13 @@ int play_step(int ms)
 #endif
 	net_titles();
 	chain_check();
+	if (net && net_song && play_net_lost && !src_done) {
+		/* (a library's song: the server closes at its end; what the
+		   queue holds plays, then the next) */
+		elog("the song's stream ended after %ld ms played", play_ms());
+		play_net_lost = 0;
+		src_done = 1;
+	}
 	if (net && play_net_lost && !src_done) {
 		/* the station's connection ended: again, every 2 s at most and
 		   five times, while the queue plays on from memory (the music

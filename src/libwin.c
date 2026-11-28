@@ -52,6 +52,13 @@ static char msg[160];			/* shown over the rows: an error, or "Not signed in" */
 
 /* ---- the little the C library would have given ---- */
 
+/* the platform in Settings, 0 none */
+static const LIB_PLATFORM *plat(void)
+{
+	int n = H ? H->platform() : 0;
+	return n > 0 ? lib_platform(n - 1) : 0;
+}
+
 static int slen(const char *s)
 {
 	int n = 0;
@@ -227,13 +234,13 @@ static char *fetch(LIB_REQ *r, long *len)
 static int signed_in(void)
 {
 	LIB_ACCOUNT *a = H->account();
-	return H->platform() && a->token[0] && a->server[0];
+	return plat() && a->token[0] && a->server[0];
 }
 
 /* rows from..from+n of query q into it; the number read, -1 on an error */
 static int get_rows(const LIB_QUERY *q, LIB_ITEM *it, int max, long *total)
 {
-	const LIB_PLATFORM *p = H->platform();
+	const LIB_PLATFORM *p = plat();
 	LIB_REQ r;
 	long len = 0;
 	char *d;
@@ -328,7 +335,7 @@ static void songs_of(const LIB_ITEM *it, int replace)
 		if (n <= 0)
 			break;
 		for (i = 0; i < n; i++) {
-			lib_line(H->platform(), page[i].id, line[i], LIB_ID + 16);
+			lib_line(plat(), page[i].id, line[i], LIB_ID + 16);
 			lp[i] = line[i];
 			ip[i] = &page[i];
 		}
@@ -350,7 +357,7 @@ static void song(const LIB_ITEM *it, int replace)
 	char line[LIB_ID + 16];
 	const char *lp[1];
 	const LIB_ITEM *ip[1];
-	lib_line(H->platform(), it->id, line, sizeof(line));
+	lib_line(plat(), it->id, line, sizeof(line));
 	lp[0] = line;
 	ip[0] = it;
 	H->list_set(lp, ip, 1, replace);
@@ -520,7 +527,7 @@ static void draw_row(long i, short y)
 	most = (short)((ww - tx - gap()) / H->cw);
 	{
 		char url[400];
-		if (!it->pic[0] || H->platform()->picture(H->account(), it->pic, px, url, sizeof(url)) < 0 ||
+		if (!it->pic[0] || plat()->picture(H->account(), it->pic, px, url, sizeof(url)) < 0 ||
 		    !H->picture(url, x, (short)(y + 2), px))
 			H->frame(x, (short)(y + 2), px, px);
 	}
@@ -802,7 +809,7 @@ static int lw_stream(const char *line, long at_ms, char *url, int n)
 {
 	char id[LIB_ID];
 	const LIB_PLATFORM *p = lib_line_id(line, id);
-	if (!p || !H || p != H->platform())
+	if (!p || !H || p != plat())
 		return -1;
 	return p->stream(H->account(), id, at_ms, url, n);
 }

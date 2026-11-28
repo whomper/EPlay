@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include "tos.h"
 #include "stream.h"
+#include "libhost.h"
 #include "list.h"
 #include "snd.h"
 #include "tags.h"
@@ -128,7 +129,7 @@ int list_add(const char *path)
 		const char *d = strrchr(p, '.');
 		static int dsp = -1;	/* _SND bit 3: the DSP (asked once: a Supexec) */
 		/* (a station, phase 7: its MP3 the DSP's too) */
-		if (surl_is(p) || (d && (d[1] | 0x20) == 'm' && (d[2] | 0x20) == 'p' && d[3] == '3' && !d[4])) {
+		if (surl_is(p) || libh_is_line(p) || (d && (d[1] | 0x20) == 'm' && (d[2] | 0x20) == 'p' && d[3] == '3' && !d[4])) {
 #ifdef EPLAY_FB
 			/* (the FireBee: its ColdFire decodes it, cmp3fb.c, a
 			   station's too: task 83) */
@@ -154,6 +155,18 @@ void list_set_title(int i, const char *t)
 	ENTRY *e = list_at(i);
 	if (e && t[0])
 		e->title = keep(t);
+}
+
+void list_set_tags(int i, const char *title, const char *artist, const char *album, long len_ms)
+{
+	ENTRY *e = list_at(i);
+	if (!e)
+		return;
+	e->title = keep(title);
+	e->artist = keep(artist);
+	e->album = keep(album);
+	e->len_ms = len_ms;
+	e->read = 1;
 }
 
 void list_remove(int i)
@@ -362,8 +375,9 @@ int list_step(int *row)
 		return 0;
 	e->read = 1;
 	*row = i;
-	if (surl_is(e->path))
-		return 1;		/* (a station: no tags nor length to read; it plays as it comes) */
+	if (surl_is(e->path) || libh_is_line(e->path))
+		return 1;		/* (a station: no tags nor length to read; it plays as it comes;
+					   a library's song: its tags came with it, list_set_tags) */
 	fh_ = Fopen(e->path, 0);
 	if (fh_ < 0) {
 		e->bad = 1;

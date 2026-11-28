@@ -92,7 +92,7 @@ static char set_first[80];
 
 static void *h_alloc(long n) { return malloc((size_t)n); }
 static void h_release(void *p) { free(p); }
-static const LIB_PLATFORM *h_platform(void) { return &lib_jellyfin; }
+static int h_platform(void) { return 1; }
 static LIB_ACCOUNT *h_account(void) { return &acct; }
 static void h_saved(void) {}
 static int h_http(const char *server, const LIB_REQ *r, long max, char **data, long *len, int *status, char *why,
