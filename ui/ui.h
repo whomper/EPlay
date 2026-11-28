@@ -31,6 +31,7 @@ void text_at(short x, short y, const char *s, long n, short cols, short flags);
 void clip_on(GRECT *r);
 void clip_off(void);
 void draw_forget(void);	/* the VDI's attributes not as draw.c left them (the About box) */
+void draw_forget_height(void);	/* ...nor the text's height (the file selectors) */
 void font_sys_push(void);
 void font_sys_pop(void);
 void *st_ram(long n);
