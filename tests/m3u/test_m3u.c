@@ -57,6 +57,12 @@ int main(void)
 		      "http://radio.example:8000/s.mp3|HTTPS://Secure.example/live|C:\\M\\A.MP3|C:\\M\\B.MP3"),
 	      "a station's address taken as it is");
 	check(!strcmp(names, "[Radio One][][][Tone]"), "its #EXTINF name with it, none where there is none");
+	/* a library's songs (28 Nov 2026): their lines as they are, a drive's
+	   path still a path */
+	check(!strcmp(read("jellyfin:0123456789abcdef0123456789abcdef\r\nc:\\A.MP3\r\n"
+			   "jellyfin:4f1c\r\n", "C:\\M\\"),
+		      "jellyfin:0123456789abcdef0123456789abcdef|c:\\A.MP3|jellyfin:4f1c"),
+	      "a library's song taken as it is");
 	m3u_rel("C:\\MUSIC\\LIVE\\A.MP3", "c:\\music\\", rel, sizeof(rel));
 	check(!strcmp(rel, "LIVE\\A.MP3"), "written relative where in the folder (the case aside)");
 	m3u_rel("D:\\X\\B.MP3", "C:\\MUSIC\\", rel, sizeof(rel));

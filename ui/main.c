@@ -914,9 +914,10 @@ static void m3u_add(const char *path, void *ctx)
 	int i;
 	(void)ctx;
 	i = list_add(path);
-	if (i >= 0 && surl_is(path) && m3u_extinf[0]) {
-		/* a station: its row named as the playlist names it (UTF-8
-		   where it is, as stations' lists are written) */
+	if (i >= 0 && (surl_is(path) || libh_is_line(path)) && m3u_extinf[0]) {
+		/* a station or a library's song: its row named as the
+		   playlist names it (UTF-8 where it is, as stations' lists
+		   are written) */
 		long ol;
 		char *a = has_8bit(m3u_extinf, (long)strlen(m3u_extinf)) ?
 			  cs_to_atari(m3u_extinf, (long)strlen(m3u_extinf), cs_id("utf-8"), &ol) : 0;

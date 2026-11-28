@@ -125,6 +125,24 @@ int m3u_read(const char *t, long n, const char *dir, void (*add)(const char *pat
 			continue;
 		}
 		{
+			/* a library's song (lib.h's "<tag>:<id>", a tag of two
+			   letters or more, decided 28 Nov 2026): as it is, the
+			   program knows its tags (a drive's "C:" is one letter) */
+			int c = 0;
+			while (c < k && t[a + c] >= 'a' && t[a + c] <= 'z')
+				c++;
+			if (c > 1 && c + 1 < k && t[a + c] == ':' && t[a + c + 1] != '/' && t[a + c + 1] != '\\') {
+				if (k < M3U_PATH) {
+					memcpy(path, t + a, (size_t)k);
+					path[k] = 0;
+					add(path, ctx);
+					files++;
+				}
+				m3u_extinf[0] = 0;
+				continue;
+			}
+		}
+		{
 			/* a URL: "x://" (but not a drive, "C:\") */
 			int c = 0;
 			while (c < k && t[a + c] != ':' && t[a + c] != '\\' && t[a + c] != '/')
