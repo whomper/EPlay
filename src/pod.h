@@ -20,7 +20,7 @@
 
 #include "rss.h"
 
-#define POD_MAX 64			/* podcasts */
+#define POD_MAX 48			/* podcasts (the window's rows held: LW_CACHE) */
 #define POD_HEARD 1024			/* episodes remembered (the oldest go first) */
 
 typedef struct {

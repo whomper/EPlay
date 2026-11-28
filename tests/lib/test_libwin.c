@@ -92,7 +92,8 @@ static char set_first[80];
 
 static void *h_alloc(long n) { return malloc((size_t)n); }
 static void h_release(void *p) { free(p); }
-static int h_platform(void) { return 1; }
+static int plat_now = 1;
+static int h_platform(void) { return plat_now; }
 static LIB_ACCOUNT *h_account(void) { return &acct; }
 static void h_saved(void) {}
 static int h_http(const char *server, const LIB_REQ *r, long max, char **data, long *len, int *status, char *why,
@@ -151,20 +152,75 @@ static int h_list_set(const char *const *lines, const LIB_ITEM *const *items, in
 		snprintf(set_first, sizeof(set_first), "%s", lines[0]);
 	}
 	for (i = 0; i < n; i++)
-		check("each line is the song's", !strncmp(lines[i], "jellyfin:", 9) && !strcmp(lines[i] + 9, items[i]->id));
+		check("each line is the song's", (!strncmp(lines[i], "jellyfin:", 9) && !strcmp(lines[i] + 9, items[i]->id)) ||
+						      (!strncmp(lines[i], "podcast:http", 12) && items[i]->kind == LK_EPISODE));
 	set_calls++;
 	set_total += n;
 	return 1;
 }
 static void h_shut(void) { shut_ = 1; }
-static long h_load(const char *name, char **data) { (void)name; *data = 0; return -1; }
-static int h_save(const char *name, const char *data, long n) { (void)name, (void)data, (void)n; return 1; }
+/* the files beside EPlay, in memory */
+static char f_shows[8192], f_heard[8192];
+static long n_shows = -1, n_heard = -1;
+static int fetches;
+static char last_fetch[400];
+
+static long h_load(const char *name, char **data)
+{
+	const char *t = !strcmp(name, "PODCASTS.TXT") ? f_shows : f_heard;
+	long n = !strcmp(name, "PODCASTS.TXT") ? n_shows : n_heard;
+	*data = 0;
+	if (n < 0)
+		return -1;
+	*data = malloc((size_t)n + 1);
+	memcpy(*data, t, (size_t)n);
+	(*data)[n] = 0;
+	return n;
+}
+
+static int h_save(const char *name, const char *data, long n)
+{
+	char *t = !strcmp(name, "PODCASTS.TXT") ? f_shows : f_heard;
+	if (n >= 8192)
+		return 0;
+	memcpy(t, data, (size_t)n);
+	t[n] = 0;
+	if (!strcmp(name, "PODCASTS.TXT"))
+		n_shows = n;
+	else
+		n_heard = n;
+	return 1;
+}
+
+static const char feed_txt[] =
+	"<rss><channel><title>Retro Talk</title>"
+	"<item><title>Episode 2</title><enclosure url=\"https://cdn.test/e2.mp3\" type=\"audio/mpeg\"/>"
+	"<guid>g2</guid><pubDate>Fri, 27 Nov 2026 10:00:00 GMT</pubDate><itunes:duration>58:10</itunes:duration></item>"
+	"<item><title>A video</title><enclosure url=\"https://cdn.test/v.mp4\" type=\"video/mp4\"/></item>"
+	"<item><title>Episode 1</title><enclosure url=\"https://cdn.test/e1.mp3\" type=\"audio/mpeg\"/>"
+	"<guid>g1</guid><pubDate>Fri, 20 Nov 2026 10:00:00 GMT</pubDate></item>"
+	"</channel></rss>";
+static const char found_txt[] =
+	"[{\"url\":\"https://found.test/feed\",\"title\":\"Found One\",\"subscribers\":12},"
+	"{\"url\":\"ftp://no.test/x\",\"title\":\"Not one\"},{\"title\":\"No address\"}]";
+
 static int h_fetch(const char *url, long max, int (*piece)(void *, const char *, long), void *ud, char *why, int wn)
 {
-	(void)url, (void)max, (void)piece, (void)ud;
-	snprintf(why, (size_t)wn, "no network in the test");
-	return 0;
+	const char *t = strstr(url, "gpodder.net/search.json?q=") ? found_txt : feed_txt;
+	long n = (long)strlen(t), k;
+	(void)max;
+	fetches++;
+	snprintf(last_fetch, sizeof(last_fetch), "%s", url);
+	if (fail_now) {
+		snprintf(why, (size_t)wn, "no route");
+		return 0;
+	}
+	for (k = 0; k < n; k += 7)		/* (in pieces, as it comes) */
+		if (!piece(ud, t + k, n - k < 7 ? n - k : 7))
+			break;
+	return 1;
 }
+
 static void h_alert(const char *t) { alerts++; snprintf(alert_text, sizeof(alert_text), "%s", t); }
 static void h_busy(int on) { busy_ += on ? 1 : -1; }
 
@@ -221,7 +277,7 @@ static void t_basics(void)
 	char url[600];
 	check("init", L->init(&host));
 	L->open(&W, &Hh);
-	check("a size", W == 480 && Hh > 200 && Hh < 400);
+	check("a size", W == 560 && Hh > 200 && Hh < 400);
 	check("nothing fetched inside open", requests == 0);
 	paint();
 	settle();
@@ -303,7 +359,7 @@ static void t_open_play(void)
 		L->click((short)(W - 8 - 4 * 72 + 8 + 4), (short)(r * 16 + 4), 1, 0);
 	}
 	settle();
-	check("Open on an album", shows("MusicAlbum 002  \xAF  all 120") && shows("|...") && shows("Audio 000"));
+	check("Open on an album", shows("MusicAlbum 002  \xAF  all 120") && shows("Audio 000"));
 	set_calls = set_total = 0;
 	L->click(40, (short)row_y("Audio 004"), 2, 0);
 	check("a song added, not replaced", set_calls == 1 && set_total == 1 && set_replace_first == 0 &&
@@ -430,6 +486,80 @@ static void t_rough(void)
 	ok("20000 clicks, keys, scrolls and sizes at random over servers of every size");
 }
 
+static void t_podcasts(void)
+{
+	int r;
+	short pw, ph;
+	L->close();
+	plat_now = 0;			/* (no platform: Erez's choice, the window opens on Podcasts) */
+	L->open(&pw, &ph);
+	W = pw, Hh = ph;
+	L->sized(W, Hh);
+	settle();
+	check("no platform: the Podcasts tab", shows("Podcasts") && shows("No podcasts yet"));
+	key('h', 0);
+	{
+		const char *u = "ttps://feed.test/rss";
+		for (; *u; u++)
+			key(*u, 0);
+	}
+	key(13, 0x1c);
+	settle();
+	check("an address subscribed to, written", n_shows > 0 && strstr(f_shows, "https://feed.test/rss\t0\t"));
+	check("its row", shows("https://feed.test/rss"));
+	set_calls = set_total = 0;
+	L->click(40, (short)row_y("https://feed.test/rss"), 2, 0);
+	settle();
+	check("opened: its feed read", strstr(last_fetch, "https://feed.test/rss") != 0);
+	check("its MP3 episodes, the video left out", shows("Episode 2") && shows("Episode 1") && !shows("A video"));
+	check("new, its day, its length", shows("new \xFA 27 Nov 2026 \xFA 58:10"));
+	check("its title and newest day kept", strstr(f_shows, "\t20784\tRetro Talk") != 0);
+	L->click(40, (short)row_y("Episode 2"), 2, 0);
+	check("an episode added, not played", set_calls == 1 && set_replace_first == 0 &&
+						   !strcmp(set_first, "podcast:https://cdn.test/e2.mp3"));
+	paint();
+	for (r = 0; r < 64 && !strstr(screen[r], "|Played"); r++)
+		;
+	check("Played on this tab", r < 64);
+	L->click((short)(W - 140), (short)(r * 16 + 4), 1, 0);
+	paint();
+	check("marked played, written", shows("played \xFA 27 Nov") && n_heard > 0 && strstr(f_heard, "\tP"));
+	key(27, 1);			/* (back) */
+	settle();
+	key(27, 1);
+	settle();
+	check("back to the podcasts, by its title now", shows("Retro Talk"));
+	{
+		const char *u = "retro";
+		for (; *u; u++)
+			key(*u, 0);
+	}
+	key(13, 0x1c);
+	settle();
+	check("a name searched for", strstr(last_fetch, "gpodder.net/search.json?q=retro") != 0);
+	check("one found (an ftp one and one with no address left out)", shows("Found One") && !shows("Not one") &&
+										 !shows("No address"));
+	L->click(40, (short)row_y("Found One"), 2, 0);
+	settle();
+	check("subscribed to from the search", strstr(f_shows, "https://found.test/feed") && shows("Found One") &&
+							shows("Retro Talk"));
+	L->click(40, (short)row_y("Retro Talk"), 1, 0);
+	key(0, 0x53);			/* Del */
+	settle();
+	check("Del: unsubscribed", !strstr(f_shows, "feed.test/rss") && !shows("Retro Talk") && shows("Found One"));
+	fail_now = 1;
+	L->click(40, (short)row_y("Found One"), 2, 0);
+	settle();
+	check("a feed that doesn't come", shows("feed didn't come: no route"));
+	fail_now = 0;
+	L->close();
+	L->open(&pw, &ph);
+	settle();
+	check("the files read again: played kept", n_heard > 0);
+	plat_now = 1;
+	ok("Podcasts: no platform, subscribed by address and by name, episodes, added, played, Del");
+}
+
 int main(void)
 {
 	t_basics();
@@ -437,6 +567,7 @@ int main(void)
 	t_open_play();
 	t_tabs_find();
 	t_refusals();
+	t_podcasts();
 	t_rough();
 	return bad;
 }

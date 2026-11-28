@@ -17,13 +17,16 @@
  */
 #include "libovl.h"
 #include "libtext.h"
+#include "json.h"
+#include "rss.h"
+#include "pod.h"
 
 #define LW_CACHE 48			/* items held, around the rows shown */
 #define LW_DEPTH 3			/* tab, artist, album */
 #define LW_FIND 40
 #define LW_PAGE 50			/* songs asked for at a time to fill EPlay's list */
 #define LW_ROWS 7			/* rows in a new window */
-#define LW_COLS 60			/* its width, in characters */
+#define LW_COLS 70			/* its width, in characters */
 #define LW_ANSWER (256L * 1024)		/* the largest answer read */
 
 static const LIBHOST *H;
@@ -106,10 +109,17 @@ static int put_time(char *o, int k, int n, long ms)
 
 /* ---- the layout, in pixels from the work area's top left ---- */
 
-static const char *const tab_name[] = { "Artists", "Albums", "Playlists", "Songs" };
-#define NTABS 4
-static const char *const but_name[] = { "Open", "Play", "Add", "Close" };
-enum { B_OPEN, B_PLAY, B_ADD, B_CLOSE, NBUTS };
+static const char *const tab_name[] = { "Artists", "Albums", "Playlists", "Songs", "Podcasts" };
+#define NTABS 5
+#define TAB_POD 9			/* the Podcasts tab (not a platform's LQ_) */
+static int tab_of(int i) { return i < 4 ? LQ_ARTISTS + i : TAB_POD; }
+static int index_of(int t) { return t == TAB_POD ? 4 : t - LQ_ARTISTS; }
+static const char *const but_name[] = { "Open", "Play", "Add", "Played", "Close" };
+enum { B_OPEN, B_PLAY, B_ADD, B_PLAYED, B_CLOSE, NBUTS };
+/* (Played on the Podcasts tab only: the other tabs' four buttons from the
+   right as they were) */
+static int buts(void) { return tab == TAB_POD ? NBUTS : NBUTS - 1; }
+static int but_of(int i) { return buts() == NBUTS || i < B_PLAYED ? i : i + 1; }
 
 static short gap(void) { return H->cw; }
 static short bar_h(void) { return (short)(H->ch + 6); }
@@ -145,7 +155,7 @@ static short find_box_w(void)
 }
 
 static short but_w(void) { return (short)(8 * H->cw); }
-static short but_x(int i) { return (short)(ww - gap() - (NBUTS - i) * (but_w() + H->cw) + H->cw); }
+static short but_x(int i) { return (short)(ww - gap() - (buts() - i) * (but_w() + H->cw) + H->cw); }
 
 static short back_w(void) { return (short)(9 * H->cw); }
 
@@ -270,6 +280,302 @@ static void query_of(const LEVEL *l, LIB_QUERY *q, long start, int count)
 	q->count = count;
 }
 
+/* ---- the Podcasts tab (Erez, 28 Nov 2026: a tab as the others, one
+   list: the podcasts, a podcast's episodes; Find subscribes to an address
+   or searches for a name; Del unsubscribes) ---- */
+
+#define POD_SEARCH "https://gpodder.net/search.json?q="	/* (open, no key) */
+#define POD_FEED_MAX (4L * 1024 * 1024)	/* a feed read no further (its newest come first) */
+
+static POD *pod;			/* PODCASTS.TXT, PODHEARD.TXT; 0 until wanted */
+static RSS_EP *eps;			/* the rows' episodes or podcasts found (LW_CACHE) */
+static char showname[RSS_TEXT];		/* the podcast opened */
+
+static int starts(const char *s, const char *p)
+{
+	while (*p && *s == *p)
+		s++, p++;
+	return !*p;
+}
+
+static int pod_get(void)
+{
+	char *a = 0, *b = 0;
+	long an, bn;
+	if (pod)
+		return 1;
+	if (!(pod = H->alloc((long)sizeof(POD)))) {
+		say("There isn't the memory for the podcasts.", 0);
+		return 0;
+	}
+	an = H->load("PODCASTS.TXT", &a);
+	bn = H->load("PODHEARD.TXT", &b);
+	pod_read(pod, a, an < 0 ? 0 : an, b, bn < 0 ? 0 : bn);
+	H->release(a);
+	H->release(b);
+	return 1;
+}
+
+static void pod_save(void)
+{
+	long cap = 64L * 1024, n;
+	char *t;
+	if (!pod || !(pod->dirty_shows || pod->dirty_heard) || !(t = H->alloc(cap)))
+		return;
+	if (pod->dirty_shows && (n = pod_write_shows(pod, t, cap)) >= 0 && H->save("PODCASTS.TXT", t, n))
+		pod->dirty_shows = 0;
+	if (pod->dirty_heard && (n = pod_write_heard(pod, t, cap)) >= 0 && H->save("PODHEARD.TXT", t, n))
+		pod->dirty_heard = 0;
+	H->release(t);
+}
+
+/* days since 1 Jan 1970 as "27 Nov 2026" */
+static int put_day(char *o, int k, int n, long days)
+{
+	static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+	long z = days + 719468, era = z / 146097, doe = z - era * 146097;
+	long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	long doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+	long d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9, y = yoe + era * 400 + (m <= 2);
+	char mo[4];
+	mo[0] = months[3 * (m - 1)], mo[1] = months[3 * (m - 1) + 1], mo[2] = months[3 * (m - 1) + 2], mo[3] = 0;
+	k = lt_n(o, k, n, d);
+	k = lt_s(o, k, n, " ");
+	k = lt_s(o, k, n, mo);
+	k = lt_s(o, k, n, " ");
+	return lt_n(o, k, n, y);
+}
+
+static void item_clear(LIB_ITEM *it)
+{
+	char *c = (char *)it;
+	long i;
+	for (i = 0; i < (long)sizeof(*it); i++)
+		c[i] = 0;
+}
+
+/* a feed's episodes, as they come */
+typedef struct {
+	RSS rss;
+	int n;
+	long seen, newest;
+} FEEDREAD;
+
+static int on_episode(void *ud, const RSS_EP *ep)
+{
+	FEEDREAD *f = ud;
+	if (!ep->mp3)
+		return 1;		/* (AAC and video: not EPlay's) */
+	eps[f->n] = *ep;
+	if (ep->date > f->newest)
+		f->newest = ep->date;
+	return ++f->n < LW_CACHE;
+}
+
+static int on_piece(void *ud, const char *p, long n)
+{
+	return rss_feed(&((FEEDREAD *)ud)->rss, p, n);
+}
+
+/* a search's answer, collected whole (some KB) */
+typedef struct {
+	char *b;
+	long n, cap;
+} TEXTREAD;
+
+static int on_text(void *ud, const char *p, long n)
+{
+	TEXTREAD *t = ud;
+	long k;
+	for (k = 0; k < n && t->n < t->cap - 1; k++)
+		t->b[t->n++] = p[k];
+	t->b[t->n] = 0;
+	return t->n < t->cap - 1;
+}
+
+static void pod_search(void)
+{
+	char url[RSS_URL], why[96], key[16];
+	TEXTREAD t;
+	JS j;
+	int k = lt_s(url, 0, sizeof(url), POD_SEARCH), n = 0;
+	k = lib_enc(url, k, sizeof(url), asked);
+	t.cap = 128L * 1024;
+	t.n = 0;
+	if (k < 0 || !(t.b = H->alloc(t.cap))) {
+		say("The search is too long.", 0);
+		return;
+	}
+	t.b[0] = 0;
+	if (!H->fetch(url, t.cap, on_text, &t, why, sizeof(why))) {
+		H->release(t.b);
+		say("The podcasts' directory didn't answer: ", why);
+		return;
+	}
+	js_init(&j, t.b, t.n);
+	if (js_arr(&j))
+		while (js_item(&j) && n < LW_CACHE) {
+			RSS_EP *e = &eps[n];
+			item_clear(&cache[n]);
+			e->title[0] = e->url[0] = 0;
+			if (!js_obj(&j))
+				break;
+			while (js_key(&j, key, sizeof(key)))
+				if (seq(key, "title"))
+					js_text(&j, e->title, RSS_TEXT);
+				else if (seq(key, "url"))
+					js_str(&j, e->url, RSS_URL);
+				else
+					js_skip(&j);
+			if (j.bad)
+				break;
+			if (starts(e->url, "http") && e->title[0]) {
+				cache[n].kind = LK_FOUND;
+				scpy(cache[n].name, e->title, LIB_NAME);
+				scpy(cache[n].album, e->url, LIB_SUB);
+				n++;
+			}
+		}
+	H->release(t.b);
+	have = n;
+}
+
+/* the rows of the Podcasts tab: the podcasts, those found, or one's
+   episodes (all held: no more than LW_CACHE) */
+static void pod_rows(void)
+{
+	LEVEL *l = cur();
+	int i;
+	if (!pod_get())
+		return;
+	if (!cache && !(cache = H->alloc((long)LW_CACHE * (long)sizeof(LIB_ITEM)))) {
+		say("There isn't the memory for the library's rows.", 0);
+		return;
+	}
+	if (!eps && !(eps = H->alloc((long)LW_CACHE * (long)sizeof(RSS_EP)))) {
+		say("There isn't the memory for the episodes.", 0);
+		return;
+	}
+	base = 0;
+	have = 0;
+	if (!depth && asked[0])
+		pod_search();
+	else if (!depth) {
+		for (i = 0; i < pod->nshow && i < LW_CACHE; i++) {
+			LIB_ITEM *it = &cache[i];
+			item_clear(it);
+			it->kind = LK_PODCAST;
+			it->track = i;		/* (its place in pod) */
+			it->count = pod->show[i].fresh;
+			scpy(it->name, pod->show[i].title[0] ? pod->show[i].title : pod->show[i].url, LIB_NAME);
+		}
+		have = i;
+		if (!have)
+			say("No podcasts yet: type a podcast's name or its feed's address in Find, then Return.", 0);
+	} else {
+		/* a podcast opened: its feed read as far as its newest LW_CACHE */
+		POD_SHOW *sh;
+		FEEDREAD *f;
+		char why[96];
+		int si = 0, k;
+		for (k = 0; l->parent[k]; k++)
+			si = si * 10 + (l->parent[k] - '0');
+		if (si < 0 || si >= pod->nshow)
+			return;
+		sh = &pod->show[si];
+		if (!(f = H->alloc((long)sizeof(FEEDREAD)))) {
+			say("There isn't the memory to read the feed.", 0);
+			return;
+		}
+		rss_init(&f->rss, on_episode, f);
+		f->n = 0;
+		f->seen = sh->seen;
+		f->newest = 0;
+		if (!H->fetch(sh->url, POD_FEED_MAX, on_piece, f, why, sizeof(why)) && !f->n) {
+			H->release(f);
+			say("The podcast's feed didn't come: ", why);
+			l->total = 0;
+			return;
+		}
+		scpy(showname, f->rss.show.title[0] ? f->rss.show.title : sh->title, RSS_TEXT);
+		for (i = 0; i < f->n; i++) {
+			LIB_ITEM *it = &cache[i];
+			item_clear(it);
+			it->kind = LK_EPISODE;
+			it->count = pod_state(pod, &eps[i], sh->seen);
+			it->year = (int)eps[i].date;	/* (days, for put_day) */
+			it->len_ms = eps[i].len_ms;
+			scpy(it->name, eps[i].title, LIB_NAME);
+			scpy(it->artist, showname, LIB_SUB);
+		}
+		have = f->n;
+		{
+			int fresh = 0;
+			for (i = 0; i < f->n; i++)
+				fresh += cache[i].count == PE_NEW;
+			if (f->rss.show.title[0] && !seq(sh->title, f->rss.show.title)) {
+				scpy(sh->title, f->rss.show.title, RSS_TEXT);
+				pod->dirty_shows = 1;
+			}
+			if (f->newest > sh->seen) {
+				sh->seen = f->newest;	/* (new until it was looked at) */
+				pod->dirty_shows = 1;
+			}
+			sh->fresh = fresh;
+		}
+		H->release(f);
+		pod_save();
+		if (!have)
+			say("No episodes EPlay plays (MP3) in this feed.", 0);
+	}
+	l->total = have;
+	if (l->top >= l->total)
+		l->top = l->total > 0 ? l->total - 1 : 0;
+	slider();
+}
+
+/* an episode to EPlay's list ("podcast:<its address>"); replace: played
+   at once */
+static void episode(const LIB_ITEM *it, int replace)
+{
+	char line[RSS_URL + 16];
+	const char *lp[1];
+	const LIB_ITEM *ip[1];
+	long i = it - cache;
+	if (!eps || i < 0 || i >= have)
+		return;
+	lt_s(line, lt_s(line, 0, sizeof(line), "podcast:"), sizeof(line), eps[i].url);
+	lp[0] = line;
+	ip[0] = it;
+	H->list_set(lp, ip, 1, replace);
+}
+
+static void played(LIB_ITEM *it)
+{
+	long i = it - cache;
+	if (!pod || !eps || i < 0 || i >= have)
+		return;
+	pod_set(pod, eps[i].guid, -1);
+	it->count = PE_PLAYED;
+	pod_save();
+	again();
+}
+
+static void subscribe(const LIB_ITEM *it)
+{
+	long i = it - cache;
+	if (!pod_get() || !eps || i < 0 || i >= have)
+		return;
+	if (pod_add(pod, eps[i].url, eps[i].title) < 0)
+		H->alert("No more podcasts: remove one first.");
+	pod_save();
+	find[0] = asked[0] = 0;	/* (back to the podcasts, the new one with them) */
+	depth = 0;
+	ask(tab, 0, 0, 0);
+	slider();
+	again();
+}
+
 /* the cache filled around the rows shown */
 static void load(void)
 {
@@ -278,6 +584,14 @@ static void load(void)
 	long from = l->top - (LW_CACHE - rows_shown()) / 2, total = -1;
 	int n;
 	want = 0;
+	if (tab == TAB_POD) {
+		pod_rows();
+		return;
+	}
+	if (!plat()) {
+		say("Choose the library's platform in Settings, Library (the Podcasts tab needs none).", 0);
+		return;
+	}
 	if (!signed_in()) {
 		say("Not signed in: choose a server and sign in in Settings, Library.", 0);
 		return;
@@ -365,10 +679,15 @@ static void song(const LIB_ITEM *it, int replace)
 
 static void open_item(const LIB_ITEM *it)
 {
-	if (it->kind == LK_SONG || depth >= LW_DEPTH - 1)
+	if (it->kind == LK_SONG || it->kind == LK_EPISODE || depth >= LW_DEPTH - 1)
 		return;
 	depth++;
-	ask(LQ_IN, it->id, it->kind, it->name);
+	if (it->kind == LK_PODCAST) {
+		char ix[8];
+		lt_n(ix, 0, sizeof(ix), it->track);
+		ask(LQ_IN, ix, it->kind, it->name);
+	} else
+		ask(LQ_IN, it->id, it->kind, it->name);
 	slider();
 	again();
 }
@@ -390,8 +709,12 @@ static int can(int b, const LIB_ITEM *it)
 		return 1;
 	if (!it)
 		return 0;
+	if (b == B_PLAYED)
+		return it->kind == LK_EPISODE && it->count != PE_PLAYED;
+	if (it->kind == LK_PODCAST || it->kind == LK_FOUND)
+		return b == B_OPEN;	/* (a podcast opened; one found subscribed to) */
 	if (b == B_OPEN)
-		return it->kind != LK_SONG && depth < LW_DEPTH - 1;
+		return it->kind != LK_SONG && it->kind != LK_EPISODE && depth < LW_DEPTH - 1;
 	return it->kind != LK_ARTIST;	/* an artist is opened, not played */
 }
 
@@ -404,8 +727,14 @@ static void button(int b)
 		H->shut();
 		return;
 	}
-	if (b == B_OPEN)
+	if (b == B_PLAYED)
+		played(it);
+	else if (it->kind == LK_FOUND)
+		subscribe(it);
+	else if (b == B_OPEN)
 		open_item(it);
+	else if (it->kind == LK_EPISODE)
+		episode(it, b == B_PLAY);
 	else if (it->kind == LK_SONG)
 		song(it, b == B_PLAY);
 	else
@@ -416,7 +745,11 @@ static void button(int b)
    played, a song added */
 static void twice(const LIB_ITEM *it)
 {
-	if (it->kind == LK_ARTIST)
+	if (it->kind == LK_FOUND)
+		subscribe(it);
+	else if (it->kind == LK_EPISODE)
+		episode(it, 0);
+	else if (it->kind == LK_ARTIST || it->kind == LK_PODCAST)
 		open_item(it);
 	else if (it->kind == LK_SONG)
 		song(it, 0);
@@ -431,6 +764,21 @@ static void sub_line(const LIB_ITEM *it, char *o, int n)
 	int k = 0;
 	o[0] = 0;
 	switch (it->kind) {
+	case LK_PODCAST:
+		if (it->count > 0)
+			k = lt_n(o, k, n, it->count), lt_s(o, k, n, " new");
+		break;
+	case LK_FOUND:
+		lt_s(o, k, n, it->album);	/* (its feed's address) */
+		break;
+	case LK_EPISODE:
+		k = lt_s(o, k, n, it->count == PE_NEW ? "new" : it->count == PE_PART ? "part played" :
+				  it->count == PE_PLAYED ? "played" : "");
+		if (it->year)
+			k = lt_s(o, k, n, k ? DOT : ""), k = put_day(o, k, n, it->year);
+		if (it->len_ms)
+			k = lt_s(o, k, n, k > 0 ? DOT : ""), put_time(o, k, n, it->len_ms);
+		break;
 	case LK_ARTIST:
 		if (it->count)
 			k = lt_n(o, k, n, it->count), lt_s(o, k, n, it->count == 1 ? " album" : " albums");
@@ -469,7 +817,7 @@ static void draw_tabs(void)
 {
 	int i;
 	for (i = 0; i < NTABS; i++)
-		draw_bar(tab_x(i), tabs_y(), tab_w(i), tab_name[i], tab == i + LQ_ARTISTS, 0);
+		draw_bar(tab_x(i), tabs_y(), tab_w(i), tab_name[i], tab == tab_of(i), 0);
 	H->text(find_x(), (short)(tabs_y() + 3), "Find:", 0, 0);
 	H->fill(find_box_x(), tabs_y(), find_box_w(), bar_h(), 0);
 	H->frame(find_box_x(), tabs_y(), find_box_w(), bar_h());
@@ -492,7 +840,7 @@ static void draw_path(void)
 		draw_bar(x, path_y(), back_w(), "\xAE Back", 0, 0);
 		x = (short)(x + back_w() + H->cw);
 	}
-	k = lt_s(p, k, sizeof(p), tab_name[tab - LQ_ARTISTS]);
+	k = lt_s(p, k, sizeof(p), tab_name[index_of(tab)]);
 	for (i = 1; i <= depth; i++)
 		k = lt_s(p, k, sizeof(p), "  \xAF  "), k = lt_s(p, k, sizeof(p), lv[i].name);
 	if (l->total >= 0) {
@@ -562,8 +910,8 @@ static void draw_buttons(void)
 	LIB_ITEM *it = row(cur()->pick);
 	int b;
 	H->line(0, (short)(buts_y() - H->ch / 2), ww, (short)(buts_y() - H->ch / 2));
-	for (b = 0; b < NBUTS; b++)
-		draw_bar(but_x(b), buts_y(), but_w(), but_name[b], 0, !can(b, it));
+	for (b = 0; b < buts(); b++)
+		draw_bar(but_x(b), buts_y(), but_w(), but_name[but_of(b)], 0, !can(but_of(b), it));
 }
 
 static void lw_draw(short x, short y, short w, short h)
@@ -583,6 +931,10 @@ static void lw_draw(short x, short y, short w, short h)
 static void lw_close(void)
 {
 	open_ = 0;
+	pod_save();
+	if (eps)
+		H->release(eps);
+	eps = 0;
 	if (cache)
 		H->release(cache);
 	cache = 0;
@@ -604,6 +956,8 @@ static void lw_open(short *w, short *h_)
 		wh = 0;
 		wh = (short)(rows_y() + LW_ROWS * row_h() + H->ch + bar_h() + H->ch / 2 + 2);
 		depth = 0;
+		if (!plat())
+			tab = TAB_POD;	/* (no platform: what the window has without one) */
 		ask(tab, 0, 0, 0);
 	}
 	open_ = 1;
@@ -631,7 +985,7 @@ static void lw_sized(short w, short h)
 	least();
 	if (cur()->pick >= 0 && cur()->pick >= cur()->top + rows_shown())
 		cur()->top = cur()->pick - rows_shown() + 1;
-	if (cur()->top < base || cur()->top + rows_shown() > base + have)
+	if ((cur()->top < base || cur()->top + rows_shown() > base + have) && base + have < cur()->total)
 		want = 1;
 	slider();
 	again();
@@ -692,7 +1046,7 @@ static void lw_click(short x, short y, short clicks, short kstate)
 	if (y >= tabs_y() && y < tabs_y() + bar_h()) {
 		for (i = 0; i < NTABS; i++)
 			if (in(x, y, tab_x(i), tabs_y(), tab_w(i), bar_h()))
-				set_tab(i + LQ_ARTISTS);
+				set_tab(tab_of(i));
 		return;
 	}
 	if (depth && in(x, y, gap(), path_y(), back_w(), bar_h())) {
@@ -700,9 +1054,9 @@ static void lw_click(short x, short y, short clicks, short kstate)
 		return;
 	}
 	if (y >= buts_y() && y < buts_y() + bar_h()) {
-		for (i = 0; i < NBUTS; i++)
+		for (i = 0; i < buts(); i++)
 			if (in(x, y, but_x(i), buts_y(), but_w(), bar_h()))
-				button(i);
+				button(but_of(i));
 		return;
 	}
 	if (y >= rows_y() && !msg[0]) {
@@ -719,6 +1073,18 @@ static void lw_click(short x, short y, short clicks, short kstate)
 
 static void search(void)
 {
+	if (tab == TAB_POD && (starts(find, "http://") || starts(find, "https://"))) {
+		/* an address: subscribed to at once (its title when it is opened) */
+		if (pod_get() && pod_add(pod, find, "") < 0)
+			H->alert("No more podcasts: remove one first.");
+		pod_save();
+		find[0] = asked[0] = 0;
+		depth = 0;
+		ask(tab, 0, 0, 0);
+		slider();
+		again();
+		return;
+	}
 	if (seq(find, asked) && !depth)
 		return;
 	scpy(asked, find, LW_FIND);
@@ -745,6 +1111,16 @@ static int lw_key(short ascii, short scan, short kstate)
 		return 1;
 	case 0x47:
 		pick(0);
+		return 1;
+	case 0x53:			/* Del: a podcast no longer subscribed to */
+		if (tab == TAB_POD && !depth && !asked[0] && (it = row(l->pick)) != 0 && it->kind == LK_PODCAST &&
+		    pod_get()) {
+			pod_remove(pod, it->track);
+			pod_save();
+			ask(tab, 0, 0, 0);
+			slider();
+			again();
+		}
 		return 1;
 	}
 	if (ascii == 13) {
