@@ -3507,6 +3507,25 @@ The parts:
 - No `printf` in the overlay: requests are built with `libtext.h`'s two
   calls.
 
+The window (`src/libwin.c`, through `src/libovl.h`): LIBRARY.OVL holds
+the window's own logic and the platforms; EPLAY.PRG keeps what is GEM's,
+the network's and the list's, and hands them over through the LIBHOST
+table (a request sent and its answer read, the window's title and slider,
+filling, framing, text and a picture drawn, EPlay's list set or added to,
+an alert, the busy bee). The program owns the GEM window: it opens it at
+the size the overlay asks for, sets the clip for each rectangle of a
+redraw and calls `draw`, passes clicks, keys and the slider on, and calls
+`step` from bgwork. So the window is the same on every machine and is
+tested on the PC. Its rows come from the server 48 at a time around those
+shown, fetched in `step`, never inside a redraw; an album's or a
+playlist's songs go to the list 50 at a time. A path too long for the
+window loses its start, so the count and the place still show. The
+overlay links no C library: `libovl/include` declares the few calls its
+sources make, `libovl/str.c` has them, and `--gc-sections` leaves out what
+common's `charset.c` holds that the library doesn't call (the link fails
+if anything kept needs more). 24 KB for the 68000, 23 KB for the
+ColdFire.
+
 A song in EPlay's list is the line `jellyfin:<id>`. The server, the user
 and the key come from Settings when it plays, so a saved playlist never
 carries them; only the key the sign-in gave is kept (in EPLAY.INF), never
@@ -3515,3 +3534,7 @@ the password.
 Tests: `tests/lib/test_lib.c` (in `make test`): the requests, answers made
 up in Jellyfin's shape, song lines, then every answer cut short at every
 length and changed at random, under AddressSanitizer.
+`tests/lib/test_libwin.c`: the window against a made-up host and server:
+what it draws, the paging and the slider, the double click on each kind,
+the buttons, Find, Back and Esc, the server's refusals, then 20,000
+clicks, keys, scrolls and sizes at random over servers of every size.

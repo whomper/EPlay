@@ -1,0 +1,432 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 AERA | Erez Yaary */
+/*
+ * test_libwin.c - the library window's logic (src/libwin.c) against a
+ * made-up host and a made-up Jellyfin server: what it draws, the paging,
+ * the double click on each kind, the buttons, Find, Back, the server's
+ * refusals, then clicks, keys and scrolls at random over servers of every
+ * size, under AddressSanitizer.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "libovl.h"
+
+extern const LIBOVL libwin_table;
+static const LIBOVL *L = &libwin_table;
+
+static int bad;
+static void check(const char *what, int yes)
+{
+	if (!yes) {
+		printf("FAIL %s\n", what);
+		bad = 1;
+	}
+}
+static void ok(const char *what)
+{
+	if (!bad)
+		printf("ok   %s\n", what);
+}
+
+/* ---- the made-up server ---- */
+
+static int n_artists = 130, n_albums = 3, n_songs = 120, n_playlists = 2;
+static int status_now = 200, fail_now;
+static char last_path[640];
+static int requests;
+
+static long arg(const char *path, const char *name, long dflt)
+{
+	const char *p = strstr(path, name);
+	return p ? atol(p + strlen(name)) : dflt;
+}
+
+static void id_of(char *o, int kind, long i)
+{
+	sprintf(o, "%02d%030ld", kind, i);
+}
+
+static char *answer(const char *path, long *len)
+{
+	long start = arg(path, "&StartIndex=", 0), lim = arg(path, "&Limit=", 50), total, i;
+	int kind;
+	const char *type;
+	size_t cap = 4096 + (size_t)lim * 400;
+	char *o = malloc(cap), *p = o;
+	if (strstr(path, "/Artists/AlbumArtists"))
+		kind = LK_ARTIST, total = n_artists, type = "MusicArtist";
+	else if (strstr(path, "IncludeItemTypes=MusicAlbum"))
+		kind = LK_ALBUM, total = strstr(path, "AlbumArtistIds=") ? n_albums : n_albums * 10, type = "MusicAlbum";
+	else if (strstr(path, "IncludeItemTypes=Playlist"))
+		kind = LK_PLAYLIST, total = n_playlists, type = "Playlist";
+	else
+		kind = LK_SONG, total = strstr(path, "IncludeItemTypes=Audio&SortBy=SortName") ? n_songs * 3 : n_songs,
+		type = "Audio";
+	if (strstr(path, "searchTerm="))
+		total = total > 7 ? 7 : total;
+	p += sprintf(p, "{\"Items\":[");
+	for (i = start; i < total && i < start + lim; i++) {
+		char id[40];
+		id_of(id, kind, i);
+		p += sprintf(p, "%s{\"Name\":\"%s %03ld\",\"Id\":\"%s\",\"Type\":\"%s\",\"AlbumArtist\":\"Test Card\","
+			     "\"Album\":\"Signals\",\"RunTimeTicks\":%ld0000,\"ChildCount\":%d,\"ProductionYear\":2025,"
+			     "\"ImageTags\":{\"Primary\":\"1f\"}}",
+			     i > start ? "," : "", type, i, id, type, 60000 + i * 1000, 12);
+	}
+	p += sprintf(p, "],\"TotalRecordCount\":%ld,\"StartIndex\":%ld}", total, start);
+	*len = (long)(p - o);
+	return o;
+}
+
+/* ---- the made-up host ---- */
+
+static LIB_ACCOUNT acct = { "http://192.168.1.x:8096", "listener", "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+			    "f00dfeedf00dfeedf00dfeedf00dfeed", "atari-test", 192 };
+static char screen[64][200];		/* the text drawn, by row of characters */
+static int redraws, shut_, alerts, busy_;
+static char alert_text[200];
+static long sl_top, sl_shown, sl_total;
+static int set_calls, set_replace_first, set_total;
+static char set_first[80];
+
+static void *h_alloc(long n) { return malloc((size_t)n); }
+static void h_release(void *p) { free(p); }
+static const LIB_PLATFORM *h_platform(void) { return &lib_jellyfin; }
+static LIB_ACCOUNT *h_account(void) { return &acct; }
+static void h_saved(void) {}
+static int h_http(const char *server, const LIB_REQ *r, long max, char **data, long *len, int *status, char *why,
+		  int wn)
+{
+	(void)server, (void)max;
+	requests++;
+	snprintf(last_path, sizeof(last_path), "%s", r->path);
+	if (!strstr(r->auth, "Token=\"f00dfeed"))
+		check("every request carries the key", 0);
+	if (fail_now) {
+		snprintf(why, (size_t)wn, "no route to the server");
+		return 0;
+	}
+	*status = status_now;
+	*data = answer(r->path, len);
+	return 1;
+}
+static void h_title(const char *s) { (void)s; }
+static void h_slider(long t, long s, long n) { sl_top = t, sl_shown = s, sl_total = n; }
+static void h_redraw(short x, short y, short w, short h) { (void)x, (void)y, (void)w, (void)h; redraws++; }
+static void h_fill(short x, short y, short w, short h, int b)
+{
+	int r;
+	(void)b;
+	if (x < 0 || y < 0 || w < 0 || h < 0 || x + w > 2000 || y + h > 2000)
+		check("fill inside the window", 0);
+	for (r = 0; r < 64; r++)
+		if (x == 0 && r * 16 + 8 >= y && r * 16 + 8 < y + h)
+			screen[r][0] = 0;
+}
+static void h_frame(short x, short y, short w, short h) { (void)x, (void)y, (void)w, (void)h; }
+static void h_line(short a, short b, short c, short d) { (void)a, (void)b, (void)c, (void)d; }
+static void h_text(short x, short y, const char *s, short most, int style)
+{
+	int r = (y + 4) / 16, n = (int)strlen(s);
+	(void)style, (void)x;
+	if (most && n > most)
+		n = most;
+	if (r >= 0 && r < 64 && strlen(screen[r]) + (size_t)n + 2 < sizeof(screen[r])) {
+		strcat(screen[r], "|");
+		strncat(screen[r], s, (size_t)n);
+	}
+}
+static int h_picture(const char *url, short x, short y, short px)
+{
+	(void)x, (void)y, (void)px;
+	check("a picture's address", strstr(url, "/Images/Primary?") != 0);
+	return 0;
+}
+static int h_list_set(const char *const *lines, const LIB_ITEM *const *items, int n, int replace)
+{
+	int i;
+	if (!set_calls) {
+		set_replace_first = replace;
+		snprintf(set_first, sizeof(set_first), "%s", lines[0]);
+	}
+	for (i = 0; i < n; i++)
+		check("each line is the song's", !strncmp(lines[i], "jellyfin:", 9) && !strcmp(lines[i] + 9, items[i]->id));
+	set_calls++;
+	set_total += n;
+	return 1;
+}
+static void h_shut(void) { shut_ = 1; }
+static void h_alert(const char *t) { alerts++; snprintf(alert_text, sizeof(alert_text), "%s", t); }
+static void h_busy(int on) { busy_ += on ? 1 : -1; }
+
+static const LIBHOST host = { LIBOVL_MAJOR, sizeof(LIBHOST), 8, 16, "1.62", h_alloc, h_release, h_platform,
+			      h_account, h_saved, h_http, h_title, h_slider, h_redraw, h_fill, h_frame, h_line,
+			      h_text, h_picture, h_list_set, h_shut, h_alert, h_busy };
+
+static short W, Hh;
+
+static void paint(void)
+{
+	memset(screen, 0, sizeof(screen));
+	L->draw(0, 0, W, Hh);
+	if (getenv("LW_SHOW")) {
+		int r;
+		for (r = 0; r < 64; r++)
+			if (screen[r][0])
+				printf("  %2d %s\n", r, screen[r]);
+		printf("  --- top %ld shown %ld total %ld, %s\n", sl_top, sl_shown, sl_total, last_path);
+	}
+}
+
+static int shows(const char *s)
+{
+	int r;
+	for (r = 0; r < 64; r++)
+		if (strstr(screen[r], s))
+			return 1;
+	return 0;
+}
+
+static void settle(void)
+{
+	int k = 0;
+	while (L->step() || k++ < 2)
+		;
+	paint();
+}
+
+/* where row k's text is, from what libwin drew: the y of a row named s */
+static int row_y(const char *s)
+{
+	int r;
+	for (r = 0; r < 64; r++)
+		if (strstr(screen[r], s))
+			return r * 16 + 12;
+	return -1;
+}
+
+static void key(int ascii, int scan) { L->key((short)ascii, (short)scan, 0); }
+
+static void t_basics(void)
+{
+	char url[600];
+	check("init", L->init(&host));
+	L->open(&W, &Hh);
+	check("a size", W == 480 && Hh > 200 && Hh < 400);
+	check("nothing fetched inside open", requests == 0);
+	paint();
+	settle();
+	check("the first page asked for", strstr(last_path, "/Artists/AlbumArtists") && strstr(last_path, "StartIndex=0"));
+	check("the path", shows("Artists  \xAF  all 130"));
+	check("the first artist", shows("MusicArtist 000"));
+	check("the slider", sl_total == 130 && sl_top == 0 && sl_shown > 3);
+	check("the busy bee let go", busy_ == 0);
+	check("the buttons greyed with nothing picked", shows("|Open") && shows("|Close"));
+	check("a stream address", L->stream("jellyfin:03000000000000000000000000000007", 61000, url, sizeof(url)) > 0 &&
+				      strstr(url, "/Audio/03000000000000000000000000000007/stream.mp3?") &&
+				      strstr(url, "StartTimeTicks=610000000") && strstr(url, "ApiKey=f00dfeed"));
+	check("another line isn't the library's", L->stream("C:\\MUSIC\\A.MP3", 0, url, sizeof(url)) < 0);
+	ok("open, the first page, the path, the stream's address");
+}
+
+static void t_paging(void)
+{
+	int i, r0 = requests;
+	for (i = 0; i < 40; i++)
+		L->scroll(LS_PAGEDOWN, 0);
+	settle();
+	check("to the end", sl_top == 130 - sl_shown);
+	check("the last artist shown", shows("MusicArtist 129"));
+	check("asked again for the end", requests > r0 && strstr(last_path, "StartIndex=82"));
+	L->scroll(LS_TO, 500);
+	settle();
+	check("the slider's middle", sl_top == (130 - sl_shown) * 500 / 1000);
+	{
+		char want[32];
+		sprintf(want, "MusicArtist %03ld", sl_top);
+		check("its row", shows(want));
+	}
+	L->scroll(LS_TO, 0);
+	settle();
+	check("back to the top", sl_top == 0 && shows("MusicArtist 000"));
+	r0 = requests;
+	L->scroll(LS_DOWN, 0);
+	L->step();
+	check("a row down needs no request", requests == r0);
+	L->scroll(LS_UP, 0);
+	settle();
+	ok("paging: to the end, the slider, a row at a time");
+}
+
+static void t_open_play(void)
+{
+	int y;
+	paint();
+	y = row_y("MusicArtist 003");
+	check("row 3 drawn", y >= 0);
+	L->click(40, (short)y, 2, 0);
+	settle();
+	check("an artist opened", shows("Artists  \xAF  MusicArtist 003  \xAF  all 3"));
+	check("its albums asked for", strstr(last_path, "AlbumArtistIds=00000000000000000000000000000003") != 0);
+	check("Back drawn", shows("\xAE Back"));
+	y = row_y("MusicAlbum 001");
+	set_calls = set_total = 0;
+	L->click(40, (short)y, 2, 0);
+	check("an album played: the list replaced", set_calls == 3 && set_replace_first == 1 && set_total == 120);
+	check("its songs from the album", strstr(last_path, "ParentId=01000000000000000000000000000001") &&
+						  strstr(last_path, "StartIndex=100"));
+	check("its first song first", !strcmp(set_first, "jellyfin:03000000000000000000000000000000"));
+	settle();
+	y = row_y("MusicAlbum 001");
+	L->click(40, (short)y, 1, 0);
+	paint();
+	key(13, 0x1c);
+	check("Return on an album: opened? no, played", set_calls == 6);
+	L->click(40, (short)row_y("MusicAlbum 002"), 1, 0);
+	paint();
+	/* Open */
+	{
+		int r;
+		for (r = 0; r < 64 && !strstr(screen[r], "|Open"); r++)
+			;
+		L->click((short)(W - 8 - 4 * 72 + 8 + 4), (short)(r * 16 + 4), 1, 0);
+	}
+	settle();
+	check("Open on an album", shows("MusicAlbum 002  \xAF  all 120") && shows("|...") && shows("Audio 000"));
+	set_calls = set_total = 0;
+	L->click(40, (short)row_y("Audio 004"), 2, 0);
+	check("a song added, not replaced", set_calls == 1 && set_total == 1 && set_replace_first == 0 &&
+						   !strcmp(set_first, "jellyfin:03000000000000000000000000000004"));
+	key(27, 1);
+	settle();
+	check("Esc: back to the artist", shows("MusicArtist 003  \xAF  all 3") && !shows("Audio 000"));
+	L->click(8 + 4, (short)(row_y("\xAE Back") + 2), 1, 0);
+	settle();
+	check("Back to the tab", shows("Artists  \xAF  all 130"));
+	ok("double clicks: an artist opened, an album played, a song added; Open, Back, Esc");
+}
+
+static void t_tabs_find(void)
+{
+	int r;
+	paint();
+	r = row_y("|Songs");
+	L->click((short)(8 + (9 + 8 + 11) * 8 + 3 * 4 + 8), (short)(r + 2), 1, 0);
+	settle();
+	check("the Songs tab", shows("Songs  \xAF  all 360") && strstr(last_path, "IncludeItemTypes=Audio&SortBy=SortName"));
+	key('0', 0);
+	key('7', 0);
+	paint();
+	check("the find text shown", shows("|07"));
+	key(13, 0x1c);
+	settle();
+	check("Find asked", strstr(last_path, "&searchTerm=07") != 0);
+	check("found", shows("Songs  \xAF  found 7"));
+	key(8, 0x0e);
+	key(8, 0x0e);
+	key(13, 0x1c);
+	settle();
+	check("Find cleared", !strstr(last_path, "searchTerm") && shows("all 360"));
+	r = row_y("|Playlists");
+	L->click((short)(8 + (9 + 8) * 8 + 2 * 4 + 8), (short)(r + 2), 1, 0);
+	settle();
+	check("the Playlists tab", shows("Playlists  \xAF  all 2") && shows("12 songs"));
+	set_calls = set_total = 0;
+	L->click(40, (short)row_y("Playlist 001"), 2, 0);
+	check("a playlist played", set_calls == 3 && set_total == 120 && set_replace_first == 1);
+	check("from the playlist", strstr(last_path, "/Playlists/02000000000000000000000000000001/Items") != 0);
+	r = row_y("|Artists");
+	L->click(8 + 8, (short)(r + 2), 1, 0);
+	settle();
+	ok("tabs, Find and its text, a playlist played");
+}
+
+static void t_refusals(void)
+{
+	status_now = 401;
+	key('x', 0);
+	key(13, 0x1c);
+	settle();
+	check("a refused key", shows("turned the sign-in down"));
+	status_now = 200;
+	fail_now = 1;
+	key(8, 0x0e);
+	key(13, 0x1c);
+	settle();
+	check("no answer", shows("didn't answer: no route"));
+	fail_now = 0;
+	acct.token[0] = 0;
+	key('y', 0);
+	key(13, 0x1c);
+	settle();
+	check("signed out", shows("Not signed in"));
+	strcpy(acct.token, "f00dfeedf00dfeedf00dfeedf00dfeed");
+	key(8, 0x0e);
+	key(13, 0x1c);
+	settle();
+	check("and back", shows("all 130"));
+	check("the busy bee let go", busy_ == 0);
+	n_artists = 0;
+	key('z', 0);
+	key(13, 0x1c);
+	settle();
+	check("an empty answer", shows("Nothing has that name"));
+	n_artists = 130;
+	key(8, 0x0e);
+	key(13, 0x1c);
+	settle();
+	{
+		int r;
+		for (r = 0; r < 64 && !strstr(screen[r], "|Close"); r++)
+			;
+		L->click((short)(W - 8 - 72 + 8 + 4), (short)(r * 16 + 4), 1, 0);
+		check("Close", shut_ == 1);
+	}
+	ok("a refused key, no answer, signed out, nothing found, Close");
+}
+
+static void t_rough(void)
+{
+	int i;
+	srand(7);
+	for (i = 0; i < 20000; i++) {
+		int a = rand() % 12;
+		if (i % 500 == 0) {
+			n_artists = rand() % 4 ? rand() % 400 : rand() % 3;
+			n_albums = rand() % 5;
+			n_songs = rand() % 160;
+			n_playlists = rand() % 3;
+			status_now = rand() % 10 ? 200 : 500;
+			fail_now = rand() % 15 == 0;
+		}
+		if (a < 4)
+			L->click((short)(rand() % (W + 20) - 10), (short)(rand() % (Hh + 20) - 10), (short)(1 + rand() % 2), 0);
+		else if (a < 7)
+			key("ab\r\x1b\x08 0"[rand() % 7], (short)(rand() % 3 ? 0 : 0x48 + (rand() % 2) * 8));
+		else if (a < 9)
+			L->scroll(rand() % 5, rand() % 1001);
+		else if (a == 9) {
+			short w = (short)(100 + rand() % 600), h = (short)(60 + rand() % 400);
+			L->sized(w, h);
+			W = w, Hh = h;
+		} else if (a == 10)
+			L->step();
+		else
+			paint();
+	}
+	L->close();
+	check("the busy bee let go", busy_ == 0);
+	ok("20000 clicks, keys, scrolls and sizes at random over servers of every size");
+}
+
+int main(void)
+{
+	t_basics();
+	t_paging();
+	t_open_play();
+	t_tabs_find();
+	t_refusals();
+	t_rough();
+	return bad;
+}

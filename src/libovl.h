@@ -1,0 +1,104 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 AERA | Erez Yaary */
+/*
+ * libovl.h - LIBRARY.OVL, beside EPLAY.PRG (common's ovl.c loads it, as
+ * MIDI.OVL), loaded the first time File > Library... is chosen. The
+ * overlay holds the library window's own logic (libwin.c: the tabs, the
+ * find text, the rows, the paging, what a click or a key does) and the
+ * platforms (lib.c, libjf.c, json.c); the program keeps what is GEM's or
+ * the network's or the list's, and hands them over through LIBHOST. So
+ * the window is the same on every machine and is tested on the PC
+ * (tests/lib/test_libwin.c) against a made-up host.
+ *
+ * The program owns the GEM window: it opens it at the size libwin asks
+ * for, sets the clip to each rectangle of a WM_REDRAW and calls draw(),
+ * passes clicks, keys and the slider on, and calls step() from bgwork
+ * while the window is open. Every place given to the overlay or by it is
+ * in pixels from the work area's top left.
+ */
+#ifndef LIBOVL_H
+#define LIBOVL_H
+
+#include "lib.h"
+
+#define LIBOVL_MAGIC 0x4C49424FL	/* 'LIBO' */
+#define LIBOVL_MAJOR 1			/* a change the program must know of */
+
+/* text styles for LIBHOST.text, or'ed */
+#define LT_BOLD 1
+#define LT_INVERSE 2			/* white on black: the row picked */
+#define LT_GREY 4			/* greyed: a button that does nothing now */
+
+typedef struct {
+	short major;			/* LIBOVL_MAJOR */
+	short size;			/* sizeof(LIBHOST) as the program was built */
+	short cw, ch;			/* a character's cell in the font drawn, pixels */
+	const char *version;		/* EPlay's, for the server's list of devices */
+
+	void *(*alloc)(long n);		/* 0 when there isn't the memory */
+	void (*release)(void *p);
+
+	/* the account in Settings (the platform it names), written back with
+	   account_saved after a sign-in changed it */
+	const LIB_PLATFORM *(*platform)(void);
+	LIB_ACCOUNT *(*account)(void);
+	void (*account_saved)(void);
+
+	/* a request sent to server and its answer read whole, up to max
+	   bytes: 1 with it in *data (from alloc, a 0 after the last byte; the
+	   caller releases it), *len and *status (the HTTP status); 0 with why.
+	   The sound is fed while it waits (conn_tick) */
+	int (*http)(const char *server, const LIB_REQ *r, long max, char **data, long *len, int *status, char *why,
+		    int wn);
+
+	/* the window (the program's GEM window) */
+	void (*title)(const char *s);			/* its title bar's text */
+	void (*slider)(long top, long shown, long total);	/* the vertical slider, in rows */
+	void (*redraw)(short x, short y, short w, short h);	/* drawn again soon (a WM_REDRAW to itself) */
+
+	/* drawing, inside the rectangle draw() was given (the clip is set) */
+	void (*fill)(short x, short y, short w, short h, int black);
+	void (*frame)(short x, short y, short w, short h);	/* a 1-pixel box */
+	void (*line)(short x1, short y1, short x2, short y2);
+	void (*text)(short x, short y, const char *s, short most, int style);	/* most: characters, 0 all */
+	/* an item's picture (url: the platform's picture()), px square at x, y;
+	   0 when it isn't there yet (it is fetched in the background and
+	   asked to be drawn again when it is) */
+	int (*picture)(const char *url, short x, short y, short px);
+
+	/* EPlay's list: lines (lib_line's) with what each shows. replace: the
+	   list replaced by these and the first played; else added at its end */
+	int (*list_set)(const char *const *lines, const LIB_ITEM *const *items, int n, int replace);
+
+	void (*shut)(void);			/* the window closed (its Close button) */
+	void (*alert)(const char *text);	/* a one-button alert, [1][text][ OK ] */
+	void (*busy)(int on);			/* the busy bee while a request is out */
+} LIBHOST;
+
+typedef struct {
+	long magic;			/* LIBOVL_MAGIC */
+	short major;			/* LIBOVL_MAJOR */
+	short size;			/* sizeof(LIBOVL) as it was built */
+	const char *version;		/* the overlay's own */
+	const char *what;		/* "Jellyfin" */
+
+	/* once, after the load: 0 if the host is one it can't use */
+	int (*init)(const LIBHOST *h);
+	/* the window opened: its size wanted (pixels, the work area). Opening
+	   it again keeps where it was */
+	void (*open)(short *w, short *h_);
+	void (*close)(void);
+	void (*sized)(short w, short h);		/* the work area's new size */
+	void (*draw)(short x, short y, short w, short h);
+	void (*click)(short x, short y, short clicks, short kstate);
+	int (*key)(short ascii, short scan, short kstate);	/* 1 when it was the window's */
+	void (*scroll)(int how, long to);		/* LS_* */
+	int (*step)(void);				/* 1 while it has more to do */
+	/* a song line's stream address (the account's server, key and bit
+	   rate), for EPlay as it plays one; -1 if it isn't the library's */
+	int (*stream)(const char *line, long at_ms, char *url, int n);
+} LIBOVL;
+
+enum { LS_UP, LS_DOWN, LS_PAGEUP, LS_PAGEDOWN, LS_TO };	/* LS_TO: the slider, to in 0..1000 */
+
+#endif
