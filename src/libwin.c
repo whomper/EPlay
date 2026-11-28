@@ -1,0 +1,823 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Copyright (C) 2026 AERA | Erez Yaary */
+/*
+ * libwin.c - the library window's logic (libovl.h), in LIBRARY.OVL: no C
+ * library, everything the program does through the LIBHOST it is given.
+ *
+ * The window, top to bottom (Erez's design, 28 Nov 2026): the tabs
+ * (Artists, Albums, Playlists, Songs) and Find; the path ("Artists  »
+ * Test Card  »  all 3", with << Back once it is deeper than a tab); the
+ * rows, each a picture and two lines; the buttons Open, Play, Add, Close.
+ * A double click opens an artist, plays an album or a playlist (EPlay's
+ * list replaced by it) and adds a song to the list.
+ *
+ * The rows come from the server a page at a time (LW_CACHE around the
+ * rows shown), fetched in step(), never inside a redraw: a row not yet
+ * there is drawn empty and step() asks for it.
+ */
+#include "libovl.h"
+#include "libtext.h"
+
+#define LW_CACHE 48			/* items held, around the rows shown */
+#define LW_DEPTH 3			/* tab, artist, album */
+#define LW_FIND 40
+#define LW_PAGE 50			/* songs asked for at a time to fill EPlay's list */
+#define LW_ROWS 7			/* rows in a new window */
+#define LW_COLS 60			/* its width, in characters */
+#define LW_ANSWER (256L * 1024)		/* the largest answer read */
+
+static const LIBHOST *H;
+static short ww, wh;			/* the work area */
+static int open_;
+
+typedef struct {
+	int what;			/* LQ_* */
+	char parent[LIB_ID];		/* LQ_IN */
+	int parent_kind;
+	char name[LIB_NAME];		/* for the path */
+	long total;			/* -1 not asked yet */
+	long top;			/* the first row shown */
+	long pick;			/* the row picked, -1 none */
+} LEVEL;
+
+static LEVEL lv[LW_DEPTH];
+static int depth;			/* lv[depth] is shown */
+static int tab = LQ_ARTISTS;
+static char find[LW_FIND], asked[LW_FIND];	/* typed, and what lv[0] was asked with */
+
+static LIB_ITEM *cache;			/* LW_CACHE items, from base */
+static long base, have;			/* cache[0] is row base; have rows held */
+static int want;			/* step() has rows to fetch */
+static char msg[160];			/* shown over the rows: an error, or "Not signed in" */
+
+/* ---- the little the C library would have given ---- */
+
+static int slen(const char *s)
+{
+	int n = 0;
+	while (s[n])
+		n++;
+	return n;
+}
+
+static void scpy(char *d, const char *s, int n)
+{
+	int i = 0;
+	while (s[i] && i < n - 1) {
+		d[i] = s[i];
+		i++;
+	}
+	d[i] = 0;
+}
+
+static int seq(const char *a, const char *b)
+{
+	while (*a && *a == *b)
+		a++, b++;
+	return *a == *b;
+}
+
+/* m:ss, or h:mm:ss */
+static int put_time(char *o, int k, int n, long ms)
+{
+	long s = ms / 1000;
+	if (s >= 3600) {
+		k = lt_n(o, k, n, s / 3600);
+		k = lt_s(o, k, n, ":");
+		if ((s / 60) % 60 < 10)
+			k = lt_s(o, k, n, "0");
+		k = lt_n(o, k, n, (s / 60) % 60);
+	} else
+		k = lt_n(o, k, n, s / 60);
+	k = lt_s(o, k, n, ":");
+	if (s % 60 < 10)
+		k = lt_s(o, k, n, "0");
+	return lt_n(o, k, n, s % 60);
+}
+
+#define DOT " \xFA "			/* the Atari font's middle dot */
+
+/* ---- the layout, in pixels from the work area's top left ---- */
+
+static const char *const tab_name[] = { "Artists", "Albums", "Playlists", "Songs" };
+#define NTABS 4
+static const char *const but_name[] = { "Open", "Play", "Add", "Close" };
+enum { B_OPEN, B_PLAY, B_ADD, B_CLOSE, NBUTS };
+
+static short gap(void) { return H->cw; }
+static short bar_h(void) { return (short)(H->ch + 6); }
+static short tabs_y(void) { return (short)(H->ch / 2); }
+static short path_y(void) { return (short)(tabs_y() + bar_h() + H->ch / 2); }
+static short rows_y(void) { return (short)(path_y() + bar_h() + 2); }
+static short row_h(void) { return (short)(2 * H->ch + 4); }
+static short buts_y(void) { return (short)(wh - bar_h() - H->ch / 2); }
+
+static int rows_shown(void)
+{
+	int n = (buts_y() - H->ch / 2 - rows_y()) / row_h();
+	return n < 1 ? 1 : n;
+}
+
+static short tab_x(int i)
+{
+	short x = gap();
+	int k;
+	for (k = 0; k < i; k++)
+		x = (short)(x + (slen(tab_name[k]) + 2) * H->cw + H->cw / 2);
+	return x;
+}
+
+static short tab_w(int i) { return (short)((slen(tab_name[i]) + 2) * H->cw); }
+
+static short find_x(void) { return (short)(tab_x(NTABS) + H->cw); }
+static short find_box_x(void) { return (short)(find_x() + 6 * H->cw); }
+static short find_box_w(void)
+{
+	short w = (short)(ww - gap() - find_box_x());
+	return w < 4 * H->cw ? (short)(4 * H->cw) : w;
+}
+
+static short but_w(void) { return (short)(8 * H->cw); }
+static short but_x(int i) { return (short)(ww - gap() - (NBUTS - i) * (but_w() + H->cw) + H->cw); }
+
+static short back_w(void) { return (short)(9 * H->cw); }
+
+static int in(short x, short y, short bx, short by, short bw, short bh)
+{
+	return x >= bx && x < bx + bw && y >= by && y < by + bh;
+}
+
+/* ---- the rows ---- */
+
+static LEVEL *cur(void) { return &lv[depth]; }
+
+static LIB_ITEM *row(long i)
+{
+	return cache && i >= base && i < base + have ? &cache[i - base] : 0;
+}
+
+static void forget(void)
+{
+	base = have = 0;
+	want = 1;
+}
+
+static void ask(int what, const char *parent, int kind, const char *name)
+{
+	LEVEL *l = cur();
+	l->what = what;
+	scpy(l->parent, parent ? parent : "", LIB_ID);
+	l->parent_kind = kind;
+	scpy(l->name, name ? name : "", LIB_NAME);
+	l->total = -1;
+	l->top = 0;
+	l->pick = -1;
+	msg[0] = 0;
+	forget();
+}
+
+static void again(void)
+{
+	if (open_)
+		H->redraw(0, 0, ww, wh);
+}
+
+static void slider(void)
+{
+	LEVEL *l = cur();
+	H->slider(l->top, rows_shown(), l->total < 0 ? 0 : l->total);
+}
+
+static void say(const char *a, const char *b)
+{
+	int k = lt_s(msg, 0, sizeof(msg), a);
+	if (b)
+		lt_s(msg, k, sizeof(msg), b);
+}
+
+/* a request out and its answer back: the body (H->alloc'ed), or 0 with
+   msg set */
+static char *fetch(LIB_REQ *r, long *len)
+{
+	char why[96], *d = 0;
+	int status = 0;
+	LIB_ACCOUNT *a = H->account();
+	H->busy(1);
+	if (!H->http(a->server, r, LW_ANSWER, &d, len, &status, why, sizeof(why))) {
+		H->busy(0);
+		say("The server didn't answer: ", why);
+		return 0;
+	}
+	H->busy(0);
+	if (status == 401 || status == 403) {
+		H->release(d);
+		say("The server turned the sign-in down: sign in again in Settings, Library.", 0);
+		return 0;
+	}
+	if (status != 200) {
+		char t[16];
+		lt_n(t, 0, sizeof(t), status);
+		H->release(d);
+		say("The server answered with an error ", t);
+		return 0;
+	}
+	return d;
+}
+
+static int signed_in(void)
+{
+	LIB_ACCOUNT *a = H->account();
+	return H->platform() && a->token[0] && a->server[0];
+}
+
+/* rows from..from+n of query q into it; the number read, -1 on an error */
+static int get_rows(const LIB_QUERY *q, LIB_ITEM *it, int max, long *total)
+{
+	const LIB_PLATFORM *p = H->platform();
+	LIB_REQ r;
+	long len = 0;
+	char *d;
+	int n;
+	if (p->list(H->account(), q, H->version, &r) < 0) {
+		say("The request is too long for EPlay.", 0);
+		return -1;
+	}
+	if (!(d = fetch(&r, &len)))
+		return -1;
+	n = p->items(d, len, it, max, total);
+	H->release(d);
+	if (n < 0) {
+		say("The server's answer isn't one EPlay reads.", 0);
+		return -1;
+	}
+	return n;
+}
+
+static void query_of(const LEVEL *l, LIB_QUERY *q, long start, int count)
+{
+	q->what = l->what;
+	q->parent = l->parent;
+	q->parent_kind = l->parent_kind;
+	q->find = depth == 0 ? asked : "";
+	q->start = start;
+	q->count = count;
+}
+
+/* the cache filled around the rows shown */
+static void load(void)
+{
+	LEVEL *l = cur();
+	LIB_QUERY q;
+	long from = l->top - (LW_CACHE - rows_shown()) / 2, total = -1;
+	int n;
+	want = 0;
+	if (!signed_in()) {
+		say("Not signed in: choose a server and sign in in Settings, Library.", 0);
+		return;
+	}
+	if (!cache && !(cache = H->alloc((long)LW_CACHE * (long)sizeof(LIB_ITEM)))) {
+		say("There isn't the memory for the library's rows.", 0);
+		return;
+	}
+	if (l->total >= 0 && from > l->total - LW_CACHE)
+		from = l->total - LW_CACHE;
+	if (from < 0)
+		from = 0;
+	query_of(l, &q, from, LW_CACHE);
+	n = get_rows(&q, cache, LW_CACHE, &total);
+	if (n < 0) {
+		have = 0;
+		return;
+	}
+	base = from;
+	have = n;
+	l->total = total >= 0 ? total : from + n;
+	if (l->top >= l->total)
+		l->top = l->total > 0 ? l->total - 1 : 0;
+	slider();
+}
+
+/* ---- what the rows do ---- */
+
+/* every song in an album or a playlist to EPlay's list, a page at a time;
+   replace: the list replaced and the first played */
+static void songs_of(const LIB_ITEM *it, int replace)
+{
+	LEVEL l;
+	LIB_QUERY q;
+	LIB_ITEM *page = H->alloc((long)LW_PAGE * (long)sizeof(LIB_ITEM));
+	char (*line)[LIB_ID + 16];
+	const char *lp[LW_PAGE];
+	const LIB_ITEM *ip[LW_PAGE];
+	long start = 0, total = -1;
+	int n, i, d = depth;
+	line = H->alloc((long)LW_PAGE * (long)sizeof(*line));
+	if (!page || !line) {
+		H->release(page);
+		H->release(line);
+		H->alert("There isn't the memory for the album's songs.");
+		return;
+	}
+	l.what = LQ_IN;
+	scpy(l.parent, it->id, LIB_ID);
+	l.parent_kind = it->kind;
+	depth = 1;			/* (query_of: no find text inside one) */
+	do {
+		query_of(&l, &q, start, LW_PAGE);
+		n = get_rows(&q, page, LW_PAGE, &total);
+		if (n <= 0)
+			break;
+		for (i = 0; i < n; i++) {
+			lib_line(H->platform(), page[i].id, line[i], LIB_ID + 16);
+			lp[i] = line[i];
+			ip[i] = &page[i];
+		}
+		if (!H->list_set(lp, ip, n, replace && start == 0))
+			break;
+		start += n;
+	} while (total < 0 ? n == LW_PAGE : start < total);
+	depth = d;
+	if (n < 0 && msg[0]) {
+		H->alert(msg);
+		msg[0] = 0;
+	}
+	H->release(line);
+	H->release(page);
+}
+
+static void song(const LIB_ITEM *it, int replace)
+{
+	char line[LIB_ID + 16];
+	const char *lp[1];
+	const LIB_ITEM *ip[1];
+	lib_line(H->platform(), it->id, line, sizeof(line));
+	lp[0] = line;
+	ip[0] = it;
+	H->list_set(lp, ip, 1, replace);
+}
+
+static void open_item(const LIB_ITEM *it)
+{
+	if (it->kind == LK_SONG || depth >= LW_DEPTH - 1)
+		return;
+	depth++;
+	ask(LQ_IN, it->id, it->kind, it->name);
+	slider();
+	again();
+}
+
+static void back(void)
+{
+	if (!depth)
+		return;
+	depth--;
+	msg[0] = 0;
+	forget();
+	slider();
+	again();
+}
+
+static int can(int b, const LIB_ITEM *it)
+{
+	if (b == B_CLOSE)
+		return 1;
+	if (!it)
+		return 0;
+	if (b == B_OPEN)
+		return it->kind != LK_SONG && depth < LW_DEPTH - 1;
+	return it->kind != LK_ARTIST;	/* an artist is opened, not played */
+}
+
+static void button(int b)
+{
+	LIB_ITEM *it = row(cur()->pick);
+	if (!can(b, it))
+		return;
+	if (b == B_CLOSE) {
+		H->shut();
+		return;
+	}
+	if (b == B_OPEN)
+		open_item(it);
+	else if (it->kind == LK_SONG)
+		song(it, b == B_PLAY);
+	else
+		songs_of(it, b == B_PLAY);
+}
+
+/* the double click (Erez's): an artist opened, an album or a playlist
+   played, a song added */
+static void twice(const LIB_ITEM *it)
+{
+	if (it->kind == LK_ARTIST)
+		open_item(it);
+	else if (it->kind == LK_SONG)
+		song(it, 0);
+	else
+		songs_of(it, 1);
+}
+
+/* ---- drawing ---- */
+
+static void sub_line(const LIB_ITEM *it, char *o, int n)
+{
+	int k = 0;
+	o[0] = 0;
+	switch (it->kind) {
+	case LK_ARTIST:
+		if (it->count)
+			k = lt_n(o, k, n, it->count), lt_s(o, k, n, it->count == 1 ? " album" : " albums");
+		break;
+	case LK_ALBUM:
+		k = lt_s(o, k, n, it->artist);
+		if (it->year)
+			k = lt_s(o, k, n, k ? DOT : ""), lt_n(o, k, n, it->year);
+		break;
+	case LK_PLAYLIST:
+		if (it->count)
+			k = lt_n(o, k, n, it->count), k = lt_s(o, k, n, it->count == 1 ? " song" : " songs");
+		if (it->len_ms)
+			k = lt_s(o, k, n, k > 0 ? DOT : ""), put_time(o, k, n, it->len_ms);
+		break;
+	default:
+		k = lt_s(o, k, n, it->artist);
+		if (it->album[0] && (depth == 0 || cur()->parent_kind != LK_ALBUM))
+			k = lt_s(o, k, n, k ? DOT : ""), k = lt_s(o, k, n, it->album);
+		if (it->len_ms)
+			k = lt_s(o, k, n, k > 0 ? DOT : ""), put_time(o, k, n, it->len_ms);
+		break;
+	}
+}
+
+static void draw_bar(short x, short y, short w, const char *s, int on, int grey)
+{
+	short h = bar_h();
+	H->fill(x, y, w, h, on);
+	H->frame(x, y, w, h);
+	H->text((short)(x + (w - slen(s) * H->cw) / 2), (short)(y + 3), s, 0,
+		(on ? LT_INVERSE | LT_BOLD : 0) | (grey ? LT_GREY : 0));
+}
+
+static void draw_tabs(void)
+{
+	int i;
+	for (i = 0; i < NTABS; i++)
+		draw_bar(tab_x(i), tabs_y(), tab_w(i), tab_name[i], tab == i + LQ_ARTISTS, 0);
+	H->text(find_x(), (short)(tabs_y() + 3), "Find:", 0, 0);
+	H->fill(find_box_x(), tabs_y(), find_box_w(), bar_h(), 0);
+	H->frame(find_box_x(), tabs_y(), find_box_w(), bar_h());
+	{
+		short most = (short)(find_box_w() / H->cw - 2);
+		int n = slen(find);
+		const char *s = n > most ? find + n - most : find;
+		H->text((short)(find_box_x() + H->cw / 2), (short)(tabs_y() + 3), s, most, 0);
+		H->fill((short)(find_box_x() + H->cw / 2 + slen(s) * H->cw), (short)(tabs_y() + 3), 2, H->ch, 1);
+	}
+}
+
+static void draw_path(void)
+{
+	char p[200];
+	int k = 0, i;
+	short x = gap();
+	LEVEL *l = cur();
+	if (depth) {
+		draw_bar(x, path_y(), back_w(), "\xAE Back", 0, 0);
+		x = (short)(x + back_w() + H->cw);
+	}
+	k = lt_s(p, k, sizeof(p), tab_name[tab - LQ_ARTISTS]);
+	for (i = 1; i <= depth; i++)
+		k = lt_s(p, k, sizeof(p), "  \xAF  "), k = lt_s(p, k, sizeof(p), lv[i].name);
+	if (l->total >= 0) {
+		k = lt_s(p, k, sizeof(p), "  \xAF  ");
+		k = lt_s(p, k, sizeof(p), depth == 0 && asked[0] ? "found " : "all ");
+		k = lt_n(p, k, sizeof(p), l->total);
+	}
+	{
+		/* too long: its start left out, so the count and where it is show */
+		int most = (ww - x - gap()) / H->cw, n = k < 0 ? slen(p) : k;
+		const char *s = p;
+		if (n > most && most > 3) {
+			s = p + n - (most - 3);
+			H->text(x, (short)(path_y() + 3), "...", 0, LT_BOLD);
+			x = (short)(x + 3 * H->cw);
+			most -= 3;
+		}
+		H->text(x, (short)(path_y() + 3), s, (short)most, LT_BOLD);
+	}
+}
+
+static void draw_row(long i, short y)
+{
+	LIB_ITEM *it = row(i);
+	short px = (short)(2 * H->ch), x = gap(), tx, most;
+	int on = i == cur()->pick;
+	char sub[160];
+	H->fill(0, y, ww, row_h(), on);
+	if (!it)
+		return;
+	tx = (short)(x + px + H->cw);
+	most = (short)((ww - tx - gap()) / H->cw);
+	{
+		char url[400];
+		if (!it->pic[0] || H->platform()->picture(H->account(), it->pic, px, url, sizeof(url)) < 0 ||
+		    !H->picture(url, x, (short)(y + 2), px))
+			H->frame(x, (short)(y + 2), px, px);
+	}
+	H->text(tx, (short)(y + 2), it->name, most, LT_BOLD | (on ? LT_INVERSE : 0));
+	sub_line(it, sub, sizeof(sub));
+	H->text(tx, (short)(y + 2 + H->ch), sub, most, on ? LT_INVERSE : 0);
+}
+
+static void draw_rows(void)
+{
+	LEVEL *l = cur();
+	int n = rows_shown(), k;
+	short y = rows_y();
+	H->line(0, (short)(y - 2), ww, (short)(y - 2));
+	if (msg[0]) {
+		H->fill(0, y, ww, (short)(n * row_h()), 0);
+		H->text(gap(), (short)(y + H->ch), msg, (short)((ww - 2 * gap()) / H->cw), 0);
+		return;
+	}
+	for (k = 0; k < n; k++, y = (short)(y + row_h()))
+		if (l->total < 0 || l->top + k < l->total)
+			draw_row(l->top + k, y);
+		else
+			H->fill(0, y, ww, row_h(), 0);
+	if (l->total == 0)
+		H->text(gap(), (short)(rows_y() + H->ch), depth == 0 && asked[0] ? "Nothing has that name." : "None.",
+			0, 0);
+}
+
+static void draw_buttons(void)
+{
+	LIB_ITEM *it = row(cur()->pick);
+	int b;
+	H->line(0, (short)(buts_y() - H->ch / 2), ww, (short)(buts_y() - H->ch / 2));
+	for (b = 0; b < NBUTS; b++)
+		draw_bar(but_x(b), buts_y(), but_w(), but_name[b], 0, !can(b, it));
+}
+
+static void lw_draw(short x, short y, short w, short h)
+{
+	(void)x, (void)y, (void)w, (void)h;	/* (the host clips; each part is cheap) */
+	if (!open_)
+		return;
+	H->fill(0, 0, ww, wh, 0);
+	draw_tabs();
+	draw_path();
+	draw_rows();
+	draw_buttons();
+}
+
+/* ---- the host's calls ---- */
+
+static void lw_close(void)
+{
+	open_ = 0;
+	if (cache)
+		H->release(cache);
+	cache = 0;
+	have = 0;
+}
+
+static int lw_init(const LIBHOST *h)
+{
+	if (!h || h->major != LIBOVL_MAJOR || h->size < (short)sizeof(LIBHOST))
+		return 0;
+	H = h;
+	return 1;
+}
+
+static void lw_open(short *w, short *h_)
+{
+	if (!open_) {
+		ww = (short)(LW_COLS * H->cw);
+		wh = 0;
+		wh = (short)(rows_y() + LW_ROWS * row_h() + H->ch + bar_h() + H->ch / 2 + 2);
+		depth = 0;
+		ask(tab, 0, 0, 0);
+	}
+	open_ = 1;
+	H->title(" Library ");
+	*w = ww;
+	*h_ = wh;
+	slider();
+}
+
+/* the smallest it is laid out for (the host clips what is past the work
+   area) */
+static void least(void)
+{
+	short w = (short)((tab_x(NTABS) / H->cw + 12) * H->cw), h = (short)(rows_y() + row_h() + H->ch + bar_h() + H->ch);
+	if (ww < w)
+		ww = w;
+	if (wh < h)
+		wh = h;
+}
+
+static void lw_sized(short w, short h)
+{
+	ww = w;
+	wh = h;
+	least();
+	if (cur()->pick >= 0 && cur()->pick >= cur()->top + rows_shown())
+		cur()->top = cur()->pick - rows_shown() + 1;
+	if (cur()->top < base || cur()->top + rows_shown() > base + have)
+		want = 1;
+	slider();
+	again();
+}
+
+/* the top row moved to t, the cache asked for if it no longer holds it */
+static void to_top(long t)
+{
+	LEVEL *l = cur();
+	long most = l->total - rows_shown();
+	if (t > most)
+		t = most;
+	if (t < 0)
+		t = 0;
+	if (t == l->top)
+		return;
+	l->top = t;
+	if (t < base || t + rows_shown() > base + have)
+		want = base + have < l->total || t < base;
+	slider();
+	again();
+}
+
+static void pick(long i)
+{
+	LEVEL *l = cur();
+	if (l->total <= 0)
+		return;
+	if (i < 0)
+		i = 0;
+	if (i >= l->total)
+		i = l->total - 1;
+	l->pick = i;
+	if (i < l->top)
+		to_top(i);
+	else if (i >= l->top + rows_shown())
+		to_top(i - rows_shown() + 1);
+	again();
+}
+
+static void set_tab(int t)
+{
+	if (t == tab && !depth)
+		return;
+	tab = t;
+	depth = 0;
+	ask(tab, 0, 0, 0);
+	slider();
+	again();
+}
+
+static void lw_click(short x, short y, short clicks, short kstate)
+{
+	int i;
+	(void)kstate;
+	if (!open_)
+		return;
+	if (y >= tabs_y() && y < tabs_y() + bar_h()) {
+		for (i = 0; i < NTABS; i++)
+			if (in(x, y, tab_x(i), tabs_y(), tab_w(i), bar_h()))
+				set_tab(i + LQ_ARTISTS);
+		return;
+	}
+	if (depth && in(x, y, gap(), path_y(), back_w(), bar_h())) {
+		back();
+		return;
+	}
+	if (y >= buts_y() && y < buts_y() + bar_h()) {
+		for (i = 0; i < NBUTS; i++)
+			if (in(x, y, but_x(i), buts_y(), but_w(), bar_h()))
+				button(i);
+		return;
+	}
+	if (y >= rows_y() && !msg[0]) {
+		int k = (y - rows_y()) / row_h();
+		LEVEL *l = cur();
+		LIB_ITEM *it;
+		if (k >= rows_shown() || l->top + k >= l->total)
+			return;
+		pick(l->top + k);
+		if (clicks >= 2 && (it = row(l->pick)) != 0)
+			twice(it);
+	}
+}
+
+static void search(void)
+{
+	if (seq(find, asked) && !depth)
+		return;
+	scpy(asked, find, LW_FIND);
+	depth = 0;
+	ask(tab, 0, 0, 0);
+	slider();
+	again();
+}
+
+static int lw_key(short ascii, short scan, short kstate)
+{
+	LEVEL *l = cur();
+	LIB_ITEM *it;
+	int n = slen(find);
+	(void)kstate;
+	if (!open_)
+		return 0;
+	switch (scan) {
+	case 0x48:
+		pick(l->pick < 0 ? l->top : l->pick - 1);
+		return 1;
+	case 0x50:
+		pick(l->pick < 0 ? l->top : l->pick + 1);
+		return 1;
+	case 0x47:
+		pick(0);
+		return 1;
+	}
+	if (ascii == 13) {
+		if (!seq(find, asked))
+			search();
+		else if ((it = row(l->pick)) != 0)
+			twice(it);
+		return 1;
+	}
+	if (ascii == 27) {			/* Esc: the find text cleared, else back */
+		if (find[0]) {
+			find[0] = 0;
+			search();
+		} else
+			back();
+		again();
+		return 1;
+	}
+	if (ascii == 8) {
+		if (n)
+			find[n - 1] = 0;
+		again();
+		return 1;
+	}
+	if ((unsigned char)ascii >= 32 && ascii != 127 && n < LW_FIND - 1) {
+		find[n] = (char)ascii;
+		find[n + 1] = 0;
+		again();
+		return 1;
+	}
+	return 0;
+}
+
+static void lw_scroll(int how, long to)
+{
+	LEVEL *l = cur();
+	int n = rows_shown();
+	switch (how) {
+	case LS_UP: to_top(l->top - 1); break;
+	case LS_DOWN: to_top(l->top + 1); break;
+	case LS_PAGEUP: to_top(l->top - n); break;
+	case LS_PAGEDOWN: to_top(l->top + n); break;
+	default:
+		if (l->total > n)
+			to_top((l->total - n) * to / 1000);
+		break;
+	}
+}
+
+static int lw_step(void)
+{
+	if (!open_ || !want)
+		return 0;
+	load();
+	again();
+	return 0;
+}
+
+/* a song line played: its address now (the key and the server in
+   Settings, never in the list) */
+static int lw_stream(const char *line, long at_ms, char *url, int n)
+{
+	char id[LIB_ID];
+	const LIB_PLATFORM *p = lib_line_id(line, id);
+	if (!p || !H || p != H->platform())
+		return -1;
+	return p->stream(H->account(), id, at_ms, url, n);
+}
+
+/* at the start of LIBRARY.OVL's text (libovl/ovl.ld), where the program
+   looks for it */
+__attribute__((section(".libovl"), used))
+const LIBOVL libwin_table = {
+	LIBOVL_MAGIC, LIBOVL_MAJOR, sizeof(LIBOVL),
+#ifdef LIBOVL_VERSION
+	LIBOVL_VERSION,
+#else
+	"0.0",
+#endif
+	"Jellyfin",
+	lw_init, lw_open, lw_close, lw_sized, lw_draw, lw_click, lw_key, lw_scroll, lw_step, lw_stream
+};
+

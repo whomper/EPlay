@@ -118,7 +118,7 @@ HDRS    := $(wildcard src/*.h src/mp3/*.h atari/*.h ui/*.h common/src/*.h common
            common/atari/include/*.h common/ui/*.h) $(B)/mp3tab.h $(B)/mp3_prog.h $(B)/sn_prog.h $(B)/gms_prog.h \
            $(B)/opn_prog.h $(B)/opntab.h $(B)/opl_prog.h $(B)/opltab.h
 
-all: binary/eplay.prg binary/eplayst.prg binary/eplayfb.prg binary/mp3fpu.ovl binary/mp3int.ovl binary/midi.ovl \
+all: binary/eplay.prg binary/eplayst.prg binary/eplayfb.prg binary/mp3fpu.ovl binary/mp3int.ovl binary/midi.ovl binary/library.ovl binary/libraryfb.ovl \
      binary/midifb.ovl binary/synth.ovl binary/synthfb.ovl binary/synth.dat
 
 # the internal synth's sound set (DESIGN.md, "The synth"): Sonivox's, a
@@ -342,6 +342,10 @@ $(B)/test_lib: tests/lib/test_lib.c src/lib.c src/libjf.c src/json.c src/lib.h s
 		common/src/charset.c common/src/bidi.c
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/lib/test_lib.c src/lib.c \
 		src/libjf.c src/json.c common/src/charset.c common/src/bidi.c
+$(B)/test_libwin: tests/lib/test_libwin.c src/libwin.c src/lib.c src/libjf.c src/json.c src/libovl.h src/lib.h \
+		src/libtext.h src/json.h common/src/charset.c common/src/bidi.c
+	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/lib/test_libwin.c \
+		src/libwin.c src/lib.c src/libjf.c src/json.c common/src/charset.c common/src/bidi.c
 $(B)/test_vgm: tests/vgm/test_vgm.c src/vgm.c src/vgm.h src/vgmfile.c src/vgmfile.h src/tags.c src/rgain.c \
 		src/vgmcpu.c src/vgmcpu.h src/sncmd.c src/sncpu.c src/opnd.c src/egmath.c src/opnfast.c src/opncpu.c \
 		src/opld.c src/oplcpu.c src/oplcpu.h src/aycpu.c src/aycpu.h $(B)/opltab.h \
@@ -375,13 +379,14 @@ $(B)/hmad_%.o: third_party/libmad/%.c $(wildcard third_party/libmad/*.h third_pa
 $(B)/test_mp3int: tests/mp3/test_mp3int.c mp3ovl/madhead.c $(HMADO)
 	$(HOSTCC) $(HMADF) -Wall -Wextra -Wno-unused-function -o $@ tests/mp3/test_mp3int.c $(HMADO) -lm
 test: $(B)/test_mp3 $(B)/mp3files/.made $(B)/test_mp3int $(B)/test_pcm $(B)/test_info $(B)/test_inf $(B)/test_tags $(B)/test_gain \
-		$(B)/test_probe $(B)/test_m3u $(B)/test_order $(B)/test_stream $(B)/test_stsearch $(B)/test_lib $(B)/test_vgm $(B)/fuzz_replay $(B)/test_smf \
+		$(B)/test_probe $(B)/test_m3u $(B)/test_order $(B)/test_stream $(B)/test_stsearch $(B)/test_lib $(B)/test_libwin $(B)/test_vgm $(B)/fuzz_replay $(B)/test_smf \
 		$(B)/test_gmset $(B)/gm8.dat $(B)/gm16.dat $(B)/test_gmsynth $(B)/test_gmsdsp
 	./$(B)/test_inf
 	mkdir -p $(B)/vgmfiles && ./$(B)/test_vgm $(B)/vgmfiles
 	./$(B)/test_stream
 	./$(B)/test_stsearch
 	./$(B)/test_lib
+	./$(B)/test_libwin
 	./$(B)/fuzz_replay tests/fuzz/seeds/* tests/fuzz/found/*
 	./$(B)/test_gain
 	./$(B)/test_m3u
@@ -516,6 +521,51 @@ $(B)/midiovl/smffb.o: src/smf.c src/smf.h
 	@mkdir -p $(dir $@)
 	$(CC) -mcpu=5475 $(OVLMID) -c -o $@ $<
 
+# LIBRARY.OVL (libovl/, src/libovl.h): the library window's logic and its
+# platforms (src/libwin.c, lib.c, libjf.c, json.c, common's charset.c for
+# the text), loaded the first time File > Library... is chosen (decided 28
+# Nov 2026). No C library: libovl/include's few headers and libovl/str.c;
+# what charset.c holds that the library doesn't call is left out by
+# --gc-sections, and the link fails if anything kept needs more. 68000 code
+# for the standard package, the ColdFire's for the FireBee's (libraryfb.ovl,
+# as library.ovl there)
+LIBSRC  := src/libwin.c src/lib.c src/libjf.c src/json.c common/src/charset.c common/src/bidi.c libovl/str.c
+LIBHDR  := src/libovl.h src/lib.h src/libtext.h src/json.h common/src/charset.h $(wildcard libovl/include/*.h)
+OVLLIB  := -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-pic -fno-pie \
+           -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables -Wall -Wextra -nostdinc \
+           -isystem $(GCCINC) -Ilibovl/include -Isrc -Icommon/src -ffunction-sections -fdata-sections \
+           -DLIBOVL_VERSION=\"$(VERSION_STR)\"
+LIBLD   := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,--emit-relocs -Wl,-T,libovl/ovl.ld -Wl,--build-id=none \
+           -Wl,-z,noexecstack -Wl,--no-warn-rwx-segments
+binary/library.ovl: $(B)/libovl/library.elf common/tools/elf2tos.py | binary
+	python3 common/tools/elf2tos.py $< $@
+binary/libraryfb.ovl: $(B)/libovl/libraryfb.elf common/tools/elf2tos.py | binary
+	python3 common/tools/elf2tos.py $< $@
+$(B)/libovl/library.elf: $(patsubst %.c,$(B)/libovl/%.o,$(notdir $(LIBSRC))) $(B)/midiovl/lib000.o libovl/ovl.ld
+	$(CC) -m68000 $(LIBLD) -o $@ $(filter %.o,$^)
+	@! m68k-linux-gnu-objdump -d $@ | grep -qE '\s(bsrl|jbsr|bral|divul|divsl|mulul|mulsl|extbl)\s|\s61ff\s' || \
+	    { echo "library.elf: a 68020 instruction in the 68000's overlay"; rm -f $@; exit 1; }
+$(B)/libovl/libraryfb.elf: $(patsubst %.c,$(B)/libovl/fb_%.o,$(notdir $(LIBSRC))) libovl/ovl.ld
+	$(CC) -mcpu=5475 $(LIBLD) -o $@ $(filter %.o,$^) -lgcc
+$(B)/libovl/%.o: src/%.c $(LIBHDR) VERSION
+	@mkdir -p $(dir $@)
+	$(CC) $(OVL000) $(OVLLIB) -c -o $@ $<
+$(B)/libovl/%.o: common/src/%.c $(LIBHDR) VERSION
+	@mkdir -p $(dir $@)
+	$(CC) $(OVL000) $(OVLLIB) -c -o $@ $<
+$(B)/libovl/%.o: libovl/%.c $(LIBHDR) VERSION
+	@mkdir -p $(dir $@)
+	$(CC) $(OVL000) $(OVLLIB) -c -o $@ $<
+$(B)/libovl/fb_%.o: src/%.c $(LIBHDR) VERSION
+	@mkdir -p $(dir $@)
+	$(CC) -mcpu=5475 $(OVLLIB) -c -o $@ $<
+$(B)/libovl/fb_%.o: common/src/%.c $(LIBHDR) VERSION
+	@mkdir -p $(dir $@)
+	$(CC) -mcpu=5475 $(OVLLIB) -c -o $@ $<
+$(B)/libovl/fb_%.o: libovl/%.c $(LIBHDR) VERSION
+	@mkdir -p $(dir $@)
+	$(CC) -mcpu=5475 $(OVLLIB) -c -o $@ $<
+
 # SYNTH.OVL (synthovl/, src/synthovl.h, src/gmsynth.c, src/gmset.c,
 # src/gmsdsp.c: the DSP's blocks): the
 # internal synth's engine, loaded only when a MIDI file plays on it (26 Nov
@@ -560,7 +610,7 @@ $(B)/synthovl/%fb.o: src/%.c src/gmsynth.h src/gmset.h
 #   ColdFire (binary/eplayfb.prg as eplay.prg; its MP3 is in the program, so
 #   no mp3*.ovl), and fbprobe.prg for its testers.
 DIST    := binary/eplay.prg binary/eplayst.prg binary/eplay.hyp binary/eplay.ref \
-           common/tlsovl/tls.ovl binary/mp3fpu.ovl binary/mp3int.ovl binary/midi.ovl binary/synth.ovl binary/synth.dat
+           common/tlsovl/tls.ovl binary/mp3fpu.ovl binary/mp3int.ovl binary/midi.ovl binary/library.ovl binary/synth.ovl binary/synth.dat
 DISTFB  := binary/fbprobe.prg binary/eplay.hyp binary/eplay.ref binary/synth.dat
 ICONS   := icons/eplay.rsc icons/eplaynv.rsc icons/eplay.icn icons/eplaymk.icn
 dist: all fbprobe help
@@ -570,6 +620,7 @@ dist: all fbprobe help
 	cp binary/eplayfb.prg dist/zipfb/eplay.prg
 	cp common/tlsovl/tlsfb.ovl dist/zipfb/tls.ovl
 	cp binary/midifb.ovl dist/zipfb/midi.ovl
+	cp binary/libraryfb.ovl dist/zipfb/library.ovl
 	cp binary/synthfb.ovl dist/zipfb/synth.ovl
 	cp $(DISTFB) dist/zipfb/
 	for z in zip zipfb; do \
