@@ -38,9 +38,10 @@ typedef struct {
 	void *(*alloc)(long n);		/* 0 when there isn't the memory */
 	void (*release)(void *p);
 
-	/* the account in Settings (the platform it names), written back with
-	   account_saved after a sign-in changed it */
-	const LIB_PLATFORM *(*platform)(void);
+	/* the platform chosen in Settings (0 none, else lib_platform(n - 1),
+	   the overlay's), and its account, written back with account_saved
+	   after a sign-in changed it */
+	int (*platform)(void);
 	LIB_ACCOUNT *(*account)(void);
 	void (*account_saved)(void);
 

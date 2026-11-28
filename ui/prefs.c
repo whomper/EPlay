@@ -27,6 +27,7 @@
 #include "rgain.h"
 #include "alert.h"
 #include "midiplay.h"
+#include "lib.h"
 
 static int output = OUT_AUTO;
 static int volume = VOL_FULL, volume_saved = VOL_FULL;	/* the bar's (0 to VOL_FULL), saved at the end */
@@ -77,6 +78,11 @@ static char urls[URL_RECENT][URL_MAX];
 static char url_typed[URL_MAX];	/* Open URL's field as last typed (URLTYPED=) */
 static char find[96];			/* Find station's last search (FIND=) */
 static int urls_dirty, gate_dirty;
+/* the library (decided 28 Nov 2026): the platform (0 none, else
+   lib_platform(LIBRARY - 1)) and who is signed in where; only the key the
+   sign-in gave is kept, never the password */
+static int libplat;
+static LIB_ACCOUNT libacct = { "", "", "", "", "", 192 };
 
 #define INF_MAX 8192		/* (ten stations' addresses: up to 2.5 KB) */
 static char inf[INF_MAX], *inf2, *inf3;	/* (the two a save writes into: taken for it) */
@@ -242,6 +248,15 @@ void settings_load(void)
 	}
 	inf_get(inf, inf_n, "URLTYPED", url_typed, URL_MAX);
 	inf_get(inf, inf_n, "FIND", find, sizeof(find));
+	if (inf_get(inf, inf_n, "LIBRARY", v, sizeof(v)) && atoi(v) > 0)
+		libplat = atoi(v);
+	inf_get(inf, inf_n, "LIBSERVER", libacct.server, sizeof(libacct.server));
+	inf_get(inf, inf_n, "LIBUSER", libacct.user, sizeof(libacct.user));
+	inf_get(inf, inf_n, "LIBUID", libacct.uid, sizeof(libacct.uid));
+	inf_get(inf, inf_n, "LIBKEY", libacct.token, sizeof(libacct.token));
+	inf_get(inf, inf_n, "LIBDEVICE", libacct.device, sizeof(libacct.device));
+	if (inf_get(inf, inf_n, "LIBKBPS", v, sizeof(v)) && (atoi(v) == 128 || atoi(v) == 320))
+		libacct.kbps = atoi(v);
 	if (inf_get(inf, inf_n, "SYSFSEL", v, sizeof(v)))
 		filepick_system = v[0] == '1';
 	if (inf_get(inf, inf_n, "MIDI", v, sizeof(v)))
@@ -439,10 +454,30 @@ static void save_in(void)
 		static const char unote[] = "; Open URL: the last stations opened\r\n";
 		char *a = inf3, *b = inf2, *t, ps[8];
 		int i;
+		static const char lnote[] =
+		    "; Library: 0 none, 1 Jellyfin; its server, the user signed in, the key the sign-in\r\n"
+		    "; gave (never the password), this Atari's name to it, its MP3's kbit/s (Settings)\r\n";
+		char lp[8], lk[8];
 		snprintf(ps, sizeof(ps), "%ld", gateport);
-		for (i = -5; i < URL_RECENT && n >= 0; i++) {
+		snprintf(lp, sizeof(lp), "%d", libplat);
+		snprintf(lk, sizeof(lk), "%d", libacct.kbps);
+		for (i = -12; i < URL_RECENT && n >= 0; i++) {
 			char k[12];
-			if (i == -5)
+			if (i == -12)
+				n = inf_set(a, n, "LIBRARY", lp, lnote, b, INF_MAX);
+			else if (i == -11)
+				n = inf_set(a, n, "LIBSERVER", libacct.server, 0, b, INF_MAX);
+			else if (i == -10)
+				n = inf_set(a, n, "LIBUSER", libacct.user, 0, b, INF_MAX);
+			else if (i == -9)
+				n = inf_set(a, n, "LIBUID", libacct.uid, 0, b, INF_MAX);
+			else if (i == -8)
+				n = inf_set(a, n, "LIBKEY", libacct.token, 0, b, INF_MAX);
+			else if (i == -7)
+				n = inf_set(a, n, "LIBDEVICE", libacct.device, 0, b, INF_MAX);
+			else if (i == -6)
+				n = inf_set(a, n, "LIBKBPS", lk, 0, b, INF_MAX);
+			else if (i == -5)
 				n = inf_set(a, n, "FIND", find, 0, b, INF_MAX);
 			else if (i == -4)
 				n = inf_set(a, n, "URLTYPED", url_typed, 0, b, INF_MAX);
@@ -838,5 +873,30 @@ void settings_url_used(const char *url)
 		return;
 	memmove(urls[1], urls[0], (size_t)at * URL_MAX);
 	snprintf(urls[0], URL_MAX, "%s", url);
+	urls_dirty = 1;
+}
+
+/* the library's platform (0 none) and account: settings_lib_changed once
+   either changed, for settings_flush */
+int settings_libplat(void)
+{
+	return libplat;
+}
+
+void settings_set_libplat(int p)
+{
+	if (p != libplat) {
+		libplat = p;
+		urls_dirty = 1;
+	}
+}
+
+LIB_ACCOUNT *settings_lib(void)
+{
+	return &libacct;
+}
+
+void settings_lib_changed(void)
+{
 	urls_dirty = 1;
 }

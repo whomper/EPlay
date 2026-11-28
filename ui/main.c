@@ -31,6 +31,7 @@
 #include "click.h"
 #include "play.h"
 #include "tooltip.h"
+#include "libhost.h"
 #include "prefs.h"
 #include "list.h"
 #include "dd.h"
@@ -53,7 +54,7 @@ short vdi_h, cw, ch, scr_w, scr_h, desk_x, desk_y, desk_w, desk_h, planes;
 short gl_wchar, gl_hchar, ap_id;
 
 enum { C_ABOUT = 1, C_OPEN, C_QUIT, C_PLAY, C_STOP, C_SETTINGS, C_SHUFFLE, C_REPEAT, C_CLEAR, C_PREV, C_NEXT,
-       C_REMOVE, C_MINI, C_SAVE, C_GUIDE, C_URL, C_DIRECT, C_GATEWAY, C_KEYS, C_FIND, C_SELALL, C_LOG };
+       C_REMOVE, C_MINI, C_SAVE, C_GUIDE, C_URL, C_DIRECT, C_GATEWAY, C_KEYS, C_FIND, C_SELALL, C_LOG, C_LIBRARY };
 
 static const MBAR_ITEM m_desk[] = {
 	{ "About EPlay...", 0, C_ABOUT },
@@ -63,6 +64,7 @@ static const MBAR_ITEM m_file[] = {
 	{ "Open...", "^O", C_OPEN },
 	{ "Open URL...", "\x01^O", C_URL },	/* (a station: phase 7; ^U is the family's Close) */
 	{ "Find station...", 0, C_FIND },	/* (radio-browser.info's: Erez, 9 Nov 2026) */
+	{ "Library...", "\x01^L", C_LIBRARY },	/* (the library, LIBRARY.OVL's: Erez, 28 Nov 2026) */
 	{ "Save playlist...", "^S", C_SAVE },
 	{ "-", 0, 0 },
 	{ "Quit", "^Q", C_QUIT },
@@ -174,6 +176,8 @@ static int can(int c)
 		return order_has_next(&list_order, list_cur);
 	case C_MINI:
 		return !iconified;	/* (uniconified first: the icon is the full window's) */
+	case C_LIBRARY:
+		return settings_libplat() != 0;	/* (greyed with Platform: None) */
 	}
 	return 1;
 }
@@ -182,7 +186,7 @@ static int can(int c)
    (MENUS 1.3: EMail measured 40 calls at 40 ms on an 8 MHz ST) */
 static void menu_update(void)
 {
-	static const int grey[] = { C_SAVE, C_CLEAR, C_REMOVE, C_SELALL, C_PLAY, C_STOP, C_PREV, C_NEXT, C_MINI };
+	static const int grey[] = { C_SAVE, C_CLEAR, C_REMOVE, C_SELALL, C_PLAY, C_STOP, C_PREV, C_NEXT, C_MINI, C_LIBRARY };
 	static signed char was[sizeof(grey) / sizeof(grey[0])];
 	unsigned i;
 	for (i = 0; i < sizeof(grey) / sizeof(grey[0]); i++) {
@@ -568,9 +572,38 @@ static void play_now(const char *f)
 {
 	char err[160];
 	int opened;
+	char lib_url[1024];
+	int lib = libh_is_line(f);
 	PART_T0();
 	sart_reset();		/* (a station's picture: the new one's from now) */
-	if (surl_is(f)) {
+	if (lib) {
+		/* a library's song: its address now (the server and the key in
+		   Settings), then played as a stream that ends */
+		if (!libh_url(f, 0, lib_url, sizeof(lib_url), err, sizeof(err))) {
+			alert(1, "[3][%s][ OK ]", err);
+			redraw(&work, BP_ALL);
+			return;
+		}
+		conn_stop = 0;
+		status("Connecting to the library...   (Esc stops)");
+		busy_bee(1);
+		opened = play_open(lib_url, err, sizeof(err));
+		busy_bee(0);
+		memset(lib_url, 0, sizeof(lib_url));	/* (the key not left about) */
+		if (!opened && conn_stop)
+			snprintf(err, sizeof(err), "Connecting to the library was stopped.");
+		conn_stop = 0;
+		if (opened) {
+			ENTRY *e = list_at(list_find(f));
+			if (e) {
+				snprintf(play_tags.title, sizeof(play_tags.title), "%s", e->title);
+				snprintf(play_tags.artist, sizeof(play_tags.artist), "%s", e->artist);
+				snprintf(play_tags.album, sizeof(play_tags.album), "%s", e->album);
+				snprintf(play_name, sizeof(play_name), "%s", e->title);
+			}
+			play_net_song(e ? e->len_ms : 0);
+		}
+	} else if (surl_is(f)) {
 		/* a station: the bee while it connects, Esc or Undo stops it
 		   (the guidelines, 7.1) */
 		conn_stop = 0;
@@ -584,7 +617,7 @@ static void play_now(const char *f)
 	} else
 		opened = play_open(f, err, sizeof(err));
 	PART("the file opened");
-	if (opened && surl_is(f)) {
+	if (opened && !lib && surl_is(f)) {
 		int i = list_find(f);
 		settings_url_used(f);	/* (Open URL's last stations) */
 		sart_station(f, play_name);	/* (its logo, through a Gateway, if it names no picture) */
@@ -779,6 +812,17 @@ static void play_index(int i)
 	row_redraw(i);
 	open_due = 1;			/* (opened next turn: the press's answer is the rows) */
 	redraw_nav();
+}
+
+/* the library window's: the list replaced (its first played) or added to */
+void main_list_changed(int replaced)
+{
+	sliders();
+	redraw(0, BP_LIST);
+	if (replaced && list_count() > 0) {
+		list_cur = -1;
+		play_index(0);
+	}
 }
 
 /* MP3, WAV and AIFF by their names' ends (a folder's files: what to add) */
@@ -1651,6 +1695,9 @@ static void command(int c)
 		}
 		break;
 	}
+	case C_LIBRARY:
+		libh_open();
+		break;
 	case C_DIRECT:
 	case C_GATEWAY:
 		settings_set_gateway(c == C_GATEWAY);
@@ -2075,6 +2122,8 @@ static void message(short *msg)
 			return;
 		}
 	}
+	if (libh_message(msg))
+		return;			/* (the library window's) */
 	switch (msg[0]) {
 	case MN_SELECTED:
 		command(mbar_command(&mb, msg[4]));
@@ -2328,10 +2377,16 @@ static void turn(int nested)
 		message(msg);
 	if (iconified)
 		which &= ~(MU_KEYBD | MU_BUTTON);	/* (an icon takes no keys or clicks: taken, not kept) */
+	if ((which & MU_KEYBD) && libh_key(&ev))
+		which &= ~MU_KEYBD;	/* (typed into the library window: its Find) */
+	if ((which & MU_BUTTON) && libh_button(&ev))
+		which &= ~MU_BUTTON;	/* (a click in the library window) */
 	if (which & MU_KEYBD) {
 		short a = ev.kreturn & 0xff;
 		if (key_ctrl(ev.kstate, ev.kreturn)) {
-			if ((a == 15 || (a | 0x20) == 'o') && key_shift(ev.kstate, ev.kreturn))
+			if ((a == 12 || (a | 0x20) == 'l') && key_shift(ev.kstate, ev.kreturn))
+				command(C_LIBRARY);	/* (Shift+Control+L: Library) */
+			else if ((a == 15 || (a | 0x20) == 'o') && key_shift(ev.kstate, ev.kreturn))
 				command(C_URL);		/* (Shift+Control+O: Open URL) */
 			else if (a == 15 || (a | 0x20) == 'o')
 				command(C_OPEN);
@@ -2366,7 +2421,7 @@ static void turn(int nested)
 		int hit = bar_hit(ev.mx, ev.my);
 		if (hit == BH_PLAY && (play_name[0] || file[0]) && track(BH_PLAY, BP_PLAY))
 			command(C_PLAY);	/* Play/Pause */
-		else if (hit == BH_POS && play_name[0] && play_len_ms() > 0)
+		else if (hit == BH_POS && play_name[0] && play_len_ms() > 0 && !play_is_net())
 			drag_pos(ev.mx, ev.my);
 		else if (hit == BH_VOL)
 			drag_vol(ev.mx, ev.my);
@@ -2391,6 +2446,8 @@ static void turn(int nested)
 	play_busy_turn = (which & (MU_MESAG | MU_KEYBD | MU_BUTTON)) != 0 || tos_ms() - turn_t0 >= 30;
 	step(playing && (!piece || play_net_low()) && !open_due && !next_due);
 	play_busy_turn = 0;
+	if (!nested)
+		libh_step();		/* (the library window's rows it waits for) */
 	menu_update();			/* (greyed as things are now: MENUS 1.3) */
 	play_idle_give();		/* (the sound system for others while nothing plays) */
 }
