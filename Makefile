@@ -349,10 +349,10 @@ $(B)/test_pod: tests/lib/test_pod.c src/pod.c src/pod.h src/rss.h src/lib.c src/
 $(B)/test_rss: tests/lib/test_rss.c src/rss.c src/rss.h common/src/charset.c common/src/bidi.c
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/lib/test_rss.c src/rss.c \
 		common/src/charset.c common/src/bidi.c
-$(B)/test_libwin: tests/lib/test_libwin.c src/libwin.c src/lib.c src/libjf.c src/json.c src/libovl.h src/lib.h \
+$(B)/test_libwin: tests/lib/test_libwin.c src/libwin.c src/lib.c src/libjf.c src/json.c src/rss.c src/pod.c src/libovl.h src/lib.h \
 		src/libtext.h src/json.h common/src/charset.c common/src/bidi.c
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/lib/test_libwin.c \
-		src/libwin.c src/lib.c src/libjf.c src/json.c common/src/charset.c common/src/bidi.c
+		src/libwin.c src/lib.c src/libjf.c src/json.c src/rss.c src/pod.c common/src/charset.c common/src/bidi.c
 $(B)/test_vgm: tests/vgm/test_vgm.c src/vgm.c src/vgm.h src/vgmfile.c src/vgmfile.h src/tags.c src/rgain.c \
 		src/vgmcpu.c src/vgmcpu.h src/sncmd.c src/sncpu.c src/opnd.c src/egmath.c src/opnfast.c src/opncpu.c \
 		src/opld.c src/oplcpu.c src/oplcpu.h src/aycpu.c src/aycpu.h $(B)/opltab.h \

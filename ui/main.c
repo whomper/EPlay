@@ -64,7 +64,7 @@ static const MBAR_ITEM m_file[] = {
 	{ "Open...", "^O", C_OPEN },
 	{ "Open URL...", "\x01^O", C_URL },	/* (a station: phase 7; ^U is the family's Close) */
 	{ "Find station...", 0, C_FIND },	/* (radio-browser.info's: Erez, 9 Nov 2026) */
-	{ "Library...", "\x01^L", C_LIBRARY },	/* (the library, LIBRARY.OVL's: Erez, 28 Nov 2026) */
+	{ "Library...", "\x01^L", C_LIBRARY },	/* (LIBRARY.OVL's; never greyed, its Podcasts need no platform: Erez, 28 Nov 2026) */
 	{ "Save playlist...", "^S", C_SAVE },
 	{ "-", 0, 0 },
 	{ "Quit", "^Q", C_QUIT },
@@ -176,8 +176,6 @@ static int can(int c)
 		return order_has_next(&list_order, list_cur);
 	case C_MINI:
 		return !iconified;	/* (uniconified first: the icon is the full window's) */
-	case C_LIBRARY:
-		return settings_libplat() != 0;	/* (greyed with Platform: None) */
 	}
 	return 1;
 }
@@ -186,7 +184,7 @@ static int can(int c)
    (MENUS 1.3: EMail measured 40 calls at 40 ms on an 8 MHz ST) */
 static void menu_update(void)
 {
-	static const int grey[] = { C_SAVE, C_CLEAR, C_REMOVE, C_SELALL, C_PLAY, C_STOP, C_PREV, C_NEXT, C_MINI, C_LIBRARY };
+	static const int grey[] = { C_SAVE, C_CLEAR, C_REMOVE, C_SELALL, C_PLAY, C_STOP, C_PREV, C_NEXT, C_MINI };
 	static signed char was[sizeof(grey) / sizeof(grey[0])];
 	unsigned i;
 	for (i = 0; i < sizeof(grey) / sizeof(grey[0]); i++) {

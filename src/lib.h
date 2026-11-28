@@ -18,7 +18,9 @@
 #define LIB_NAME 96
 #define LIB_SUB 64
 
-enum { LK_ARTIST, LK_ALBUM, LK_PLAYLIST, LK_SONG, LK_NKINDS };
+enum { LK_ARTIST, LK_ALBUM, LK_PLAYLIST, LK_SONG,
+       LK_PODCAST, LK_EPISODE, LK_FOUND,	/* (the Podcasts tab's own: libwin.c) */
+       LK_NKINDS };
 
 typedef struct {
 	char id[LIB_ID];

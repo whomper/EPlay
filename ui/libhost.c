@@ -516,10 +516,6 @@ int libh_open(void)
 {
 	char err[120];
 	short w, h, x, y, bw, bh;
-	if (!settings_libplat()) {
-		alert(1, "[1][Choose the library's platform|in Settings, Library, first.][ OK ]");
-		return 0;
-	}
 	if (!load(err, sizeof(err))) {
 		alert(1, "[3][%s][ OK ]", err);
 		return 0;

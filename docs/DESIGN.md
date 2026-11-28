@@ -3536,8 +3536,8 @@ common's `charset.c` holds that the library doesn't call (the link fails
 if anything kept needs more). 24 KB for the 68000, 23 KB for the
 ColdFire.
 
-EPlay's side (`ui/libhost.c`): File > Library... (Shift+Control+L,
-greyed with Platform: None) loads LIBRARY.OVL the first time and opens
+EPlay's side (`ui/libhost.c`): File > Library... (Shift+Control+L)
+loads LIBRARY.OVL the first time and opens
 the window at the desk's right; it stays loaded. A request is sent over
 HTTP/1.0 (so never chunked, though a chunked answer is read) with
 Connection: close, the answer read whole up to 256 KB. Nothing it sends is
@@ -3560,6 +3560,24 @@ cleared from memory after it. A key is kept only for the server and the
 user it was given for: either changed and not signed in again, the key
 is dropped. This Atari's name to the server (LIBDEVICE) is made once, at
 the first sign-in.
+
+Podcasts (Erez, 28 Nov 2026: File > Library... is never greyed, as its
+Podcasts tab needs no platform; with Platform: None the window opens on
+it, and the other tabs say to choose one. The tab is one list as the
+others are, not the two panes first drawn): the podcasts subscribed to,
+a podcast's episodes when it is opened, with Back. Find with an address
+subscribes to it at once; Find with a name asks gpodder.net's open
+directory (`/search.json`, no key) and a podcast found is subscribed to
+by a double click or Open. Del unsubscribes. An episode is shown new
+(newer than the newest seen when the podcast was last opened), part
+played, played or neither, with its day and length; a double click or
+Add puts it in EPlay's list as `podcast:<its audio's address>`, Play
+plays it now, and Played (on this tab only) marks it played. A feed is
+read a piece at a time (`src/rss.c`) only as far as its newest 48
+episodes, MP3 alone (AAC and video left out). PODCASTS.TXT and
+PODHEARD.TXT beside EPlay keep them (`src/pod.c`). Not yet: going on
+from where an episode stopped (a request from a byte range), and
+looking for new episodes when EPlay starts.
 
 A song in EPlay's list is the line `jellyfin:<id>`. The server, the user
 and the key come from Settings when it plays, so a saved playlist never
