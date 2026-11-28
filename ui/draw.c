@@ -26,20 +26,10 @@ static void mode(short m)
 }
 
 /* the attributes as they are not known (another's drawing: the About box) */
-/* (the height is kept: everything of the family's that changes it on this
-   handle sets it back, the About box's fine print too since common
-   998cc2c; a vst_height at each redraw's start cost NVDI's Falcon 10 to
-   25 ms a row in 1.62's pairs. draw_forget_height for what doesn't) */
 void draw_forget(void)
 {
-	cur_mode = cur_fill = cur_line = cur_tcol = cur_fx = -1;
+	cur_mode = cur_fill = cur_line = cur_tcol = cur_fx = cur_h = -1;
 	fill_set = 0;
-}
-
-void draw_forget_height(void)
-{
-	draw_forget();
-	cur_h = -1;
 }
 
 void clip_on(GRECT *r)
@@ -156,13 +146,6 @@ void text_at(short x, short y, const char *s, long n, short cols, short flags)
 	    (!(flags & TX_BOLD) || text_fx_fast(1, 1))) {
 		short fx;
 		mode(1);
-		if (cur_h != ch) {
-			/* (the fast way draws at the VDI's height as it is: set
-			   once, and after the file selectors: draw_forget_height) */
-			short a, b;
-			vst_height(vdi_h, ch >= 16 ? 13 : 6, &a, &b);
-			cur_h = ch;
-		}
 		if (cur_tcol != 1) {
 			vst_color(vdi_h, 1);
 			cur_tcol = 1;

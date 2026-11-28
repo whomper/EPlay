@@ -1076,7 +1076,7 @@ static void open_file(void)
 {
 	int before = list_count();
 	first_added = -1;
-	draw_forget_height();		/* (the text's height set again at its first) */
+	draw_forget();			/* (the text's height set again at its first) */
 	if (filepick_system)
 		sysfsel_begin();
 	filepick_run(&add_spec, settings_add_dir(), settings_recent(), add_one_file, feed_only);
@@ -1536,7 +1536,7 @@ static void save_playlist(void)
 		return;			/* (greyed: menu_update) */
 	if (!sdir[0])
 		snprintf(sdir, sizeof(sdir), "%s", settings_add_dir()[0] ? settings_add_dir() : app_dir());
-	draw_forget_height();
+	draw_forget();
 	if (filepick_system)
 		sysfsel_begin();
 	got = filepick_save(&save_spec, sdir, settings_recent(), name, (int)sizeof(name), full, (int)sizeof(full),
