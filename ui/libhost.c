@@ -33,7 +33,7 @@ static GRECT work;			/* its work area */
 
 /* the platforms' tags, as a song line starts (lib.c's, the program's own
    copy: the overlay isn't loaded to show a list) */
-static const char *const tags[] = { "jellyfin" };
+static const char *const tags[] = { "jellyfin", "podcast" };
 
 int libh_is_line(const char *p)
 {
@@ -288,6 +288,151 @@ static void h_shut(void)
 	libh_close();
 }
 
+static long h_load(const char *name, char **data)
+{
+	char path[200];
+	long h, n;
+	char *b;
+	*data = 0;
+	snprintf(path, sizeof(path), "%s%s", app_dir(), name);
+	if ((h = Fopen(path, 0)) < 0)
+		return -1;
+	n = Fseek(0, (short)h, 2);
+	Fseek(0, (short)h, 0);
+	if (n < 0 || n > 512L * 1024 || !(b = malloc((size_t)n + 1))) {
+		Fclose((short)h);
+		return -1;
+	}
+	if (Fread((short)h, n, b) != n) {
+		free(b);
+		Fclose((short)h);
+		return -1;
+	}
+	Fclose((short)h);
+	b[n] = 0;
+	*data = b;
+	return n;
+}
+
+static int h_save(const char *name, const char *data, long n)
+{
+	char path[200];
+	long h;
+	int ok;
+	snprintf(path, sizeof(path), "%s%s", app_dir(), name);
+	if ((h = Fcreate(path, 0)) < 0) {
+		elog("%s not written (%ld)", name, h);
+		return 0;
+	}
+	ok = Fwrite((short)h, n, data) == n;
+	Fclose((short)h);
+	if (!ok)
+		elog("%s not written whole", name);
+	return ok;
+}
+
+/* one GET of u: 2 with u the address it was sent to, 1 read, 0 with why */
+static int get_once(char *u, long max, int (*piece)(void *ud, const char *p, long n), void *ud, char *why,
+		    int wn)
+{
+	SURL s;
+	SHEAD hd;
+	CHUNKS ck;
+	CONN *c;
+	static char head[4096], body[4096];
+	char req[SURL_PATH + SURL_HOST + 160];
+	long got = 0, h = 0, n, total = 0;
+	if (!surl_parse(u, &s)) {
+		snprintf(why, (size_t)wn, "not an address EPlay opens");
+		return 0;
+	}
+	c = conn_open("LIB", s.host, s.port, 0, s.tls ? SEC_TLS : SEC_PLAIN, why, wn);
+	if (!c)
+		return 0;
+	c->timeout_ms = 15000;
+	snprintf(req, sizeof(req), "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: EPlay/%s (Atari)\r\nAccept: */*\r\n"
+		 "Connection: close\r\n\r\n", s.path, s.host, app_version);
+	if (!conn_write(c, req, (long)strlen(req))) {
+		snprintf(why, (size_t)wn, "the request not sent");
+		conn_close(c);
+		return 0;
+	}
+	while (!h) {
+		long r = conn_read(c, head + got, (long)sizeof(head) - got);
+		if (r <= 0 || (got += r) >= (long)sizeof(head)) {
+			snprintf(why, (size_t)wn, "%s", conn_stop ? "stopped" : "no answer");
+			conn_close(c);
+			return 0;
+		}
+		if ((h = shead_parse(head, got, &hd)) < 0) {
+			snprintf(why, (size_t)wn, "an answer EPlay doesn't read");
+			conn_close(c);
+			return 0;
+		}
+	}
+	if (hd.status >= 300 && hd.status < 400 && hd.location[0]) {
+		conn_close(c);
+		if (surl_is(hd.location))
+			snprintf(u, ICY_URL + 256, "%s", hd.location);
+		else if (hd.location[0] == '/')
+			snprintf(u, ICY_URL + 256, "%s://%s:%u%s", s.tls ? "https" : "http", s.host, s.port, hd.location);
+		else {
+			snprintf(why, (size_t)wn, "sent to an address EPlay doesn't open");
+			return 0;
+		}
+		return 2;
+	}
+	if (hd.status != 200) {
+		snprintf(why, (size_t)wn, "answered %d", hd.status);
+		conn_close(c);
+		return 0;
+	}
+	chunks_init(&ck);
+	n = got - h;
+	memcpy(body, head + h, (size_t)n);
+	for (;;) {
+		if (hd.chunked && (n = chunks_feed(&ck, (unsigned char *)body, n)) < 0) {
+			snprintf(why, (size_t)wn, "an answer EPlay doesn't read");
+			conn_close(c);
+			return 0;
+		}
+		if (n > 0) {
+			total += n;
+			if (!piece(ud, body, n) || total >= max)
+				break;		/* (enough: not an error) */
+		}
+		if (hd.chunked && ck.done)
+			break;
+		n = conn_read(c, body, (long)sizeof(body));
+		if (n == 0)
+			break;
+		if (n < 0) {
+			snprintf(why, (size_t)wn, "%s", conn_stop ? "stopped" : "the server stopped sending");
+			conn_close(c);
+			return 0;
+		}
+	}
+	conn_close(c);
+	return 1;
+}
+
+static int h_fetch(const char *url, long max, int (*piece)(void *ud, const char *p, long n), void *ud, char *why,
+		   int wn)
+{
+	char u[ICY_URL + 256];
+	int hops, r;
+	snprintf(u, sizeof(u), "%s", url);
+	busy_bee(1);
+	for (hops = 0; hops < 6; hops++)
+		if ((r = get_once(u, max, piece, ud, why, wn)) != 2) {
+			busy_bee(0);
+			return r;
+		}
+	busy_bee(0);
+	snprintf(why, (size_t)wn, "sent from one address to another too often");
+	return 0;
+}
+
 static void h_alert(const char *t)
 {
 	alert(1, "[1][%s][ OK ]", t);
@@ -300,7 +445,7 @@ static void h_busy(int on)
 
 static LIBHOST host = { LIBOVL_MAJOR, sizeof(LIBHOST), 0, 0, 0, h_alloc, h_release, h_platform, h_account,
 			h_saved, h_http, h_title, h_slider, h_redraw, h_fill, h_frame, h_line, h_text, h_picture,
-			h_list_set, h_shut, h_alert, h_busy };
+			h_list_set, h_shut, h_load, h_save, h_fetch, h_alert, h_busy };
 
 /* ---- LIBRARY.OVL ---- */
 
@@ -336,7 +481,7 @@ static int load(char *err, int en)
 
 int libh_url(const char *line, long at_ms, char *url, int n, char *err, int en)
 {
-	if (!settings_libplat()) {
+	if (strncmp(line, "podcast:", 8) && !settings_libplat()) {
 		snprintf(err, (size_t)en, "This song is from a library: choose its platform in Settings, Library.");
 		return 0;
 	}
