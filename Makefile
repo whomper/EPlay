@@ -342,6 +342,9 @@ $(B)/test_lib: tests/lib/test_lib.c src/lib.c src/libjf.c src/json.c src/lib.h s
 		common/src/charset.c common/src/bidi.c
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/lib/test_lib.c src/lib.c \
 		src/libjf.c src/json.c common/src/charset.c common/src/bidi.c
+$(B)/test_rss: tests/lib/test_rss.c src/rss.c src/rss.h common/src/charset.c common/src/bidi.c
+	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/lib/test_rss.c src/rss.c \
+		common/src/charset.c common/src/bidi.c
 $(B)/test_libwin: tests/lib/test_libwin.c src/libwin.c src/lib.c src/libjf.c src/json.c src/libovl.h src/lib.h \
 		src/libtext.h src/json.h common/src/charset.c common/src/bidi.c
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/lib/test_libwin.c \
@@ -379,7 +382,7 @@ $(B)/hmad_%.o: third_party/libmad/%.c $(wildcard third_party/libmad/*.h third_pa
 $(B)/test_mp3int: tests/mp3/test_mp3int.c mp3ovl/madhead.c $(HMADO)
 	$(HOSTCC) $(HMADF) -Wall -Wextra -Wno-unused-function -o $@ tests/mp3/test_mp3int.c $(HMADO) -lm
 test: $(B)/test_mp3 $(B)/mp3files/.made $(B)/test_mp3int $(B)/test_pcm $(B)/test_info $(B)/test_inf $(B)/test_tags $(B)/test_gain \
-		$(B)/test_probe $(B)/test_m3u $(B)/test_order $(B)/test_stream $(B)/test_stsearch $(B)/test_lib $(B)/test_libwin $(B)/test_vgm $(B)/fuzz_replay $(B)/test_smf \
+		$(B)/test_probe $(B)/test_m3u $(B)/test_order $(B)/test_stream $(B)/test_stsearch $(B)/test_lib $(B)/test_libwin $(B)/test_rss $(B)/test_vgm $(B)/fuzz_replay $(B)/test_smf \
 		$(B)/test_gmset $(B)/gm8.dat $(B)/gm16.dat $(B)/test_gmsynth $(B)/test_gmsdsp
 	./$(B)/test_inf
 	mkdir -p $(B)/vgmfiles && ./$(B)/test_vgm $(B)/vgmfiles
@@ -387,6 +390,7 @@ test: $(B)/test_mp3 $(B)/mp3files/.made $(B)/test_mp3int $(B)/test_pcm $(B)/test
 	./$(B)/test_stsearch
 	./$(B)/test_lib
 	./$(B)/test_libwin
+	./$(B)/test_rss
 	./$(B)/fuzz_replay tests/fuzz/seeds/* tests/fuzz/found/*
 	./$(B)/test_gain
 	./$(B)/test_m3u
@@ -529,8 +533,8 @@ $(B)/midiovl/smffb.o: src/smf.c src/smf.h
 # --gc-sections, and the link fails if anything kept needs more. 68000 code
 # for the standard package, the ColdFire's for the FireBee's (libraryfb.ovl,
 # as library.ovl there)
-LIBSRC  := src/libwin.c src/lib.c src/libjf.c src/json.c common/src/charset.c common/src/bidi.c libovl/str.c
-LIBHDR  := src/libovl.h src/lib.h src/libtext.h src/json.h common/src/charset.h $(wildcard libovl/include/*.h)
+LIBSRC  := src/libwin.c src/lib.c src/libjf.c src/json.c src/rss.c common/src/charset.c common/src/bidi.c libovl/str.c
+LIBHDR  := src/libovl.h src/lib.h src/libtext.h src/json.h src/rss.h common/src/charset.h $(wildcard libovl/include/*.h)
 OVLLIB  := -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-pic -fno-pie \
            -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables -Wall -Wextra -nostdinc \
            -isystem $(GCCINC) -Ilibovl/include -Isrc -Icommon/src -ffunction-sections -fdata-sections \
