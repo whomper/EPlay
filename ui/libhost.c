@@ -478,7 +478,9 @@ static int on_top(void)
 
 int libh_key(const AEVENT *ev)
 {
-	if (!on_top() || (ev->kstate & 4))	/* (Control: EPlay's own shortcuts) */
+	/* (no window: no AES call, EPlay's keys as they were; Control:
+	   EPlay's own shortcuts) */
+	if (lw <= 0 || (ev->kstate & 4) || !on_top())
 		return 0;
 	return L->key((short)(ev->kreturn & 0xff), (short)((ev->kreturn >> 8) & 0xff), ev->kstate);
 }
