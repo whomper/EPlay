@@ -72,6 +72,16 @@ typedef struct {
 	int (*list_set)(const char *const *lines, const LIB_ITEM *const *items, int n, int replace);
 
 	void (*shut)(void);			/* the window closed (its Close button) */
+
+	/* a file beside EPlay (PODCASTS.TXT): its length, the text in *data
+	   (from alloc, a 0 after it; the caller releases it); -1 if none */
+	long (*load)(const char *name, char **data);
+	int (*save)(const char *name, const char *data, long n);	/* 1 written */
+	/* a document at url (http or https, redirects followed: a podcast's
+	   feed, a directory's search) handed to piece as it comes, up to max
+	   bytes; piece returns 0 to stop (not an error). 1 read, 0 with why */
+	int (*fetch)(const char *url, long max, int (*piece)(void *ud, const char *p, long n), void *ud,
+		     char *why, int wn);
 	void (*alert)(const char *text);	/* a one-button alert, [1][text][ OK ] */
 	void (*busy)(int on);			/* the busy bee while a request is out */
 } LIBHOST;

@@ -808,7 +808,15 @@ static int lw_step(void)
 static int lw_stream(const char *line, long at_ms, char *url, int n)
 {
 	char id[LIB_ID];
-	const LIB_PLATFORM *p = lib_line_id(line, id);
+	const LIB_PLATFORM *p;
+	if (line[0] == 'p' && line[1] == 'o' && line[2] == 'd' && line[3] == 'c' && line[4] == 'a' && line[5] == 's' &&
+	    line[6] == 't' && line[7] == ':') {
+		/* a podcast's episode: its audio's own address (at_ms: from
+		   where it stopped, later) */
+		(void)at_ms;
+		return lt_s(url, 0, n, line + 8);
+	}
+	p = lib_line_id(line, id);
 	if (!p || !H || p != plat())
 		return -1;
 	return p->stream(H->account(), id, at_ms, url, n);

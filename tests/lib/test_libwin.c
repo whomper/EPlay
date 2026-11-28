@@ -157,12 +157,20 @@ static int h_list_set(const char *const *lines, const LIB_ITEM *const *items, in
 	return 1;
 }
 static void h_shut(void) { shut_ = 1; }
+static long h_load(const char *name, char **data) { (void)name; *data = 0; return -1; }
+static int h_save(const char *name, const char *data, long n) { (void)name, (void)data, (void)n; return 1; }
+static int h_fetch(const char *url, long max, int (*piece)(void *, const char *, long), void *ud, char *why, int wn)
+{
+	(void)url, (void)max, (void)piece, (void)ud;
+	snprintf(why, (size_t)wn, "no network in the test");
+	return 0;
+}
 static void h_alert(const char *t) { alerts++; snprintf(alert_text, sizeof(alert_text), "%s", t); }
 static void h_busy(int on) { busy_ += on ? 1 : -1; }
 
 static const LIBHOST host = { LIBOVL_MAJOR, sizeof(LIBHOST), 8, 16, "1.62", h_alloc, h_release, h_platform,
 			      h_account, h_saved, h_http, h_title, h_slider, h_redraw, h_fill, h_frame, h_line,
-			      h_text, h_picture, h_list_set, h_shut, h_alert, h_busy };
+			      h_text, h_picture, h_list_set, h_shut, h_load, h_save, h_fetch, h_alert, h_busy };
 
 static short W, Hh;
 
@@ -227,6 +235,8 @@ static void t_basics(void)
 				      strstr(url, "/Audio/03000000000000000000000000000007/stream.mp3?") &&
 				      strstr(url, "StartTimeTicks=610000000") && strstr(url, "ApiKey=f00dfeed"));
 	check("another line isn't the library's", L->stream("C:\\MUSIC\\A.MP3", 0, url, sizeof(url)) < 0);
+	check("a podcast's episode: its own address", L->stream("podcast:https://cdn.test/ep.mp3?x=1", 0, url,
+								     sizeof(url)) > 0 && !strcmp(url, "https://cdn.test/ep.mp3?x=1"));
 	ok("open, the first page, the path, the stream's address");
 }
 
