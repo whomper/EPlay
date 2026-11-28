@@ -3551,6 +3551,16 @@ connection (`play_net_song`), and its length shows on the bar. Not yet:
 seeking in a song (a new request from `StartTimeTicks`), and the
 pictures.
 
+Settings, Library (between Stations and Files): Platform (None, the
+default, or Jellyfin), Server, User, Password and Sign in, and the MP3's
+bit rate for the Falcon (128, 192 or 320 kbit/s; 192 the default). Sign
+in works on a copy of the account, taken on OK, so Cancel leaves the
+account as it was; the password goes into the one request and is
+cleared from memory after it. A key is kept only for the server and the
+user it was given for: either changed and not signed in again, the key
+is dropped. This Atari's name to the server (LIBDEVICE) is made once, at
+the first sign-in.
+
 A song in EPlay's list is the line `jellyfin:<id>`. The server, the user
 and the key come from Settings when it plays, so a saved playlist never
 carries them; only the key the sign-in gave is kept (in EPLAY.INF), never

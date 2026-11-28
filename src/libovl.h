@@ -98,6 +98,11 @@ typedef struct {
 	/* a song line's stream address (the account's server, key and bit
 	   rate), for EPlay as it plays one; -1 if it isn't the library's */
 	int (*stream)(const char *line, long at_ms, char *url, int n);
+	/* Settings' Sign in: a (its server, user and device) signed in to
+	   platform plat (lib_platform(plat - 1)) with password: 1 with its uid
+	   and key set, 0 with why. The password is used for the one request
+	   and kept nowhere; the window, if open, asks its rows again */
+	int (*signin)(int plat, LIB_ACCOUNT *a, const char *password, char *why, int wn);
 } LIBOVL;
 
 enum { LS_UP, LS_DOWN, LS_PAGEUP, LS_PAGEDOWN, LS_TO };	/* LS_TO: the slider, to in 0..1000 */
