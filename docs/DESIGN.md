@@ -3662,7 +3662,10 @@ line; it goes out with 1.64. EPlay's side: an answer with a Content-Length, no i
 icy-name and not chunked (ns_whole) is a track, not a station. Its length is #EXTINF's, else the
 size over the bit rate; play_net_song makes it seekable with web_from, which asks the address again
 from the place's byte (Range), as an episode's (byte_at; a 200 to a Range plays the whole, as
-there). Its name stays the playlist's (play_tags from "Artist - Title"), and a seek's reopen keeps
+there). #EXTIMG is the family's own line (no other convention, the hub, 29 Nov 2026): EWeb 1.32
+writes it before #EXTINF, the hub's example had it after; either order is the next address's, and
+an M3U without it (EWeb 1.31's) reads as before. Its name stays the playlist's (play_tags from
+"Artist - Title"), and a seek's reopen keeps
 the name and tags (a library song's too, which the reopen had set to the host). m3u.c reads
 #EXTIMG for the next entry; main.c keeps 32 such pictures by the address's hash and hands the one
 playing to sart, as a station's. An answer without a length (a station, or a server or Gateway

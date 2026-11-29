@@ -251,9 +251,10 @@ def run(work, case, spec):
                      (secs, jf.port))
     elif case == "web":
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
-            fh.write("#EXTM3U\r\n#EXTINF:%d,Test Card - Track 1\r\n"
-                     "#EXTIMG:http://127.0.0.1:%d/Items/%s/Images/Primary?format=Jpg\r\n"
-                     "http://127.0.0.1:%d/ep.mp3\r\n" % (secs, jf.port, ALBUM, jf.port))
+            # (EWeb 1.32's order: #EXTIMG, then #EXTINF, then the address)
+            fh.write("#EXTM3U\r\n#EXTIMG:http://127.0.0.1:%d/Items/%s/Images/Primary?format=Jpg\r\n"
+                     "#EXTINF:%d,Test Card - Track 1\r\n"
+                     "http://127.0.0.1:%d/ep.mp3\r\n" % (jf.port, ALBUM, secs, jf.port))
     elif case in ("play", "seek"):
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
             fh.write("#EXTM3U\r\n")

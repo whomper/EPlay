@@ -76,6 +76,12 @@ int main(void)
 	check(!strcmp(got, "https://cdn.test/t1.mp3|https://cdn.test/t2.mp3") &&
 	      !strcmp(names, "[Test Card - Track 1:187^https://img.test/a1.jpg][Test Card - Track 2:203]"),
 	      "#EXTIMG's picture with its entry, not the next");
+	/* EWeb 1.32 writes #EXTIMG before #EXTINF (and -1 seconds where it
+	   doesn't know): either order, both the next address's */
+	read("#EXTM3U\r\n#EXTIMG:https://img.test/a2.jpg\r\n#EXTINF:-1,Test Card - Track 3\r\nhttps://cdn.test/t3.mp3\r\n"
+	     "#EXTINF:95,Track 4\r\nhttps://cdn.test/t4.mp3\r\n", "C:\\");
+	check(!strcmp(names, "[Test Card - Track 3:-1^https://img.test/a2.jpg][Track 4:95]"),
+	      "#EXTIMG before #EXTINF (EWeb's order) as after");
 	m3u_rel("C:\\MUSIC\\LIVE\\A.MP3", "c:\\music\\", rel, sizeof(rel));
 	check(!strcmp(rel, "LIVE\\A.MP3"), "written relative where in the folder (the case aside)");
 	m3u_rel("D:\\X\\B.MP3", "C:\\MUSIC\\", rel, sizeof(rel));

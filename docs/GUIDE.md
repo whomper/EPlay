@@ -170,8 +170,8 @@ is in it, so the playlist and its music can move together. A line can be a stati
 before it, and Save playlist keeps it. An address that is a whole file, not a live station (an MP3
 at Bandcamp, as EWeb hands its tracks over), plays as a track: it keeps the playlist's name, shows
 its length (the `#EXTINF` line's seconds), and the position bar, Left and Right, the 10-second
-buttons and Pause go into it. A `#EXTIMG:` line before it, with a picture's address, shows that
-picture in the player.
+buttons and Pause go into it. A `#EXTIMG:` line with a picture's address, before or after its
+`#EXTINF` line, shows that picture in the player.
 
 ## Web radio
 
