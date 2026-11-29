@@ -39,6 +39,7 @@ int play_state(void);
 int play_is_open(void);
 int play_net_low(void);		/* a station's queue under 2 s: read it whatever the turn drew */
 int play_is_net(void);		/* a station or stream plays or is paused (phase 7) */
+int play_is_live(void);		/* a station: no length, nothing to go to (a library's song or an episode isn't) */
 const char *play_net_title(void);	/* its song now, "" before the first */
 const char *play_net_picture(int *changed);	/* its picture's address (StreamUrl), "" none */
 void play_feed(void);

@@ -1858,13 +1858,16 @@ static void command(int c)
 			int ok;
 			if (play_is_net()) {
 				/* a station: connected again, live (Erez, 8 Nov 2026) */
+				int lib = !play_is_live();	/* (a library's song or an episode) */
 				conn_stop = 0;
-				status("Connecting to the station...   (Esc stops)");
+				status(lib ? "Connecting to the library...   (Esc stops)" :
+				       "Connecting to the station...   (Esc stops)");
 				busy_bee(1);
 				ok = play_resume(err, sizeof(err));
 				busy_bee(0);
 				if (!ok && conn_stop)
-					snprintf(err, sizeof(err), "Connecting to the station was stopped.");
+					snprintf(err, sizeof(err), lib ? "Connecting to the library was stopped." :
+						 "Connecting to the station was stopped.");
 				conn_stop = 0;
 			} else
 				ok = play_resume(err, sizeof(err));

@@ -228,17 +228,44 @@ static void h_slider(long top, long shown, long total)
 	wind_set(lw, WF_VSLIDE, pos, 0, 0, 0);
 }
 
+/* the parts asked to be drawn again since the last WM_REDRAW to itself,
+   as one area: several asks in one turn draw once (each had drawn the
+   window: it flickered, Erez 29 Nov 2026) */
+static GRECT pend;
+static int pending;
+
 static void h_redraw(short x, short y, short w, short h)
 {
 	short m[8];
-	if (lw <= 0)
+	GRECT a;
+	if (lw <= 0 || w <= 0 || h <= 0)
 		return;
+	a.x = (short)(work.x + x);
+	a.y = (short)(work.y + y);
+	a.w = w;
+	a.h = h;
+	if (pending) {
+		short x2 = (short)(pend.x + pend.w), y2 = (short)(pend.y + pend.h);
+		if (a.x + a.w > x2)
+			x2 = (short)(a.x + a.w);
+		if (a.y + a.h > y2)
+			y2 = (short)(a.y + a.h);
+		if (a.x < pend.x)
+			pend.x = a.x;
+		if (a.y < pend.y)
+			pend.y = a.y;
+		pend.w = (short)(x2 - pend.x);
+		pend.h = (short)(y2 - pend.y);
+		return;
+	}
+	pend = a;
+	pending = 1;
 	m[0] = WM_REDRAW;
 	m[1] = ap_id;
 	m[2] = 0;
 	m[3] = lw;
-	m[4] = (short)(work.x + x);
-	m[5] = (short)(work.y + y);
+	m[4] = a.x;
+	m[5] = a.y;
 	m[6] = w;
 	m[7] = h;
 	appl_write(ap_id, 16, m);
@@ -803,6 +830,7 @@ int libh_open(void)
 		bh = desk_h;
 	x = (short)(desk_x + desk_w - bw);	/* (beside EPlay: the desk's right) */
 	y = desk_y;
+	pending = 0;
 	lw = wind_create(LKIND, desk_x, desk_y, desk_w, desk_h);
 	if (lw <= 0) {
 		lw = -1;
@@ -862,6 +890,22 @@ int libh_message(short *msg)
 		a.y = msg[5];
 		a.w = msg[6];
 		a.h = msg[7];
+		if (pending) {
+			/* (the area gathered since its own was sent: one
+			   redraw of both) */
+			short x2 = (short)(a.x + a.w), y2 = (short)(a.y + a.h);
+			pending = 0;
+			if (pend.x + pend.w > x2)
+				x2 = (short)(pend.x + pend.w);
+			if (pend.y + pend.h > y2)
+				y2 = (short)(pend.y + pend.h);
+			if (pend.x < a.x)
+				a.x = pend.x;
+			if (pend.y < a.y)
+				a.y = pend.y;
+			a.w = (short)(x2 - a.x);
+			a.h = (short)(y2 - a.y);
+		}
 		redraw(&a);
 		break;
 	}

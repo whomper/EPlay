@@ -339,16 +339,38 @@ static void t_open_play(void)
 	y = row_y("MusicAlbum 001");
 	set_calls = set_total = 0;
 	L->click(40, (short)y, 2, 0);
-	check("an album played: the list replaced", set_calls == 3 && set_replace_first == 1 && set_total == 120);
+	settle();
+	/* (Erez, 29 Nov 2026: a double click on an album opens it, its songs listed) */
+	check("an album opened, not played", set_calls == 0 &&
+	      shows("MusicAlbum 001  \xAF  all 120") && shows("Audio 000"));
+	check("its songs asked for", strstr(last_path, "ParentId=01000000000000000000000000000001") != 0);
+	key(27, 1);
+	settle();
+	check("Esc: back to the artist's albums", shows("MusicArtist 003  \xAF  all 3"));
+	L->click(40, (short)row_y("MusicAlbum 001"), 1, 0);
+	paint();
+	/* Play: the album played, EPlay's list replaced */
+	{
+		int r;
+		for (r = 0; r < 64 && !strstr(screen[r], "|Open"); r++)
+			;
+		set_calls = set_total = 0;
+		L->click((short)(W - 8 - 3 * 72 + 8 + 4), (short)(r * 16 + 4), 1, 0);
+	}
+	check("Play on an album: the list replaced", set_calls == 3 && set_replace_first == 1 && set_total == 120);
 	check("its songs from the album", strstr(last_path, "ParentId=01000000000000000000000000000001") &&
-						  strstr(last_path, "StartIndex=100"));
+					  strstr(last_path, "StartIndex=100"));
 	check("its first song first", !strcmp(set_first, "jellyfin:03000000000000000000000000000000"));
 	settle();
-	y = row_y("MusicAlbum 001");
-	L->click(40, (short)y, 1, 0);
+	L->click(40, (short)row_y("MusicAlbum 002"), 1, 0);
 	paint();
+	set_calls = 0;
 	key(13, 0x1c);
-	check("Return on an album: opened? no, played", set_calls == 6);
+	settle();
+	check("Return on an album: opened, as a double click", set_calls == 0 &&
+	      shows("MusicAlbum 002  \xAF  all 120") && shows("Audio 000"));
+	key(27, 1);
+	settle();
 	L->click(40, (short)row_y("MusicAlbum 002"), 1, 0);
 	paint();
 	/* Open */
@@ -370,7 +392,7 @@ static void t_open_play(void)
 	L->click(8 + 4, (short)(row_y("\xAE Back") + 2), 1, 0);
 	settle();
 	check("Back to the tab", shows("Artists  \xAF  all 130"));
-	ok("double clicks: an artist opened, an album played, a song added; Open, Back, Esc");
+	ok("double clicks: an artist and an album opened, a song added; Play, Open, Back, Esc");
 }
 
 static void t_tabs_find(void)
@@ -400,12 +422,15 @@ static void t_tabs_find(void)
 	check("the Playlists tab", shows("Playlists  \xAF  all 2") && shows("12 songs"));
 	set_calls = set_total = 0;
 	L->click(40, (short)row_y("Playlist 001"), 2, 0);
-	check("a playlist played", set_calls == 3 && set_total == 120 && set_replace_first == 1);
+	settle();
+	check("a playlist opened", set_calls == 0 && shows("Playlist 001  \xAF  all"));
 	check("from the playlist", strstr(last_path, "/Playlists/02000000000000000000000000000001/Items") != 0);
+	key(27, 1);
+	settle();
 	r = row_y("|Artists");
 	L->click(8 + 8, (short)(r + 2), 1, 0);
 	settle();
-	ok("tabs, Find and its text, a playlist played");
+	ok("tabs, Find and its text, a playlist opened");
 }
 
 static void t_refusals(void)

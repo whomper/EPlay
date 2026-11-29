@@ -2828,6 +2828,11 @@ int play_is_net(void)
 	return net || (cur_path[0] && surl_is(cur_path));
 }
 
+int play_is_live(void)
+{
+	return play_is_net() && !net_song && !net_lib;
+}
+
 /* the bar's for a station: the song now ("" before its first title) */
 /* the station's picture's address ("" none), and whether it changed */
 const char *play_net_picture(int *changed)

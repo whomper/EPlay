@@ -8,8 +8,9 @@
  * (Artists, Albums, Playlists, Songs) and Find; the path ("Artists  »
  * Test Card  »  all 3", with << Back once it is deeper than a tab); the
  * rows, each a picture and two lines; the buttons Open, Play, Add, Close.
- * A double click opens an artist, plays an album or a playlist (EPlay's
- * list replaced by it) and adds a song to the list.
+ * A double click opens an artist, an album or a playlist (its songs
+ * listed; Play plays it, EPlay's list replaced by it) and adds a song to
+ * the list.
  *
  * The rows come from the server a page at a time (LW_CACHE around the
  * rows shown), fetched in step(), never inside a redraw: a row not yet
@@ -742,8 +743,9 @@ static void button(int b)
 		songs_of(it, b == B_PLAY);
 }
 
-/* the double click (Erez's): an artist opened, an album or a playlist
-   played, a song added */
+/* the double click (Erez's): an artist, an album or a playlist opened,
+   its songs listed (Erez, 29 Nov 2026; Play plays the album); a song
+   added */
 static void twice(const LIB_ITEM *it)
 {
 	if (it->kind == LK_FOUND)
@@ -755,7 +757,7 @@ static void twice(const LIB_ITEM *it)
 	else if (it->kind == LK_SONG)
 		song(it, 0);
 	else
-		songs_of(it, 1);
+		open_item(it);
 }
 
 /* ---- drawing ---- */
@@ -811,7 +813,7 @@ static void draw_bar(short x, short y, short w, const char *s, int on, int grey)
 	H->fill(x, y, w, h, on);
 	H->frame(x, y, w, h);
 	H->text((short)(x + (w - slen(s) * H->cw) / 2), (short)(y + 3), s, 0,
-		(on ? LT_INVERSE | LT_BOLD : 0) | (grey ? LT_GREY : 0));
+		(on ? LT_INVERSE : 0) | (grey ? LT_GREY : 0));
 }
 
 static void draw_tabs(void)
@@ -855,11 +857,11 @@ static void draw_path(void)
 		const char *s = p;
 		if (n > most && most > 3) {
 			s = p + n - (most - 3);
-			H->text(x, (short)(path_y() + 3), "...", 0, LT_BOLD);
+			H->text(x, (short)(path_y() + 3), "...", 0, 0);
 			x = (short)(x + 3 * H->cw);
 			most -= 3;
 		}
-		H->text(x, (short)(path_y() + 3), s, (short)most, LT_BOLD);
+		H->text(x, (short)(path_y() + 3), s, (short)most, 0);
 	}
 }
 
@@ -880,9 +882,16 @@ static void draw_row(long i, short y)
 		    !H->picture(url, x, (short)(y + 2), px))
 			H->frame(x, (short)(y + 2), px, px);
 	}
-	H->text(tx, (short)(y + 2), it->name, most, LT_BOLD | (on ? LT_INVERSE : 0));
+	H->text(tx, (short)(y + 2), it->name, most, on ? LT_INVERSE : 0);
 	sub_line(it, sub, sizeof(sub));
 	H->text(tx, (short)(y + 2 + H->ch), sub, most, on ? LT_INVERSE : 0);
+}
+
+/* (whether a part meets the area asked to be drawn) */
+static short da_y, da_h;
+static int meets(short y, short h)
+{
+	return y < da_y + da_h && da_y < y + h;
 }
 
 static void draw_rows(void)
@@ -890,14 +899,17 @@ static void draw_rows(void)
 	LEVEL *l = cur();
 	int n = rows_shown(), k;
 	short y = rows_y();
-	H->line(0, (short)(y - 2), ww, (short)(y - 2));
+	if (meets((short)(y - 2), 1))
+		H->line(0, (short)(y - 2), ww, (short)(y - 2));
 	if (msg[0]) {
 		H->fill(0, y, ww, (short)(n * row_h()), 0);
 		H->text(gap(), (short)(y + H->ch), msg, (short)((ww - 2 * gap()) / H->cw), 0);
 		return;
 	}
 	for (k = 0; k < n; k++, y = (short)(y + row_h()))
-		if (l->total < 0 || l->top + k < l->total)
+		if (!meets(y, row_h()))
+			;			/* (a row the area leaves out: not drawn) */
+		else if (l->total < 0 || l->top + k < l->total)
 			draw_row(l->top + k, y);
 		else
 			H->fill(0, y, ww, row_h(), 0);
@@ -917,14 +929,26 @@ static void draw_buttons(void)
 
 static void lw_draw(short x, short y, short w, short h)
 {
-	(void)x, (void)y, (void)w, (void)h;	/* (the host clips; each part is cheap) */
+	/* only the parts the area meets (the host clips to it): a row picked
+	   draws its two rows and the buttons, not the window; the rows fill
+	   their own ground, so an area within them is not cleared first (it
+	   flickered: Erez, 29 Nov 2026) */
+	short ry = rows_y(), rh = (short)(rows_shown() * row_h());
+	(void)x, (void)w;
 	if (!open_)
 		return;
-	H->fill(0, 0, ww, wh, 0);
-	draw_tabs();
-	draw_path();
-	draw_rows();
-	draw_buttons();
+	da_y = y;
+	da_h = h;
+	if (msg[0] || y < ry || y + h > ry + rh)
+		H->fill(x, y, w, h, 0);
+	if (meets(tabs_y(), bar_h()))
+		draw_tabs();
+	if (meets(path_y(), bar_h()))
+		draw_path();
+	if (meets((short)(ry - 2), (short)(rh + 2)))
+		draw_rows();
+	if (meets((short)(buts_y() - H->ch / 2), (short)(bar_h() + H->ch / 2)))
+		draw_buttons();
 }
 
 /* ---- the host's calls ---- */
@@ -1013,9 +1037,25 @@ static void to_top(long t)
 	again();
 }
 
+/* the Find box drawn again */
+static void again_find(void)
+{
+	if (open_)
+		H->redraw(find_box_x(), tabs_y(), find_box_w(), bar_h());
+}
+
+/* row i drawn again, if it shows */
+static void again_row(long i)
+{
+	LEVEL *l = cur();
+	if (open_ && i >= l->top && i < l->top + rows_shown())
+		H->redraw(0, (short)(rows_y() + (i - l->top) * row_h()), ww, row_h());
+}
+
 static void pick(long i)
 {
 	LEVEL *l = cur();
+	long was = l->pick, top = l->top;
 	if (l->total <= 0)
 		return;
 	if (i < 0)
@@ -1027,7 +1067,15 @@ static void pick(long i)
 		to_top(i);
 	else if (i >= l->top + rows_shown())
 		to_top(i - rows_shown() + 1);
-	again();
+	if (l->top != top)
+		return;			/* (to_top drew the rows) */
+	if (i == was)
+		return;
+	/* (the two rows and the buttons, which grey by the row picked) */
+	again_row(was);
+	again_row(i);
+	if (open_)
+		H->redraw(0, (short)(buts_y() - H->ch / 2), ww, (short)(bar_h() + H->ch / 2));
 }
 
 static void set_tab(int t)
@@ -1143,16 +1191,17 @@ static int lw_key(short ascii, short scan, short kstate)
 		again();
 		return 1;
 	}
+	/* (a letter typed or taken back: the Find box alone drawn again) */
 	if (ascii == 8) {
 		if (n)
 			find[n - 1] = 0;
-		again();
+		again_find();
 		return 1;
 	}
 	if ((unsigned char)ascii >= 32 && ascii != 127 && n < LW_FIND - 1) {
 		find[n] = (char)ascii;
 		find[n + 1] = 0;
-		again();
+		again_find();
 		return 1;
 	}
 	return 0;

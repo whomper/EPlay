@@ -29,6 +29,7 @@
 #include "badge.h"
 #include "xalloc.h"
 #include "ui.h"
+#include "tos.h"
 
 int bar_held = BH_NONE, bar_drag = -1, bar_vdrag = -1;
 
@@ -664,7 +665,7 @@ static void bar_lines(const char **title, const char **artist)
 {
 	*title = play_tags.title[0] ? play_tags.title : play_name[0] ? play_name : "No file";
 	*artist = play_tags.artist[0] ? play_tags.artist : play_name[0] ? "" : "File > Open... (^O)";
-	if (play_is_net() && play_name[0]) {
+	if (play_is_live() && play_name[0]) {
 		/* a station (Erez, 8 Nov 2026): the song now on top, the
 		   station's name under it (the station's alone until its first) */
 		const char *song = play_net_title();
@@ -793,12 +794,13 @@ static void draw_out(void)
 }
 
 /* the 10 s buttons: bright where the file can move (open, with a length,
-   not a station); as last drawn (-1: not yet) */
+   not a station: a library's song or an episode its
+   server lets EPlay go into is not one); as last drawn (-1: not yet) */
 static int skip_drawn = -1;
 
 static int skip_can_now(void)
 {
-	return play_is_open() && play_len_ms() > 0 && !play_is_net();
+	return play_is_open() && play_len_ms() > 0 && (!play_is_net() || play_net_seekable());
 }
 
 int bar_skip_stale(void)
@@ -893,7 +895,16 @@ static void draw_time(void)
 		at = len * bar_drag / 1000;
 	if (at > len)
 		at = len;
-	if (play_is_net() && play_name[0]) {
+	{
+		/* (the rigs: a line when the bar turns live or to a length, not each draw) */
+		static int said = -1;
+		int now = !play_name[0] ? -1 : play_is_live() ? 0 : len > 0 ? 1 : 2;
+		if (now != said && now >= 0) {
+			nf_debug(now == 0 ? "EPLAY bar: live\n" : now == 1 ? "EPLAY bar: a length\n" : "EPLAY bar: no length\n");
+		}
+		said = now;
+	}
+	if (play_is_live() && play_name[0]) {
 		/* a station: the time since it started, "Live" for the length,
 		   the position bar greyed (nothing to go to) */
 		fmt_time(a, sizeof(a), play_ms());

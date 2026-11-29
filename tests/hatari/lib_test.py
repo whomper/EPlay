@@ -19,8 +19,9 @@ Cases:
           second follows; the tone without a gap, the key nowhere in the
           log
   window  File > Library... by its keys (Shift+Control+L), Down and Return
-          open the first artist, Down and Return play its album: EPlay's
-          list replaced by the album's two songs, the first playing
+          open the first artist, Down and Return open its album (its songs
+          listed, nothing played), Down and the window's Play play its
+          first song
   seek    a 30 s library song: Right 3 s in (10 s on) asks the stand-in for
           the song from there (StartTimeTicks), the time shown going on
           from it; Space pauses, Space again asks for it from where it
@@ -70,6 +71,7 @@ def key(fifo, code):
         cmd(fifo, "hatari-event", "keypress", code)
 
 
+PLAY_AT = ("432", "385")               # (the library window's Play button, as it first opens)
 CASES = ["play", "window", "seek", "episode", "norange", "resume", "pictures"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
@@ -315,6 +317,9 @@ def run(work, case, spec):
                 return ok, m.describe(), "%d pictures asked; %d red, %d blue pixels (%s)%s" % (
                     len(pics), reds, blues, shot,
                     "" if ok else "; the stand-in on %d asked: %s" % (jf.port, " | ".join(jf.log)))
+            # (Return on an artist opens it, on an album opens it too (Erez,
+            # 29 Nov 2026: a double click opens it, its songs listed); then Down
+            # and the window's Play button: the album's first song played)
             for want in ("AlbumArtistIds=", "ParentId="):
                 xdo("key", "--delay", "150", "Down")
                 time.sleep(0.8)
@@ -325,6 +330,12 @@ def run(work, case, spec):
                     time.sleep(0.5)
                 time.sleep(2)
                 cmd(fifo, "hatari-shortcut", "screenshot")
+            if not any("/Audio/" in r for r in jf.log):
+                xdo("key", "--delay", "150", "Down")
+                time.sleep(0.8)
+                xdo("mousemove", "--window", win[0], *PLAY_AT)
+                time.sleep(0.5)
+                xdo("click", "1")
         moves = case in ("seek", "episode", "norange")
         if not moves and case != "resume":
             cmd(fifo, "hatari-shortcut", "recsound")
@@ -377,6 +388,13 @@ def run(work, case, spec):
             ok, note = False, note + "; THE KEY IS IN THE LOG"
         if "connecting again" in elog:
             ok, note = False, note + "; a song's end taken for a lost connection"
+        if case != "window" and ("EPLAY bar: live" in text or "EPLAY bar: a length" not in text):
+            # (the window case: the library's window covers the bar, which
+            # draws nothing hidden)
+            # (a library's song and an episode show their length on the bar,
+            # its buttons bright: not a station's "Live" (Erez, 29 Nov 2026))
+            ok, note = False, note + "; the bar: %s" % " / ".join(
+                l[len("EPLAY bar: "):] for l in text.split("\n") if l.startswith("EPLAY bar: "))
         if case == "resume":
             asked = [int(b) for r in streams for b in re.findall(r"\[range bytes=(\d+)-\]", r)]
             p_ms = int(paused.split()[3]) if paused else -1
