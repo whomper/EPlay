@@ -18,6 +18,11 @@ VGM game music, MIDI files on its own synth or through the MIDI port, and web ra
 - **VGM and VGZ game music:** AY and YM2149 files on the Atari's own YM2149 (Falcon, TT, STE); SN76489 files (Master System, Game Gear), YM2612 files (Mega Drive), YM3812 (OPL2) files (AdLib and Sound Blaster music, MSX) and YMF262 (OPL3) files (Sound Blaster Pro 2 and 16) on the Falcon's DSP, a file's rate lowered where the DSP can't keep up with it.
 - **MIDI files:** Standard MIDI Files (types 0, 1 and 2) played on EPlay's own General MIDI synth (the Sonivox sound set in SYNTH.DAT, on a 68060, a 68080 or the FireBee), or to the synth on the MIDI port of an ST, STE, TT, Falcon or FireBee, with a GM reset at each file and every note off at Stop and Pause (MIDI.OVL, loaded only when a MIDI file plays).
 - **Web radio:** Icecast and Shoutcast stations, http or https, with titles and pictures; Find station searches by genre, country and language.
+- **The library:** a window of its own (File > Library...) that browses a Jellyfin server's artists,
+  albums, playlists and songs, with their pictures, and plays them through EPlay's list; a song or
+  an episode can be gone into as a file can. Its Podcasts tab needs no server: podcasts found by
+  name or address, their new episodes counted, each taken up where it was left (`library.ovl`,
+  loaded only when the window opens).
 - **Playlists:** files, folders and `.M3U`; reorder by dragging; Shuffle and Repeat.
 - **Mini player:** the bar alone, in a small window.
 - **Falcon, TT and STE:** WAV and AIFF on the TT's and STE's DMA sound too.

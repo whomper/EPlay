@@ -212,6 +212,37 @@ Web radio needs a network: STinG or MiNTnet with a network card. With STinG, set
 `STING.CPX` to 10 on a Falcon or TT; it polls the card that often. Web radio needs the Falcon's
 DSP: on a TT or an STE a station's row shows dim and is passed over.
 
+## The library
+
+**File > Library...** (Shift+^L) opens the library window beside EPlay's. It browses a music
+server's library (Jellyfin, chosen in **Settings, Library**) and podcasts, and plays them in
+EPlay's own list. `library.ovl`, beside the program, holds it: EPlay loads it the first time the
+window opens, so it costs nothing until then.
+
+The tabs at its top are **Artists**, **Albums**, **Playlists**, **Songs** and **Podcasts**. Each row
+shows a picture (the server's, fetched while the window is open) and two lines. Type in **Find**
+and press Return to list only names with those words; Esc empties it, and Esc again goes back a
+level. A double click or Return opens an artist or a podcast. On an album or a playlist it
+replaces EPlay's list with its songs and plays the first; on a song or an episode it adds it to
+the end of the list. **Open**, **Play** and **Add** at the bottom do the same for the row
+selected, and **Close** closes the window.
+
+A library's song plays as a stream from the server, as MP3 at the bit rate chosen in **Settings**,
+so the DSP plays any file the server holds. The position bar, Left and Right and the 10-second
+buttons go to a place in it, as in a file. A saved playlist keeps the library's songs: they play
+from the server named in **Settings**, which also holds the key the sign-in gave; the password is
+never kept.
+
+**Podcasts** needs no music server (with **Platform: None** the window opens on it). Type a
+podcast's name in **Find** and press Return to search gpodder.net's directory, or type its feed's
+address (`https://...`) to subscribe to it at once; a double click on a podcast found subscribes
+to it. **Del** stops a podcast. The podcasts show how many new episodes each has (EPlay looks at
+their feeds while the tab is shown); open one to list its episodes, each with its day, its
+length and whether it is new, part played or played. **Played** marks the episode selected as
+played. An episode is taken up where it was left the next time it plays, and the position bar
+goes to a place in it where its server allows it. `PODCASTS.TXT` and `PODHEARD.TXT`, beside the
+program, keep the podcasts and what was heard of them.
+
 ## Keyboard
 
 | Key | What it does |
@@ -228,10 +259,15 @@ DSP: on a TT or an STE a station's row shows dim and is passed over.
 | Insert | The selected row's menu |
 | ^O | Open: Add files |
 | Shift+^O | Open URL: a web radio station |
+| Shift+^L | The library window |
 | ^S | Save playlist |
 | ^, | Settings |
 | ^Q, ^U | Quit |
 | Help | This guide (without a help viewer: the keys) |
+
+In the library window: Up, Down and Clr Home select a row; Return opens or plays it, or searches
+when **Find** has new words in it; Esc empties **Find**, else goes back a level; Del stops a
+podcast.
 
 While a station connects, Esc or Undo stops it. In a dialog, Esc and Undo cancel (in a text field, Esc empties it and Undo cancels), Return
 chooses the default button. The same keys work in the
@@ -239,7 +275,7 @@ mini player, but for the list's (Up, Down, Return, Del, Insert): it shows no lis
 
 ## Settings
 
-**Options > Settings...** (^,) has three pages, chosen in the list at its left (or Tab to the
+**Options > Settings...** (^,) has four pages, chosen in the list at its left (or Tab to the
 list and Up or Down):
 
 **Playing** chooses the **Output**, how EPlay plays the music:
@@ -265,6 +301,12 @@ own quiet and loud songs kept; **Auto** (the start), the album's gain while the 
 order and the track's while it is shuffled. A file is made louder only as far as its peak lets it
 go without clipping, and not at all when its tags give no peak; on an STE it is only made
 quieter. A file with no ReplayGain values plays as it is.
+
+**Library** chooses the music server: **Platform** (None, the start, or Jellyfin), its **Server**
+address (`http://192.168.1.x:8096`), the **User** and the **Password**, then **Sign in**; the line
+beside it says whether EPlay is signed in. Only the key the sign-in gives is kept, never the
+password; changing the server or the user signs out. **Its MP3 for the Falcon** is the bit rate
+the server sends a song at: 128, 192 (the start) or 320 kbit/s.
 
 **Files: Use the system file selector** (off at the start): Open... and Save playlist... open the
 system's own file selector (TOS's, or Selectric, FreeMiNT's, MagiC's) instead of EPlay's file
