@@ -628,12 +628,14 @@ static int web_from(long at_ms, char *url, int n, char *err, int en)
 }
 
 /* the pictures a playlist names for its web tracks (#EXTIMG), by the
-   track's address's hash; the oldest given up */
+   track's address's hash; the oldest given up. Taken from the heap at
+   the first such line: 8 KB a machine with no web tracks keeps (the
+   STE's start: its queue and list read as 1.63's) */
 #define WEB_PICS 32
-static struct {
+static struct web_pic_t {
 	unsigned long h;
 	char url[M3U_PATH];
-} web_pics[WEB_PICS];
+} *web_pics;
 static int web_pics_next;
 
 static unsigned long web_hash(const char *s)
@@ -648,6 +650,8 @@ static void web_pic_keep(const char *track, const char *pic)
 {
 	unsigned long h = web_hash(track);
 	int i;
+	if (!web_pics && !(web_pics = calloc(WEB_PICS, sizeof(*web_pics))))
+		return;			/* (no memory: the track plays, without its picture) */
 	for (i = 0; i < WEB_PICS; i++)
 		if (web_pics[i].h == h && web_pics[i].url[0])
 			break;
@@ -661,8 +665,11 @@ static void web_pic_keep(const char *track, const char *pic)
 
 static const char *web_pic(const char *track)
 {
-	unsigned long h = web_hash(track);
+	unsigned long h;
 	int i;
+	if (!web_pics)
+		return "";
+	h = web_hash(track);
 	for (i = 0; i < WEB_PICS; i++)
 		if (web_pics[i].h == h && web_pics[i].url[0])
 			return web_pics[i].url;
@@ -680,7 +687,7 @@ static int no_seek(void)
 static void play_now(const char *f)
 {
 	char err[160];
-	int opened;
+	int opened, web;
 	char lib_url[1024];
 	int lib = libh_is_line(f);
 	long resume = 0;
@@ -778,7 +785,8 @@ static void play_now(const char *f)
 	} else
 		opened = play_open(f, err, sizeof(err));
 	PART("the file opened");
-	if (opened && !lib && surl_is(f) && !play_is_live() && web_pic(f)[0])
+	web = opened && !lib && surl_is(f);	/* (asked once: a file's start as 1.63's) */
+	if (web && !play_is_live() && web_pic(f)[0])
 		sart_want(web_pic(f));	/* (the playlist's #EXTIMG) */
 	if (opened && lib) {
 		/* a library's song: its album's picture in the bar, fetched as a
@@ -788,7 +796,7 @@ static void play_now(const char *f)
 		if (libh_picture(f, bar_art_side(), u, (int)sizeof(u)) > 0)
 			sart_want(u);
 	}
-	if (opened && !lib && surl_is(f) && play_is_live()) {
+	if (web && play_is_live()) {
 		/* (a station: a whole file keeps the playlist's name) */
 		int i = list_find(f);
 		settings_url_used(f);	/* (Open URL's last stations) */
