@@ -78,6 +78,19 @@ static void h_saved(void)
 
 /* the request to server, its answer read whole (redirects aren't
    followed: a library's server answers where it is) */
+/* the requests' buffers, taken at the first request (not EPlay's BSS:
+   its start pays nothing for a library never opened) */
+#define LB_HEAD 4096
+#define LB_REQ 1600
+static char *lb;
+
+static int lb_get(void)
+{
+	if (!lb)
+		lb = malloc((size_t)(3 * LB_HEAD + LB_REQ));
+	return lb != 0;
+}
+
 static int h_http(const char *server, const LIB_REQ *r, long max, char **data, long *len, int *status, char *why,
 		  int wn)
 {
@@ -85,8 +98,7 @@ static int h_http(const char *server, const LIB_REQ *r, long max, char **data, l
 	SHEAD hd;
 	CHUNKS ck;
 	CONN *c;
-	static char head[4096];
-	static char req[1600];
+	char *head, *req;
 	char url[SURL_HOST + 16 + 8];
 	long got = 0, h = 0, n, cap;
 	unsigned char *b;
@@ -94,6 +106,12 @@ static int h_http(const char *server, const LIB_REQ *r, long max, char **data, l
 	*data = 0;
 	*len = 0;
 	*status = 0;
+	if (!lb_get()) {
+		snprintf(why, (size_t)wn, "there isn't the memory for it");
+		return 0;
+	}
+	head = lb;
+	req = lb + LB_HEAD;
 	snprintf(url, sizeof(url), "%s/", server);
 	if (!surl_parse(url, &s)) {
 		snprintf(why, (size_t)wn, "the server's address isn't one EPlay opens");
@@ -105,16 +123,16 @@ static int h_http(const char *server, const LIB_REQ *r, long max, char **data, l
 	if (!c)
 		return 0;
 	c->timeout_ms = 15000;
-	k = snprintf(req, sizeof(req),
+	k = snprintf(req, LB_REQ,
 		     "%s %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: EPlay/%s (Atari)\r\nAccept: application/json\r\n"
 		     "Authorization: %s\r\n",
 		     r->post ? "POST" : "GET", r->path, s.host, app_version, r->auth);
-	if (r->post && k > 0 && k < (int)sizeof(req))
-		k += snprintf(req + k, sizeof(req) - (size_t)k,
+	if (r->post && k > 0 && k < (int)LB_REQ)
+		k += snprintf(req + k, LB_REQ - (size_t)k,
 			      "Content-Type: application/json\r\nContent-Length: %d\r\n", (int)strlen(r->body));
-	if (k > 0 && k < (int)sizeof(req))
-		k += snprintf(req + k, sizeof(req) - (size_t)k, "Connection: close\r\n\r\n%s", r->post ? r->body : "");
-	if (k <= 0 || k >= (int)sizeof(req)) {
+	if (k > 0 && k < (int)LB_REQ)
+		k += snprintf(req + k, LB_REQ - (size_t)k, "Connection: close\r\n\r\n%s", r->post ? r->body : "");
+	if (k <= 0 || k >= (int)LB_REQ) {
 		snprintf(why, (size_t)wn, "the request too long");
 		conn_close(c);
 		return 0;
@@ -126,10 +144,10 @@ static int h_http(const char *server, const LIB_REQ *r, long max, char **data, l
 		conn_close(c);
 		return 0;
 	}
-	memset(req, 0, sizeof(req));	/* (the key not left in memory) */
+	memset(req, 0, LB_REQ);	/* (the key not left in memory) */
 	while (!h) {
-		long rr = conn_read(c, head + got, (long)sizeof(head) - got);
-		if (rr <= 0 || (got += rr) >= (long)sizeof(head)) {
+		long rr = conn_read(c, head + got, (long)LB_HEAD - got);
+		if (rr <= 0 || (got += rr) >= (long)LB_HEAD) {
 			snprintf(why, (size_t)wn, "%s", conn_stop ? "stopped" : "no answer");
 			conn_close(c);
 			return 0;
@@ -569,9 +587,15 @@ static int get_once(char *u, long max, int (*piece)(void *ud, const char *p, lon
 	SHEAD hd;
 	CHUNKS ck;
 	CONN *c;
-	static char head[4096], body[4096];
+	char *head, *body;
 	char req[SURL_PATH + SURL_HOST + 160];
 	long got = 0, h = 0, n, total = 0;
+	if (!lb_get()) {
+		snprintf(why, (size_t)wn, "there isn't the memory for it");
+		return 0;
+	}
+	head = lb + LB_HEAD + LB_REQ;	/* (its own: a feed's fetch never inside a request) */
+	body = head + LB_HEAD;
 	if (!surl_parse(u, &s)) {
 		snprintf(why, (size_t)wn, "not an address EPlay opens");
 		return 0;
@@ -590,8 +614,8 @@ static int get_once(char *u, long max, int (*piece)(void *ud, const char *p, lon
 		return 0;
 	}
 	while (!h) {
-		long r = conn_read(c, head + got, (long)sizeof(head) - got);
-		if (r <= 0 || (got += r) >= (long)sizeof(head)) {
+		long r = conn_read(c, head + got, (long)LB_HEAD - got);
+		if (r <= 0 || (got += r) >= (long)LB_HEAD) {
 			snprintf(why, (size_t)wn, "%s", conn_stop ? "stopped" : "no answer");
 			conn_close(c);
 			return 0;
@@ -635,7 +659,7 @@ static int get_once(char *u, long max, int (*piece)(void *ud, const char *p, lon
 		}
 		if (hd.chunked && ck.done)
 			break;
-		n = conn_read(c, body, (long)sizeof(body));
+		n = conn_read(c, body, (long)LB_HEAD);
 		if (n == 0)
 			break;
 		if (n < 0) {
