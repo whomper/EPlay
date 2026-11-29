@@ -23,6 +23,7 @@
 #include "list.h"
 #include "libovl.h"
 #include "libhost.h"
+#include "netsrc.h"
 
 extern const char app_version[];
 
@@ -96,6 +97,8 @@ static int h_http(const char *server, const LIB_REQ *r, long max, char **data, l
 		snprintf(why, (size_t)wn, "the server's address isn't one EPlay opens");
 		return 0;
 	}
+	if (!ns_net(why, wn))		/* STinG or MiNTnet found (the first request may come before any station) */
+		return 0;
 	c = conn_open("LIB", s.host, s.port, 0, s.tls ? SEC_TLS : SEC_PLAIN, why, wn);
 	if (!c)
 		return 0;
@@ -346,6 +349,8 @@ static int get_once(char *u, long max, int (*piece)(void *ud, const char *p, lon
 		snprintf(why, (size_t)wn, "not an address EPlay opens");
 		return 0;
 	}
+	if (!ns_net(why, wn))		/* STinG or MiNTnet found (the first request may come before any station) */
+		return 0;
 	c = conn_open("LIB", s.host, s.port, 0, s.tls ? SEC_TLS : SEC_PLAIN, why, wn);
 	if (!c)
 		return 0;
