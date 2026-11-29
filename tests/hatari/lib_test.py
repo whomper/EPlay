@@ -60,6 +60,16 @@ from natfeats import natfeats  # noqa: E402
 from play_test import cmd, wait_line, REC_RATE  # noqa: E402
 from stream_test import analyse, said  # noqa: E402
 
+def key(fifo, code):
+    """a key pressed and let go (LIBKEY=split: down, 0.1 s, up)"""
+    if os.environ.get("LIBKEY") == "split":
+        cmd(fifo, "hatari-event", "keydown", code)
+        time.sleep(0.1)
+        cmd(fifo, "hatari-event", "keyup", code)
+    else:
+        cmd(fifo, "hatari-event", "keypress", code)
+
+
 CASES = ["play", "window", "seek", "episode", "norange", "resume", "pictures"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
@@ -324,13 +334,13 @@ def run(work, case, spec):
         went = paused = None
         if moves:
             time.sleep(3)
-            cmd(fifo, "hatari-event", "keypress", "0x4d")      # Right: 10 s on
+            key(fifo, "0x4d")      # Right: 10 s on
             went = wait_line(log, lambda l: l.startswith("EPLAY went to "), 60)
             time.sleep(3)
-            cmd(fifo, "hatari-event", "keypress", "0x39")      # Space: Pause
+            key(fifo, "0x39")      # Space: Pause
             paused = wait_line(log, lambda l: l.startswith("EPLAY paused at "), 20)
             time.sleep(1)
-            cmd(fifo, "hatari-event", "keypress", "0x39")      # Space: Play, from there
+            key(fifo, "0x39")      # Space: Play, from there
             # (recorded once it plays again: Hatari's network is slower
             # than the music, so the queue it filled is what plays)
             wait_line(log, lambda l: l.startswith("EPLAY resumed at "), 60)
@@ -341,7 +351,7 @@ def run(work, case, spec):
             cmd(fifo, "hatari-shortcut", "recsound")
             time.sleep(4)
             cmd(fifo, "hatari-shortcut", "recsound")
-            cmd(fifo, "hatari-event", "keypress", "0x39")      # Space: Pause
+            key(fifo, "0x39")      # Space: Pause
             paused = wait_line(log, lambda l: l.startswith("EPLAY paused at "), 20)
             time.sleep(3)                   # (PODHEARD.TXT written)
         if case != "resume":
@@ -388,9 +398,13 @@ def run(work, case, spec):
             note += "; went to %s ms, paused at %s ms; bytes asked from %s" % (w_ms, p_ms, asked)
             rate = len(jf.mp3) // SEEKSECS          # (the file's bytes a second, as EPlay reckons it)
             if case == "episode":
+                # (half a second on at least: Hatari's network is slow to
+                # fill the queue after the Range, so the 3 s before Space
+                # can hold less than a second of playing; the two places
+                # asked are 12 KB and more apart, the bound 2.4 KB)
                 ok = ok and len(streams) == 3 and len(asked) == 2 and 10000 <= w_ms <= 16000 and \
                     abs(asked[0] - rate * w_ms // 1000) <= rate // 10 and \
-                    abs(asked[1] - rate * p_ms // 1000) <= rate // 10 and p_ms >= w_ms + 1000
+                    abs(asked[1] - rate * p_ms // 1000) <= rate // 10 and p_ms >= w_ms + 500
             else:
                 # (asked once, sent whole: from the start; Space, Space: the
                 # whole again, no range asked, the time from 0)
@@ -402,9 +416,10 @@ def run(work, case, spec):
             p_ms = int(paused.split()[3]) if paused else -1
             note += "; went to %s ms, paused at %s ms; asked from %s" % (w_ms, p_ms, ticks)
             # (Right 3 s or so after the start: 10 s on from where it was, the place asked the one gone to;
-            # Play after Pause: from where it paused, a second or more on)
+            # Play after Pause: from where it paused, half a second or more on, as
+            # in the episode case)
             ok = ok and len(streams) == 3 and len(ticks) == 2 and 10000 <= w_ms <= 16000 and \
-                abs(ticks[0] - w_ms) <= 100 and abs(ticks[1] - p_ms) <= 1 and p_ms >= w_ms + 1000
+                abs(ticks[0] - w_ms) <= 100 and abs(ticks[1] - p_ms) <= 1 and p_ms >= w_ms + 500
         elif case == "play":
             ok = ok and len(plays) >= 2 and "Song 1" in plays[0] and "Song 2" in plays[1] and \
                 "the song's stream ended" in elog
