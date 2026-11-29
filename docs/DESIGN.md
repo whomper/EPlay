@@ -3578,8 +3578,19 @@ its first request asks for its bytes from there at once (`heard_at`, with
 the bytes a second kept): one connection, one fill of the queue, the time
 shown from there; a server that sends the whole plays it from its start.
 The first seek in Hatari: 7.7 s to play again, the 70 KB the station's
-queue fills first over the emulator's slow network. Not yet: the
-pictures.
+queue fills first over the emulator's slow network.
+
+A row's picture (an item's Primary image, asked at the row's size) is
+fetched in the background once the rows and the podcasts' counts are done,
+one a turn, the one drawn last first (libhost.c's `lp_step`): unpacked
+straight to its size by common's pic.c, then made once into the screen's
+own form the album art's way (16-bit as it is; else dithered to the album
+art's pens, `art_palette`, and blitted a pen at a time) and drawn with
+`vro_cpyfm` inside the rectangle being drawn; its place is drawn again
+when it comes. 64 are kept (the one drawn longest ago goes), freed when
+the window closes. Until it comes, or when it can't be had, the frame.
+Hatari: one asked, 512 red and 512 blue pixels of the stand-in's 32-pixel
+square, on Falcon-4:256 with NVDI and on Falcon-4:16.
 
 Settings, Library (between Stations and Files): Platform (None, the
 default, or Jellyfin), Server, User, Password and Sign in, and the MP3's

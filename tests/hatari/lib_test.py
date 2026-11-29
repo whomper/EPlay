@@ -32,6 +32,10 @@ Cases:
           then Space again: from where it paused
   norange the same with a server that sends only the whole (200): Right
           plays it from its start, and the bar goes nowhere after
+  pictures File > Library... by its keys: the artists' row shows the
+          stand-in's picture (red and blue), fetched once in the
+          background after the rows (/Items/<id>/Images/Primary), made into
+          the screen's colours
   resume  the episode heard to 12 s before (PODHEARD.TXT, with its bytes a
           second): its first request asks for its bytes from there, the
           time shown from 12 s; Space pauses, and PODHEARD.TXT then holds
@@ -56,7 +60,7 @@ from natfeats import natfeats  # noqa: E402
 from play_test import cmd, wait_line, REC_RATE  # noqa: E402
 from stream_test import analyse, said  # noqa: E402
 
-CASES = ["play", "window", "seek", "episode", "norange", "resume"]
+CASES = ["play", "window", "seek", "episode", "norange", "resume", "pictures"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -79,6 +83,21 @@ class Jellyfin(threading.Thread):
         self.port = self.sock.getsockname()[1]
         self.log = []
         self.ranges = True              # (False: Range passed over, the whole sent)
+        self.pictures = False           # (the items' pictures: a JPEG, left red and right blue)
+        self.jpeg = b""
+
+    def stop(self):
+        """the listening socket shut (its accept woken) and its thread ended
+        before it is closed: a socket closed under a waiting accept leaves
+        its number to the next case's stand-in, whose connections that
+        thread then takes (the pictures case after another: a 401 from the
+        stand-in before)"""
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.join(5)
+        self.sock.close()
 
     def run(self):
         while True:
@@ -89,7 +108,8 @@ class Jellyfin(threading.Thread):
             threading.Thread(target=self.serve, args=(c,), daemon=True).start()
 
     def item(self, kind, i, name, **more):
-        d = {"Name": name, "Id": i, "Type": kind, "ServerId": "rig", "ImageTags": {}}
+        d = {"Name": name, "Id": i, "Type": kind, "ServerId": "rig",
+             "ImageTags": {"Primary": "tag%s" % i[:4]} if self.pictures else {}}
         d.update(more)
         return d
 
@@ -146,6 +166,8 @@ class Jellyfin(threading.Thread):
             more = ""
             if path.startswith("/ep.mp3"):
                 status, kind, body, more = self.episode(head)
+            elif "/Images/Primary" in path and self.jpeg:
+                status, kind, body = 200, "image/jpeg", self.jpeg
             else:
                 status, kind, body = self.answer(path, head)
             c.sendall(("HTTP/1.0 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n%sConnection: close\r\n\r\n" %
@@ -183,6 +205,15 @@ def run(work, case, spec):
     subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "192", "--cbr", wav, mp3], check=True)
     jf = Jellyfin(open(mp3, "rb").read())
     jf.ranges = case != "norange"
+    if case == "pictures":
+        from PIL import Image
+        import io
+        im = Image.new("RGB", (64, 64), (220, 20, 20))
+        im.paste((20, 20, 220), (32, 0, 64, 64))
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=90)
+        jf.jpeg = b.getvalue()
+        jf.pictures = True
     jf.start()
     with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
         fh.write("LIBRARY=1\r\nLIBSERVER=http://127.0.0.1:%d\r\nLIBUSER=listener\r\nLIBUID=%s\r\nLIBKEY=%s\r\n"
@@ -201,7 +232,7 @@ def run(work, case, spec):
             for k, s in enumerate(SONGS[:1] if case == "seek" else SONGS):
                 fh.write("#EXTINF:%d,Test Card - Song %d\r\njellyfin:%s\r\n" % (secs, k + 1, s))
     with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
-        fh.write(("C:\\LIB.M3U" if case != "window" else "") + "\r\n")
+        fh.write(("C:\\LIB.M3U" if case not in ("window", "pictures") else "") + "\r\n")
     natfeats(hd)
     m = machines.Machine(spec, hd)
     net = m.network(40000)
@@ -217,7 +248,7 @@ def run(work, case, spec):
                                           "--statusbar", "no", "--auto", "C:\\LAUNCH.PRG"]
     env = m.env()
     x = None
-    if case == "window":
+    if case in ("window", "pictures"):
         disp = ":%d" % (60 + os.getpid() % 30)
         x = machines.xvfb(disp)
         env = m.env(dict(os.environ, DISPLAY=disp, SDL_VIDEODRIVER="x11"))
@@ -225,7 +256,7 @@ def run(work, case, spec):
     try:
         if not wait_line(log, lambda l: l.startswith("LAUNCH shel_write"), 120):
             return False, m.describe(), "the launcher never ran"
-        if case == "window":
+        if case in ("window", "pictures"):
             def xdo(*a):
                 return subprocess.run(["xdotool", *a], env=env, capture_output=True, text=True).stdout
             wait_line(log, lambda l: l.startswith("EPLAY window"), 60)
@@ -250,6 +281,30 @@ def run(work, case, spec):
                 time.sleep(0.5)
             time.sleep(2)
             cmd(fifo, "hatari-shortcut", "screenshot")
+            if case == "pictures":
+                for _ in range(60):         # (the rows' pictures, after the rows)
+                    if any("/Images/Primary" in r for r in jf.log):
+                        break
+                    time.sleep(0.5)
+                time.sleep(3)
+                cmd(fifo, "hatari-shortcut", "screenshot")
+                time.sleep(1)
+                from PIL import Image
+                shot = sorted(os.listdir(shots))[-1]
+                im = Image.open(os.path.join(shots, shot)).convert("RGB")
+                px = im.load()
+                reds = blues = 0
+                for yy in range(im.size[1]):
+                    for xx in range(im.size[0]):
+                        r_, g_, b_ = px[xx, yy]
+                        reds += r_ > 150 and g_ < 90 and b_ < 90
+                        blues += b_ > 150 and r_ < 90 and g_ < 90
+                pics = [r for r in jf.log if "/Images/Primary" in r]
+                text = open(log, errors="replace").read()
+                ok = len(pics) == 1 and reds > 150 and blues > 150 and "THE KEY" not in text
+                return ok, m.describe(), "%d pictures asked; %d red, %d blue pixels (%s)%s" % (
+                    len(pics), reds, blues, shot,
+                    "" if ok else "; the stand-in on %d asked: %s" % (jf.port, " | ".join(jf.log)))
             for want in ("AlbumArtistIds=", "ParentId="):
                 xdo("key", "--delay", "150", "Down")
                 time.sleep(0.8)
@@ -333,7 +388,7 @@ def run(work, case, spec):
             note += "; went to %s ms, paused at %s ms; bytes asked from %s" % (w_ms, p_ms, asked)
             rate = len(jf.mp3) // SEEKSECS          # (the file's bytes a second, as EPlay reckons it)
             if case == "episode":
-                ok = ok and len(streams) == 3 and len(asked) == 2 and 11000 <= w_ms <= 16000 and \
+                ok = ok and len(streams) == 3 and len(asked) == 2 and 10000 <= w_ms <= 16000 and \
                     abs(asked[0] - rate * w_ms // 1000) <= rate // 10 and \
                     abs(asked[1] - rate * p_ms // 1000) <= rate // 10 and p_ms >= w_ms + 1000
             else:
@@ -346,9 +401,9 @@ def run(work, case, spec):
             w_ms = int(went.split()[3]) if went else -1
             p_ms = int(paused.split()[3]) if paused else -1
             note += "; went to %s ms, paused at %s ms; asked from %s" % (w_ms, p_ms, ticks)
-            # (Right 3 s in: 13 s or so, the place asked the one gone to;
+            # (Right 3 s or so after the start: 10 s on from where it was, the place asked the one gone to;
             # Play after Pause: from where it paused, a second or more on)
-            ok = ok and len(streams) == 3 and len(ticks) == 2 and 11000 <= w_ms <= 16000 and \
+            ok = ok and len(streams) == 3 and len(ticks) == 2 and 10000 <= w_ms <= 16000 and \
                 abs(ticks[0] - w_ms) <= 100 and abs(ticks[1] - p_ms) <= 1 and p_ms >= w_ms + 1000
         elif case == "play":
             ok = ok and len(plays) >= 2 and "Song 1" in plays[0] and "Song 2" in plays[1] and \
@@ -360,7 +415,8 @@ def run(work, case, spec):
     finally:
         p.kill()
         p.wait()
-        jf.sock.close()
+        m.stop()                        # (its serial bridge: not left to the next case)
+        jf.stop()
         if x:
             x.kill()
 

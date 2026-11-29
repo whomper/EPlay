@@ -23,6 +23,8 @@
 #include "list.h"
 #include "libovl.h"
 #include "libhost.h"
+#include "pic.h"
+#include "art.h"
 #include "netsrc.h"
 
 extern const char app_version[];
@@ -259,10 +261,235 @@ static void h_text(short x, short y, const char *s, short most, int style)
 	text_at((short)(work.x + x), (short)(work.y + y), s, n, most > 0 ? most : (short)n, f);
 }
 
+/* ---- the rows' pictures: fetched one a turn (libh_step), made once into
+   the screen's own form (the album art's way: 16-bit as it is, else
+   dithered to the screen's pens and blitted a pen at a time), kept while
+   the window is open; asked for again as rows are drawn ---- */
+
+#define LP_N 64			/* pictures kept (the oldest drawn goes) */
+#define LP_MAX (64L * 1024)	/* a picture's file, at most */
+
+enum { LP_FREE, LP_WANT, LP_READY, LP_FAILED };
+typedef struct {
+	unsigned long key, used;	/* its address's hash; the turn it was last drawn */
+	short st, side, wpl;
+	short x, y;			/* where it was last asked for (redrawn there when it comes) */
+	void *form;
+	char url[400];
+} LPIC;
+static LPIC *lp;
+static unsigned long lp_turn;
+static GRECT lp_clip;			/* the rectangle being drawn (redraw's) */
+
+static unsigned long lp_key(const char *s)
+{
+	unsigned long h = 2166136261UL;
+	for (; *s; s++)
+		h = (h ^ (unsigned char)*s) * 16777619UL;
+	return h;
+}
+
+static void lp_drop(LPIC *e)
+{
+	free(e->form);
+	memset(e, 0, sizeof(*e));
+}
+
+static void lp_free_all(void)
+{
+	int i;
+	if (!lp)
+		return;
+	for (i = 0; i < LP_N; i++)
+		lp_drop(&lp[i]);
+	free(lp);
+	lp = 0;
+}
+
+static LPIC *lp_find(const char *url, int make)
+{
+	unsigned long k = lp_key(url);
+	int i, old = 0;
+	if (!lp && (!make || !(lp = calloc(LP_N, sizeof(LPIC)))))
+		return 0;
+	for (i = 0; i < LP_N; i++)
+		if (lp[i].st != LP_FREE && lp[i].key == k && !strcmp(lp[i].url, url))
+			return &lp[i];
+	if (!make)
+		return 0;
+	for (i = 0; i < LP_N; i++) {
+		if (lp[i].st == LP_FREE) {
+			old = i;
+			break;
+		}
+		if (lp[i].used < lp[old].used)
+			old = i;
+	}
+	lp_drop(&lp[old]);
+	lp[old].key = k;
+	snprintf(lp[old].url, sizeof(lp[old].url), "%s", url);
+	return &lp[old];
+}
+
+typedef struct {
+	unsigned char *b;
+	long n;
+} LPREAD;
+
+static int lp_piece(void *ud, const char *p, long n)
+{
+	LPREAD *r = ud;
+	if (r->n + n > LP_MAX)
+		return 0;
+	memcpy(r->b + r->n, p, (size_t)n);
+	r->n += n;
+	return 1;
+}
+
+static int h_fetch(const char *url, long max, int (*piece)(void *ud, const char *p, long n), void *ud, char *why,
+		   int wn);
+
+/* the picture's pixels into its form, the screen's own (art.c's blit_pen) */
+static int lp_make(LPIC *e, const PIC *p)
+{
+	short side = e->side, wpl = e->wpl, pl = planes > 8 ? 16 : planes;
+	long n = (long)wpl * 2 * side * pl;
+	if (!(e->form = calloc(1, (size_t)n)))
+		return 0;
+	if (pl == 16) {
+		short y;
+		for (y = 0; y < side; y++)
+			memcpy((char *)e->form + (long)y * wpl * 32, p->px + (long)y * side, (size_t)side * 2);
+		return 1;
+	}
+	{
+		unsigned char *pens = malloc((size_t)side * side), used[256];
+		unsigned short *m = calloc(1, (size_t)wpl * 2 * side);
+		int pen;
+		if (!pens || !m || !pic_dither(p, (PIC_PAL *)art_palette(), pens)) {
+			free(pens);
+			free(m);
+			return 0;
+		}
+		memset(used, 0, sizeof(used));
+		{
+			long i;
+			for (i = 0; i < (long)side * side; i++)
+				used[pens[i]] = 1;
+		}
+		for (pen = 0; pen < 256; pen++) {
+			MFDB src, dst;
+			short pxy[8], colors[2], y, x;
+			if (!used[pen])
+				continue;
+			memset(m, 0, (size_t)wpl * 2 * side);
+			for (y = 0; y < side; y++)
+				for (x = 0; x < side; x++)
+					if (pens[y * side + x] == pen)
+						m[y * wpl + (x >> 4)] |= (unsigned short)(0x8000 >> (x & 15));
+			memset(&src, 0, sizeof(src));
+			memset(&dst, 0, sizeof(dst));
+			src.fd_addr = m;
+			src.fd_w = dst.fd_w = (short)(wpl * 16);
+			src.fd_h = dst.fd_h = side;
+			src.fd_wdwidth = dst.fd_wdwidth = wpl;
+			src.fd_nplanes = 1;
+			dst.fd_addr = e->form;
+			dst.fd_nplanes = pl;
+			pxy[0] = pxy[1] = pxy[4] = pxy[5] = 0;
+			pxy[2] = pxy[3] = pxy[6] = pxy[7] = (short)(side - 1);
+			colors[0] = (short)pen;
+			colors[1] = 0;
+			vrt_cpyfm(vdi_h, 2, pxy, &src, &dst, colors);	/* (transparent: that pen's pixels) */
+		}
+		free(pens);
+		free(m);
+	}
+	return 1;
+}
+
+/* the next picture wanted: fetched, unpacked to its size and made; its
+   place in the window drawn again. 1 when one was done */
+static int lp_step(void)
+{
+	LPIC *e = 0;
+	LPREAD r;
+	PIC *p;
+	char why[96];
+	int i, w;
+	if (!lp || lw <= 0)
+		return 0;
+	for (i = 0; i < LP_N; i++)
+		if (lp[i].st == LP_WANT && (!e || lp[i].used > e->used))
+			e = &lp[i];	/* (the one drawn last: what is shown now) */
+	if (!e)
+		return 0;
+	e->st = LP_FAILED;		/* (whatever comes: not asked again) */
+	if (!(r.b = malloc((size_t)LP_MAX)))
+		return 1;
+	r.n = 0;
+	busy_bee(1);
+	h_fetch(e->url, LP_MAX, lp_piece, &r, why, (int)sizeof(why));
+	busy_bee(0);
+	p = r.n > 0 ? pic_decode(r.b, r.n, e->side, e->side, 4000000L, &w) : 0;
+	free(r.b);
+	if (p) {
+		if (lp_make(e, p))
+			e->st = LP_READY;
+		pic_free(p);
+	}
+	if (e->st == LP_READY)
+		h_redraw(e->x, e->y, e->side, e->side);
+	else
+		elog("the library's picture %.60s...: %s", e->url, r.n > 0 ? "not one EPlay shows" : why);
+	return 1;
+}
+
 static int h_picture(const char *url, short x, short y, short px)
 {
-	(void)url, (void)x, (void)y, (void)px;
-	return 0;			/* (the pictures come later: a frame for now) */
+	LPIC *e = lp_find(url, 1);
+	GRECT a;
+	MFDB src, dst;
+	short pxy[8];
+	if (!e)
+		return 0;
+	e->used = ++lp_turn;
+	e->x = x;
+	e->y = y;
+	if (e->st == LP_FREE || e->side != px) {
+		if (e->st == LP_READY) {
+			free(e->form);
+			e->form = 0;
+		}
+		e->st = LP_WANT;
+		e->side = px;
+		e->wpl = (short)((px + 15) / 16);
+		return 0;
+	}
+	if (e->st != LP_READY)
+		return 0;
+	a.x = (short)(work.x + x);
+	a.y = (short)(work.y + y);
+	a.w = a.h = px;
+	if (!rc_intersect(&lp_clip, &a))
+		return 1;
+	memset(&src, 0, sizeof(src));
+	memset(&dst, 0, sizeof(dst));
+	src.fd_addr = e->form;
+	src.fd_w = (short)(e->wpl * 16);
+	src.fd_h = px;
+	src.fd_wdwidth = e->wpl;
+	src.fd_nplanes = planes > 8 ? 16 : planes;
+	pxy[0] = (short)(a.x - work.x - x);
+	pxy[1] = (short)(a.y - work.y - y);
+	pxy[2] = (short)(pxy[0] + a.w - 1);
+	pxy[3] = (short)(pxy[1] + a.h - 1);
+	pxy[4] = a.x;
+	pxy[5] = a.y;
+	pxy[6] = (short)(a.x + a.w - 1);
+	pxy[7] = (short)(a.y + a.h - 1);
+	vro_cpyfm(vdi_h, 3, pxy, &src, &dst);	/* S_ONLY */
+	return 1;
 }
 
 static int h_list_set(const char *const *lines, const LIB_ITEM *const *items, int n, int replace)
@@ -573,6 +800,7 @@ void libh_close(void)
 		wind_delete(lw);
 	}
 	lw = -1;
+	lp_free_all();			/* (the rows' pictures: asked again at the next open) */
 	if (L)
 		L->close();
 }
@@ -588,6 +816,7 @@ static void redraw(const GRECT *area)
 		GRECT c = r;
 		if (rc_intersect(area, &c) && rc_intersect(&work, &c)) {
 			clip_on(&c);
+			lp_clip = c;
 			L->draw((short)(c.x - work.x), (short)(c.y - work.y), c.w, c.h);
 		}
 		wind_get(lw, WF_NEXTXYWH, &r.x, &r.y, &r.w, &r.h);
@@ -675,6 +904,6 @@ int libh_button(const AEVENT *ev)
 
 void libh_step(void)
 {
-	if (lw > 0 && L)
-		L->step();
+	if (lw > 0 && L && !L->step())
+		lp_step();		/* (the rows first, then their pictures) */
 }

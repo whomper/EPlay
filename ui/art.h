@@ -34,5 +34,8 @@ int art_station_cached(const char *name, unsigned long ukey);
 int art_station(const char *name, unsigned long ukey, const unsigned char *d, long len);
 void art_clear(void);
 void art_draw(short x, short y, const GRECT *clip);	/* (ready only) */
+/* the screen's pens for a picture's dither (made the first time), the
+   album art's own: the library window's rows (libhost.c) */
+void *art_palette(void);
 
 #endif

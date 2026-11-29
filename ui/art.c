@@ -632,6 +632,13 @@ static void make_pal(void)
 	pal_made = 1;
 }
 
+void *art_palette(void)
+{
+	if (!pal_made)
+		make_pal();
+	return &pal;
+}
+
 static void decode(void)
 {
 	PIC *p = 0;
