@@ -3671,3 +3671,9 @@ the name and tags (a library song's too, which the reopen had set to the host). 
 playing to sart, as a station's. An answer without a length (a station, or a server or Gateway
 that doesn't give one) plays as a station, as before. lib_test.py web: a local MP3 by an M3U as EWeb writes it: the name kept, its length on
 the bar, the picture asked, Right and Space asking its bytes from those places.
+
+A request's head (libhost's h_http and get_once, sart's fetch) is read until it is whole: until
+1.64 a read that filled the 4 KB head buffer was taken for "no answer" before the head was parsed,
+though the buffer held a whole head and the body's start. A real Jellyfin on Erez's LAN answered
+so (29 Nov 2026: "The server didn't answer: no answer"); lib_test.py longhead pads the
+stand-in's heads to 3.9 KB, sent with the body at once: 1.63 fails it, 1.64 passes.

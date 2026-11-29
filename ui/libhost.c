@@ -145,13 +145,23 @@ static int h_http(const char *server, const LIB_REQ *r, long max, char **data, l
 		return 0;
 	}
 	memset(req, 0, LB_REQ);	/* (the key not left in memory) */
+	/* (the head read until it is whole: a read that fills the buffer
+	   with the head and the body's start is a whole head, not "no
+	   answer": a real Jellyfin's long answers on a LAN, 29 Nov 2026) */
 	while (!h) {
-		long rr = conn_read(c, head + got, (long)LB_HEAD - got);
-		if (rr <= 0 || (got += rr) >= (long)LB_HEAD) {
+		long rr;
+		if (got >= (long)LB_HEAD) {
+			snprintf(why, (size_t)wn, "an answer whose head is over %d KB", (int)(LB_HEAD / 1024));
+			conn_close(c);
+			return 0;
+		}
+		rr = conn_read(c, head + got, (long)LB_HEAD - got);
+		if (rr <= 0) {
 			snprintf(why, (size_t)wn, "%s", conn_stop ? "stopped" : "no answer");
 			conn_close(c);
 			return 0;
 		}
+		got += rr;
 		h = shead_parse(head, got, &hd);
 		if (h < 0) {
 			snprintf(why, (size_t)wn, "an answer EPlay doesn't read");
@@ -641,12 +651,19 @@ static int get_once(char *u, long max, int (*piece)(void *ud, const char *p, lon
 		return 0;
 	}
 	while (!h) {
-		long r = conn_read(c, head + got, (long)LB_HEAD - got);
-		if (r <= 0 || (got += r) >= (long)LB_HEAD) {
+		long r;
+		if (got >= (long)LB_HEAD) {	/* (as h_http: a full buffer may hold a whole head) */
+			snprintf(why, (size_t)wn, "an answer whose head is over %d KB", (int)(LB_HEAD / 1024));
+			conn_close(c);
+			return 0;
+		}
+		r = conn_read(c, head + got, (long)LB_HEAD - got);
+		if (r <= 0) {
 			snprintf(why, (size_t)wn, "%s", conn_stop ? "stopped" : "no answer");
 			conn_close(c);
 			return 0;
 		}
+		got += r;
 		if ((h = shead_parse(head, got, &hd)) < 0) {
 			snprintf(why, (size_t)wn, "an answer EPlay doesn't read");
 			conn_close(c);

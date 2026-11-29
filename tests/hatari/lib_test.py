@@ -43,6 +43,10 @@ Cases:
           (its length on the bar, not "Live"), keeps the playlist's name,
           asks for the picture, and Right, Space, Space ask its bytes from
           those places (Range), as an episode's
+  longhead the window case with each of the stand-in's answers' heads
+          padded to some 3.9 KB and sent with the body at once: the read
+          that ends a head fills EPlay's 4 KB buffer; 1.63 called that
+          "no answer" (a real Jellyfin on a LAN, 29 Nov 2026)
   resume  the episode heard to 12 s before (PODHEARD.TXT, with its bytes a
           second): its first request asks for its bytes from there, the
           time shown from 12 s; Space pauses, and PODHEARD.TXT then holds
@@ -78,7 +82,7 @@ def key(fifo, code):
 
 
 PLAY_AT = ("432", "385")               # (the library window's Play button, as it first opens)
-CASES = ["play", "window", "seek", "episode", "norange", "resume", "pictures", "web"]
+CASES = ["play", "window", "seek", "episode", "norange", "resume", "pictures", "web", "longhead"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -102,6 +106,7 @@ class Jellyfin(threading.Thread):
         self.log = []
         self.ranges = True              # (False: Range passed over, the whole sent)
         self.pictures = False           # (the items' pictures: a JPEG, left red and right blue)
+        self.padhead = 0                # (the longhead case: each answer's head padded to this many bytes)
         self.jpeg = b""
 
     def stop(self):
@@ -191,11 +196,19 @@ class Jellyfin(threading.Thread):
                 status, kind, body = 200, "image/jpeg", self.jpeg
             else:
                 status, kind, body = self.answer(path, head)
-            c.sendall(("HTTP/1.0 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n%sConnection: close\r\n\r\n" %
-                       (status, {200: "OK", 206: "Partial Content"}.get(status, "Refused"), kind, len(body),
-                        more)).encode())
-            for k in range(0, len(body), 4096):
-                c.sendall(body[k:k + 4096])
+            hb = ("HTTP/1.0 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n%sConnection: close\r\n" %
+                  (status, {200: "OK", 206: "Partial Content"}.get(status, "Refused"), kind, len(body),
+                   more)).encode()
+            if self.padhead and len(hb) + 12 < self.padhead:
+                # (a long head, sent with the body's start at once: the
+                # read that ends the head fills EPlay's 4 KB buffer, as a
+                # real Jellyfin's did on a LAN, 29 Nov 2026)
+                hb += b"X-Pad: " + b"p" * (self.padhead - len(hb) - 11) + b"\r\n"
+                c.sendall(hb + b"\r\n" + body)
+            else:
+                c.sendall(hb + b"\r\n")
+                for k in range(0, len(body), 4096):
+                    c.sendall(body[k:k + 4096])
         except OSError:
             pass
         finally:
@@ -212,6 +225,9 @@ def fnv(s):
 
 def run(work, case, spec):
     w = os.path.join(work, spec.replace(":", "-") + "-" + case)
+    longhead = case == "longhead"       # (the window case, every answer's head ~3.9 KB)
+    if longhead:
+        case = "window"
     shutil.rmtree(w, ignore_errors=True)
     hd = os.path.join(w, "hd")
     os.makedirs(hd)
@@ -226,6 +242,7 @@ def run(work, case, spec):
     subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "192", "--cbr", wav, mp3], check=True)
     jf = Jellyfin(open(mp3, "rb").read())
     jf.ranges = case != "norange"
+    jf.padhead = 3900 if longhead else 0
     if case in ("pictures", "window", "web"):
         # (the window case too: the song played from it shows its album's
         # picture in the bar, asked at the bar's size, not a row's 32)

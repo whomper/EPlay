@@ -130,13 +130,23 @@ static int get_as(char *u, unsigned char **data, long *len, char *why, int wn, c
 		conn_close(c);
 		return 0;
 	}
+	/* (the head read until it is whole: a read that fills the buffer
+	   with the head and the picture's start is a whole head, not "no
+	   answer", 29 Nov 2026) */
 	while (!h) {
-		long r = conn_read(c, head + got, (long)sizeof(head) - got);
-		if (r <= 0 || (got += r) >= (long)sizeof(head)) {
+		long r;
+		if (got >= (long)sizeof(head)) {
+			snprintf(why, (size_t)wn, "an answer whose head is too long");
+			conn_close(c);
+			return 0;
+		}
+		r = conn_read(c, head + got, (long)sizeof(head) - got);
+		if (r <= 0) {
 			snprintf(why, (size_t)wn, "no answer");
 			conn_close(c);
 			return 0;
 		}
+		got += r;
 		h = shead_parse(head, got, &hd);
 		if (h < 0) {
 			snprintf(why, (size_t)wn, "an answer EPlay doesn't read");
