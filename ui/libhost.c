@@ -792,6 +792,14 @@ long libh_heard_at(const char *line, long *rate)
 	return L->heard_at(line, rate);
 }
 
+int libh_picture(const char *line, int px, char *url, int n)
+{
+	char err[100];
+	if (!strncmp(line, "podcast:", 8) || !load(err, (int)sizeof(err)))
+		return -1;
+	return L->picture(line, px, url, n);
+}
+
 int libh_signin(int plat, LIB_ACCOUNT *a, const char *password, char *why, int wn)
 {
 	if (!a->device[0]) {

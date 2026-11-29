@@ -32,6 +32,9 @@ int libh_url(const char *line, long at_ms, char *url, int n, char *err, int en);
    none), *rate its bytes a second then */
 void libh_heard(const char *line, long ms, long rate);
 long libh_heard_at(const char *line, long *rate);
+/* a library song line's picture's address, px square (its album's): its
+   length, -1 none (not the library's, or an episode) */
+int libh_picture(const char *line, int px, char *url, int n);
 
 /* Settings' Sign in (LIBRARY.OVL loaded for it): 1 with a's uid and key
    set, 0 with why; a's device named first if it has none */

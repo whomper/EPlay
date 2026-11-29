@@ -694,6 +694,14 @@ static void play_now(const char *f)
 	} else
 		opened = play_open(f, err, sizeof(err));
 	PART("the file opened");
+	if (opened && lib) {
+		/* a library's song: its album's picture in the bar, fetched as a
+		   station's is (sart: the music fed meanwhile; 29 Nov 2026, the
+		   bar showed the disc) */
+		char u[400];
+		if (libh_picture(f, bar_art_side(), u, (int)sizeof(u)) > 0)
+			sart_want(u);
+	}
 	if (opened && !lib && surl_is(f)) {
 		int i = list_find(f);
 		settings_url_used(f);	/* (Open URL's last stations) */
@@ -2729,8 +2737,9 @@ int app_main(void)
 
 	while (!quit) {
 		turn(0);
-		if (play_is_net()) {
-			/* a station's picture: its address from its titles */
+		if (play_is_live()) {
+			/* a station's picture: its address from its titles (a
+			   library's song: its album's, play_now's) */
 			int ch;
 			const char *pic = play_net_picture(&ch);
 			if (ch)

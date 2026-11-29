@@ -120,6 +120,10 @@ typedef struct {
 	/* where that episode stopped last (0 none, or played to its end),
 	   *rate its bytes a second then (0 not known) */
 	long (*heard_at)(const char *line, long *rate);
+	/* a song line's picture's address, px square at most (its album's, as
+	   the window handed it to EPlay's list this session; else the song's
+	   own): its length, -1 for a line that isn't the library's */
+	int (*picture)(const char *line, int px, char *url, int n);
 } LIBOVL;
 
 enum { LS_UP, LS_DOWN, LS_PAGEUP, LS_PAGEDOWN, LS_TO };	/* LS_TO: the slider, to in 0..1000 */

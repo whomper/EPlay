@@ -21,7 +21,7 @@ Cases:
   window  File > Library... by its keys (Shift+Control+L), Down and Return
           open the first artist, Down and Return open its album (its songs
           listed, nothing played), Down and the window's Play play its
-          first song
+          first song, the bar asking for its album's picture
   seek    a 30 s library song: Right 3 s in (10 s on) asks the stand-in for
           the song from there (StartTimeTicks), the time shown going on
           from it; Space pauses, Space again asks for it from where it
@@ -121,7 +121,10 @@ class Jellyfin(threading.Thread):
 
     def item(self, kind, i, name, **more):
         d = {"Name": name, "Id": i, "Type": kind, "ServerId": "rig",
-             "ImageTags": {"Primary": "tag%s" % i[:4]} if self.pictures else {}}
+             "ImageTags": {"Primary": "tag%s" % i[:4]} if self.pictures and kind != "Audio" else {}}
+        if self.pictures and kind == "Audio":
+            # (a song: its album's picture, none of its own, as Jellyfin gives most)
+            d.update({"AlbumId": ALBUM, "AlbumPrimaryImageTag": "tagbb00"})
         d.update(more)
         return d
 
@@ -217,7 +220,9 @@ def run(work, case, spec):
     subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "192", "--cbr", wav, mp3], check=True)
     jf = Jellyfin(open(mp3, "rb").read())
     jf.ranges = case != "norange"
-    if case == "pictures":
+    if case in ("pictures", "window"):
+        # (the window case too: the song played from it shows its album's
+        # picture in the bar, asked at the bar's size, not a row's 32)
         from PIL import Image
         import io
         im = Image.new("RGB", (64, 64), (220, 20, 20))
@@ -442,8 +447,10 @@ def run(work, case, spec):
             ok = ok and len(plays) >= 2 and "Song 1" in plays[0] and "Song 2" in plays[1] and \
                 "the song's stream ended" in elog
         else:
+            bar_pic = [r for r in jf.log if "/Items/%s/Images/Primary" % ALBUM in r and "maxWidth=32&" not in r]
+            note += "; the bar's picture %s" % ("asked" if bar_pic else "not asked")
             ok = ok and len(plays) >= 1 and "Song 1" in plays[0] and \
-                any("ParentId=" + ALBUM in r for r in jf.log)
+                any("ParentId=" + ALBUM in r for r in jf.log) and bool(bar_pic)
         return ok, m.describe(), note
     finally:
         p.kill()

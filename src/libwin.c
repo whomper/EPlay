@@ -34,6 +34,7 @@
 static const LIBHOST *H;
 static short ww, wh;			/* the work area */
 static int open_;
+static void pic_keep(const char *line, const LIB_ITEM *it);
 
 typedef struct {
 	int what;			/* LQ_* */
@@ -654,6 +655,7 @@ static void songs_of(const LIB_ITEM *it, int replace)
 			lib_line(plat(), page[i].id, line[i], LIB_ID + 16);
 			lp[i] = line[i];
 			ip[i] = &page[i];
+			pic_keep(line[i], &page[i]);
 		}
 		if (!H->list_set(lp, ip, n, replace && start == 0))
 			break;
@@ -668,6 +670,31 @@ static void songs_of(const LIB_ITEM *it, int replace)
 	H->release(page);
 }
 
+/* the pictures of the songs handed to EPlay's list this session (a
+   song's is its album's: the row's), for the bar as one plays; the oldest
+   given up for a new one */
+#define LW_PICS 256
+static struct {
+	char line[LIB_ID + 16];
+	char pic[LIB_ID];
+} pics[LW_PICS];
+static int pics_next;
+
+static void pic_keep(const char *line, const LIB_ITEM *it)
+{
+	int i;
+	if (!it->pic[0])
+		return;
+	for (i = 0; i < LW_PICS; i++)
+		if (seq(pics[i].line, line)) {
+			scpy(pics[i].pic, it->pic, LIB_ID);
+			return;
+		}
+	scpy(pics[pics_next].line, line, LIB_ID + 16);
+	scpy(pics[pics_next].pic, it->pic, LIB_ID);
+	pics_next = (pics_next + 1) % LW_PICS;
+}
+
 static void song(const LIB_ITEM *it, int replace)
 {
 	char line[LIB_ID + 16];
@@ -676,6 +703,7 @@ static void song(const LIB_ITEM *it, int replace)
 	lib_line(plat(), it->id, line, sizeof(line));
 	lp[0] = line;
 	ip[0] = it;
+	pic_keep(line, it);
 	H->list_set(lp, ip, 1, replace);
 }
 
@@ -1317,6 +1345,22 @@ static int lw_stream(const char *line, long at_ms, char *url, int n)
 	return p->stream(H->account(), id, at_ms, url, n);
 }
 
+static int lw_picture(const char *line, int px, char *url, int n)
+{
+	char id[LIB_ID];
+	const LIB_PLATFORM *p = lib_line_id(line, id);
+	const char *pic = id;
+	int i;
+	if (!p || !H || p != plat())
+		return -1;
+	for (i = 0; i < LW_PICS; i++)
+		if (pics[i].line[0] && seq(pics[i].line, line)) {
+			pic = pics[i].pic;
+			break;
+		}
+	return p->picture(H->account(), pic, px, url, n);
+}
+
 static int lw_signin(int pn, LIB_ACCOUNT *a, const char *password, char *why, int wn)
 {
 	const LIB_PLATFORM *p = pn > 0 ? lib_platform(pn - 1) : 0;
@@ -1404,6 +1448,6 @@ const LIBOVL libwin_table = {
 #endif
 	"Jellyfin",
 	lw_init, lw_open, lw_close, lw_sized, lw_draw, lw_click, lw_key, lw_scroll, lw_step, lw_stream, lw_signin,
-	lw_heard, lw_heard_at
+	lw_heard, lw_heard_at, lw_picture
 };
 

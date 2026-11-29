@@ -69,10 +69,14 @@ static char *answer(const char *path, long *len)
 	for (i = start; i < total && i < start + lim; i++) {
 		char id[40];
 		id_of(id, kind, i);
+		/* (a song: no picture of its own, its album's, as Jellyfin
+		   gives most; the rest their own) */
 		p += sprintf(p, "%s{\"Name\":\"%s %03ld\",\"Id\":\"%s\",\"Type\":\"%s\",\"AlbumArtist\":\"Test Card\","
 			     "\"Album\":\"Signals\",\"RunTimeTicks\":%ld0000,\"ChildCount\":%d,\"ProductionYear\":2025,"
-			     "\"ImageTags\":{\"Primary\":\"1f\"}}",
-			     i > start ? "," : "", type, i, id, type, 60000 + i * 1000, 12);
+			     "%s}",
+			     i > start ? "," : "", type, i, id, type, 60000 + i * 1000, 12,
+			     kind == LK_SONG ? "\"AlbumId\":\"01000000000000000000000000000001\",\"AlbumPrimaryImageTag\":\"2a\"" :
+			     "\"ImageTags\":{\"Primary\":\"1f\"}");
 	}
 	p += sprintf(p, "],\"TotalRecordCount\":%ld,\"StartIndex\":%ld}", total, start);
 	*len = (long)(p - o);
@@ -361,6 +365,17 @@ static void t_open_play(void)
 	check("its songs from the album", strstr(last_path, "ParentId=01000000000000000000000000000001") &&
 					  strstr(last_path, "StartIndex=100"));
 	check("its first song first", !strcmp(set_first, "jellyfin:03000000000000000000000000000000"));
+	{
+		/* the bar's picture of a song handed to the list: its album's */
+		char u[400];
+		int k = L->picture("jellyfin:03000000000000000000000000000000", 64, u, (int)sizeof(u));
+		check("a song's picture: its album's", k > 0 &&
+		      strstr(u, "/Items/01000000000000000000000000000001/Images/Primary") && strstr(u, "maxWidth=64"));
+		k = L->picture("jellyfin:03000000000000000000000000000999", 64, u, (int)sizeof(u));
+		check("a song not handed over: its own", k > 0 &&
+		      strstr(u, "/Items/03000000000000000000000000000999/Images/Primary") != 0);
+		check("an episode: none", L->picture("podcast:http://x/e.mp3", 64, u, (int)sizeof(u)) < 0);
+	}
 	settle();
 	L->click(40, (short)row_y("MusicAlbum 002"), 1, 0);
 	paint();
