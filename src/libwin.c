@@ -15,6 +15,7 @@
  * rows shown), fetched in step(), never inside a redraw: a row not yet
  * there is drawn empty and step() asks for it.
  */
+#include <string.h>
 #include "libovl.h"
 #include "libtext.h"
 #include "json.h"
@@ -555,7 +556,7 @@ static void played(LIB_ITEM *it)
 	long i = it - cache;
 	if (!pod || !eps || i < 0 || i >= have)
 		return;
-	pod_set(pod, eps[i].guid, -1);
+	pod_set(pod, eps[i].url, -1, 0);
 	it->count = PE_PLAYED;
 	pod_save();
 	again();
@@ -1246,6 +1247,35 @@ static int lw_signin(int pn, LIB_ACCOUNT *a, const char *password, char *why, in
 
 /* at the start of LIBRARY.OVL's text (libovl/ovl.ld), where the program
    looks for it */
+/* an episode in EPlay's list ("podcast:<its audio's address>") heard to ms
+   (-1: to its end), its bytes a second (0 not known): PODHEARD.TXT, and its
+   row if it is shown */
+static void lw_heard(const char *line, long ms, long rate)
+{
+	const char *u = line + 8;
+	long i;
+	if (!starts(line, "podcast:") || !pod_get())
+		return;
+	pod_set(pod, u, ms, rate);
+	pod_save();
+	if (eps && tab == TAB_POD && cache)
+		for (i = 0; i < have; i++)
+			if (!strcmp(eps[i].url, u)) {
+				cache[i].count = ms < 0 ? PE_PLAYED : ms > 0 ? PE_PART : PE_UNHEARD;
+				again();
+			}
+}
+
+/* where an episode in EPlay's list stopped (0 none), *rate its bytes a
+   second (0 not known) */
+static long lw_heard_at(const char *line, long *rate)
+{
+	*rate = 0;
+	if (!starts(line, "podcast:") || !pod_get())
+		return 0;
+	return pod_heard_at(pod, line + 8, rate);
+}
+
 __attribute__((section(".libovl"), used))
 const LIBOVL libwin_table = {
 	LIBOVL_MAGIC, LIBOVL_MAJOR, sizeof(LIBOVL),
@@ -1255,6 +1285,7 @@ const LIBOVL libwin_table = {
 	"0.0",
 #endif
 	"Jellyfin",
-	lw_init, lw_open, lw_close, lw_sized, lw_draw, lw_click, lw_key, lw_scroll, lw_step, lw_stream, lw_signin
+	lw_init, lw_open, lw_close, lw_sized, lw_draw, lw_click, lw_key, lw_scroll, lw_step, lw_stream, lw_signin,
+	lw_heard, lw_heard_at
 };
 

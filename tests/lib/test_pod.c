@@ -29,11 +29,12 @@ static void ok(const char *what)
 static POD p, q;
 static char out[1 << 16], out2[1 << 16];
 
-static RSS_EP ep(const char *guid, long date)
+static RSS_EP ep(const char *url, long date)
 {
 	RSS_EP e;
 	memset(&e, 0, sizeof(e));
-	snprintf(e.guid, sizeof(e.guid), "%s", guid);
+	snprintf(e.url, sizeof(e.url), "%s", url);
+	snprintf(e.guid, sizeof(e.guid), "guid-%s", url);	/* (not the key: the address is) */
 	e.date = date;
 	return e;
 }
@@ -45,7 +46,7 @@ int main(void)
 				    "http://b.test/rss\t0\tB\n"
 				    "\n"
 				    "https://c.test/x\tnot-a-number\tC with no end";
-	static const char heard[] = "0000000a\tP\r\n00000b0b\t61000\r\nzz\n\tP\n000000cc\t0\n";
+	static const char heard[] = "0000000a\tP\r\n00000b0b\t61000\t24000\r\nzz\n\tP\n000000cc\t0\n";
 	long n, m;
 	RSS_EP a, b;
 	int i;
@@ -56,6 +57,7 @@ int main(void)
 	check("LF only, a bad day, no line end", !strcmp(p.show[1].title, "B") && p.show[2].seen == 0 &&
 						     !strcmp(p.show[2].title, "C with no end"));
 	check("four heard (the bad line passed over)", p.nheard == 4);
+	check("a rate where given", p.heard[1].ms == 61000 && p.heard[1].rate == 24000 && p.heard[0].rate == 0);
 	ok("the files read, leniently");
 	n = pod_write_shows(&p, out, sizeof(out));
 	m = pod_write_heard(&p, out2, sizeof(out2));
@@ -71,11 +73,18 @@ int main(void)
 	b = ep("ep-100", 20700);
 	check("newer than the day: new", pod_state(&p, &a, 20780) == PE_NEW);
 	check("older: not heard", pod_state(&p, &b, 20780) == PE_UNHEARD);
-	pod_set(&p, "ep-112", 1200000);
+	pod_set(&p, "ep-112", 1200000, 16000);
 	check("part played, where", pod_state(&p, &a, 20780) == PE_PART && pod_heard_ms(&p, &a) == 1200000);
-	pod_set(&p, "ep-112", -1);
+	{
+		long r;
+		check("where and its rate, by the address", pod_heard_at(&p, "ep-112", &r) == 1200000 && r == 16000);
+		pod_set(&p, "ep-112", 1300000, 0);
+		check("a rate not known keeps the one kept", pod_heard_at(&p, "ep-112", &r) == 1300000 && r == 16000);
+		check("none for another", pod_heard_at(&p, "ep-999", &r) == 0 && r == 0);
+	}
+	pod_set(&p, "ep-112", -1, 0);
 	check("played", pod_state(&p, &a, 20780) == PE_PLAYED && pod_heard_ms(&p, &a) == 0 && p.dirty_heard);
-	pod_set(&p, "ep-112", 0);
+	pod_set(&p, "ep-112", 0, 0);
 	check("from the start again: not new", pod_state(&p, &a, 20780) == PE_UNHEARD);
 	ok("an episode new, part played, played, started again");
 
@@ -94,7 +103,7 @@ int main(void)
 	for (i = 0; i < POD_HEARD + 10; i++) {
 		char g[16];
 		snprintf(g, sizeof(g), "g%d", i);
-		pod_set(&p, g, i + 1);
+		pod_set(&p, g, i + 1, 0);
 	}
 	{
 		RSS_EP first = ep("g0", 0), last = ep("g1033", 0);

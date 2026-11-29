@@ -31,7 +31,11 @@ ALLOWED = {"synth", "frame_", "em_probe", "mp3dsp_frame", "alias", "dct9", "rows
 # address's low word may read as an EMAC instruction where objdump has lost
 # step after a jump table's words (.short) in a function (ui/main.c's can(),
 # 1.54: jsr $0004ae02, its "ae02" taken for mac.l)
-ABS_L = {0x4eb9, 0x4ef9, 0x4879} | {0x41f9 | (r << 9) for r in range(8)}
+# (instructions whose next two words are an absolute address: jsr, jmp, pea,
+# lea, movea.l and move.l from one; a word read out of step after one of them,
+# as after a switch's jump table, is that address's low word)
+ABS_L = {0x4eb9, 0x4ef9, 0x4879} | {0x41f9 | (r << 9) for r in range(8)} | \
+    {0x2079 | (r << 9) for r in range(8)} | {0x2039 | (r << 9) for r in range(8)}
 
 
 def main():

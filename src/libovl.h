@@ -113,6 +113,13 @@ typedef struct {
 	   and key set, 0 with why. The password is used for the one request
 	   and kept nowhere; the window, if open, asks its rows again */
 	int (*signin)(int plat, LIB_ACCOUNT *a, const char *password, char *why, int wn);
+	/* a podcast's episode in EPlay's list (its line) heard to ms (-1: to
+	   its end; 0 from the start again), rate its bytes a second (0 not
+	   known): kept, beside EPlay; nothing for any other line */
+	void (*heard)(const char *line, long ms, long rate);
+	/* where that episode stopped last (0 none, or played to its end),
+	   *rate its bytes a second then (0 not known) */
+	long (*heard_at)(const char *line, long *rate);
 } LIBOVL;
 
 enum { LS_UP, LS_DOWN, LS_PAGEUP, LS_PAGEDOWN, LS_TO };	/* LS_TO: the slider, to in 0..1000 */

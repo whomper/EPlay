@@ -16,11 +16,11 @@ static int eq(const char *a, const char *b)
 }
 
 /* FNV-1a, 32 bits: an episode's id in 8 hex digits */
-unsigned long pod_hash(const char *guid)
+unsigned long pod_hash(const char *s)
 {
 	unsigned long h = 2166136261UL;
-	for (; *guid; guid++)
-		h = ((h ^ (unsigned char)*guid) * 16777619UL) & 0xFFFFFFFFUL;
+	for (; *s; s++)
+		h = ((h ^ (unsigned char)*s) * 16777619UL) & 0xFFFFFFFFUL;
 	return h;
 }
 
@@ -98,8 +98,10 @@ void pod_read(POD *p, const char *shows, long sn, const char *heard, long hn)
 		if (f[0]) {
 			POD_HEARD_T *h = &p->heard[p->nheard];
 			h->id = hex(f);
-			field(heard, c, b, f, 16);
+			c = field(heard, c, b, f, 16);
 			h->ms = f[0] == 'P' ? -1 : dec(f);
+			field(heard, c, b, f, 16);
+			h->rate = dec(f) > 0 ? dec(f) : 0;
 			if (h->ms >= -1)
 				p->nheard++;
 		}
@@ -135,6 +137,10 @@ long pod_write_heard(const POD *p, char *out, long n)
 		k = lt_s(out, k, (int)n, h);
 		k = lt_s(out, k, (int)n, "\t");
 		k = p->heard[i].ms < 0 ? lt_s(out, k, (int)n, "P") : lt_n(out, k, (int)n, p->heard[i].ms);
+		if (p->heard[i].rate > 0) {
+			k = lt_s(out, k, (int)n, "\t");
+			k = lt_n(out, k, (int)n, p->heard[i].rate);
+		}
 		k = lt_s(out, k, (int)n, "\r\n");
 	}
 	if (!p->nheard && n > 0)
@@ -190,7 +196,7 @@ static const POD_HEARD_T *find(const POD *p, unsigned long id)
 
 int pod_state(const POD *p, const RSS_EP *ep, long seen)
 {
-	const POD_HEARD_T *h = find(p, pod_hash(ep->guid));
+	const POD_HEARD_T *h = find(p, pod_hash(ep->url));
 	if (h)
 		return h->ms < 0 ? PE_PLAYED : h->ms > 0 ? PE_PART : PE_UNHEARD;
 	return ep->date > seen ? PE_NEW : PE_UNHEARD;
@@ -198,13 +204,20 @@ int pod_state(const POD *p, const RSS_EP *ep, long seen)
 
 long pod_heard_ms(const POD *p, const RSS_EP *ep)
 {
-	const POD_HEARD_T *h = find(p, pod_hash(ep->guid));
+	const POD_HEARD_T *h = find(p, pod_hash(ep->url));
 	return h && h->ms > 0 ? h->ms : 0;
 }
 
-void pod_set(POD *p, const char *guid, long ms)
+long pod_heard_at(const POD *p, const char *url, long *rate)
 {
-	unsigned long id = pod_hash(guid);
+	const POD_HEARD_T *h = find(p, pod_hash(url));
+	*rate = h ? h->rate : 0;
+	return h && h->ms > 0 ? h->ms : 0;
+}
+
+void pod_set(POD *p, const char *url, long ms, long rate)
+{
+	unsigned long id = pod_hash(url);
 	int i;
 	for (i = 0; i < p->nheard && p->heard[i].id != id; i++)
 		;
@@ -217,7 +230,10 @@ void pod_set(POD *p, const char *guid, long ms)
 		} else
 			p->nheard++;
 		p->heard[i].id = id;
+		p->heard[i].rate = 0;
 	}
 	p->heard[i].ms = ms < 0 ? -1 : ms;
+	if (rate > 0)
+		p->heard[i].rate = rate;
 	p->dirty_heard = 1;
 }

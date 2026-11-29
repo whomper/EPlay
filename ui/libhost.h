@@ -27,6 +27,11 @@ void libh_step(void);
 /* a library song's address to play from (at_ms on): 1 with it in url,
    0 with err (LIBRARY.OVL loaded for it if it wasn't) */
 int libh_url(const char *line, long at_ms, char *url, int n, char *err, int en);
+/* a podcast's episode (its line) heard to ms (-1 to its end), its bytes a
+   second (0 not known), kept by LIBRARY.OVL; and where it stopped last (0
+   none), *rate its bytes a second then */
+void libh_heard(const char *line, long ms, long rate);
+long libh_heard_at(const char *line, long *rate);
 
 /* Settings' Sign in (LIBRARY.OVL loaded for it): 1 with a's uid and key
    set, 0 with why; a's device named first if it has none */

@@ -578,6 +578,24 @@ static int lib_from(long at_ms, char *url, int n, char *err, int en)
 /* an episode's: its whole length in bytes (the first answer's), for the
    byte a place in it begins at; 0 not known */
 static long pod_bytes, pod_ms;
+static int pod_on;		/* an episode is open or paused (its place to keep) */
+
+/* bytes at ms, at rate bytes a second (in steps that keep it in a long) */
+static long byte_at(long rate, long ms)
+{
+	return rate * (ms / 1000) + rate * (ms % 1000) / 1000;
+}
+
+/* the episode open left at ms (-1: played to its end): its place kept
+   (LIBRARY.OVL's PODHEARD.TXT) with its bytes a second; still: paused,
+   kept for Play */
+static void pod_left(long ms, int still)
+{
+	if (!pod_on)
+		return;
+	libh_heard(lib_cur, ms, pod_ms >= 1000 && pod_bytes > 0 ? pod_bytes / (pod_ms / 1000) : 0);
+	pod_on = still;
+}
 
 static int pod_from(long at_ms, char *url, int n, char *err, int en)
 {
@@ -587,7 +605,7 @@ static int pod_from(long at_ms, char *url, int n, char *err, int en)
 	/* (its bytes a second, the file's length over its time: the place's
 	   byte, in steps that keep it in a long) */
 	rate = pod_ms >= 1000 ? pod_bytes / (pod_ms / 1000) : 0;
-	at = rate * (at_ms / 1000) + rate * (at_ms % 1000) / 1000;
+	at = byte_at(rate, at_ms);
 	ns_range(at < pod_bytes ? at : 0);
 	return 1;
 }
@@ -606,6 +624,7 @@ static void play_now(const char *f)
 	int opened;
 	char lib_url[1024];
 	int lib = libh_is_line(f);
+	long resume = 0;
 	PART_T0();
 	sart_reset();		/* (a station's picture: the new one's from now) */
 	if (lib) {
@@ -615,6 +634,16 @@ static void play_now(const char *f)
 			alert(1, "[3][%s][ OK ]", err);
 			redraw(&work, BP_ALL);
 			return;
+		}
+		if (!strncmp(f, "podcast:", 8)) {
+			/* an episode heard part way: asked from there at once, by
+			   the bytes a second kept with its place */
+			long rate;
+			resume = libh_heard_at(f, &rate);
+			if (resume >= 5000 && rate > 0)
+				ns_range(byte_at(rate, resume));
+			else
+				resume = 0;
 		}
 		conn_stop = 0;
 		status("Connecting to the library...   (Esc stops)");
@@ -641,7 +670,14 @@ static void play_now(const char *f)
 				   said how many and the feed how long it is */
 				pod_bytes = ns_total();
 				pod_ms = e ? e->len_ms : 0;
-				play_net_song(pod_ms, 0, pod_bytes > 0 && pod_ms >= 1000 ? pod_from : 0);
+				if (resume && !ns_from()) {
+					elog("the episode's server sent the whole, not from %ld ms: from the start", resume);
+					resume = 0;
+				}
+				play_net_song(pod_ms, resume,
+					      pod_bytes > 0 && pod_ms >= 1000 && !(resume == 0 && ns_range_refused()) ?
+					      pod_from : 0);
+				pod_on = 1;
 			}
 		}
 	} else if (surl_is(f)) {
@@ -1100,6 +1136,7 @@ static void play_file(const char *f)
 {
 	chain_row = -1;			/* (a file chosen: gapless's next forgotten) */
 	chain_due = 0;
+	pod_left(play_ms(), 0);		/* (an episode left for another: its place) */
 	play_log_stop();		/* (the one playing gives the DSP back) */
 	play_stop();
 	if (art_begin(f) == ART_FIRST) {
@@ -1249,6 +1286,7 @@ static void list_remove_sel(void)
 	if (!list_nsel)
 		return;
 	if (e && e->sel) {
+		pod_left(play_ms(), 0);
 		play_log_stop();
 		play_stop();
 		status("Stopped.");
@@ -1809,6 +1847,7 @@ static void command(int c)
 			/* Play/Pause: the sound stopped where it is, the DSP given back */
 			char line[60];
 			play_pause();
+			pod_left(play_ms(), 1);	/* (an episode: where it paused, kept) */
 			elog_save();
 			snprintf(line, sizeof(line), "EPLAY paused at %ld ms\n", play_ms());
 			nf_debug(line);			/* (the rigs) */
@@ -1855,6 +1894,7 @@ static void command(int c)
 		break;
 	case C_STOP:
 		if (play_state() == PS_PLAYING) {
+			pod_left(play_ms(), 0);
 			play_log_stop();
 			play_stop();
 			play_give_soon();
@@ -1862,6 +1902,7 @@ static void command(int c)
 			status("Stopped.");
 			redraw(0, BP_PLAY | BP_TIME);
 		} else if (play_paused()) {
+			pod_left(play_ms(), 0);	/* (an episode's place kept all the same) */
 			play_stop();		/* (paused: the place forgotten, Play from the start) */
 			play_give_soon();
 			status("Stopped.");
@@ -1946,6 +1987,7 @@ static void step(int playing)
 			playing_drawn(1);
 		}
 		if (play_state() != PS_PLAYING) {
+			pod_left(play_out[0] == 'T' ? play_ms() : -1, 0);	/* (to its end: played) */
 			status(play_out[0] == 'T' ? play_out : "Played to the end.");
 			redraw(0, BP_PLAY | BP_TIME);
 			if (play_out[0] != 'T' && list_cur >= 0 && order_has_next(&list_order, list_cur))
@@ -2709,6 +2751,7 @@ int app_main(void)
 		}
 	}
 
+	pod_left(play_ms(), 0);		/* (EPlay left: an episode's place kept) */
 	play_log_stop();
 	play_stop();
 	snd_exit();

@@ -3560,6 +3560,15 @@ its bytes a second, and the place is asked as `Range: bytes=N-` (netsrc.c's
 from its start, says so in the log, and the bar goes nowhere in it after
 (Pause and Play then the whole again, its end still its end). Through the
 Gateway no range is asked (its audio is made as it goes).
+
+An episode's place is kept as it is left: paused, stopped, another
+played, taken out of the list or EPlay quit, the program hands
+LIBRARY.OVL the time heard and its bytes a second (`heard`), kept in
+PODHEARD.TXT (an episode by its audio's address, as EPlay's list has it);
+played to its end, it is marked played. Played again from 5 s in or more,
+its first request asks for its bytes from there at once (`heard_at`, with
+the bytes a second kept): one connection, one fill of the queue, the time
+shown from there; a server that sends the whole plays it from its start.
 The first seek in Hatari: 7.7 s to play again, the 70 KB the station's
 queue fills first over the emulator's slow network. Not yet: the
 pictures.

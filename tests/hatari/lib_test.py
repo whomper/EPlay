@@ -32,6 +32,10 @@ Cases:
           then Space again: from where it paused
   norange the same with a server that sends only the whole (200): Right
           plays it from its start, and the bar goes nowhere after
+  resume  the episode heard to 12 s before (PODHEARD.TXT, with its bytes a
+          second): its first request asks for its bytes from there, the
+          time shown from 12 s; Space pauses, and PODHEARD.TXT then holds
+          the place it paused at
 """
 import json
 import os
@@ -52,7 +56,7 @@ from natfeats import natfeats  # noqa: E402
 from play_test import cmd, wait_line, REC_RATE  # noqa: E402
 from stream_test import analyse, said  # noqa: E402
 
-CASES = ["play", "window", "seek", "episode", "norange"]
+CASES = ["play", "window", "seek", "episode", "norange", "resume"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -155,6 +159,14 @@ class Jellyfin(threading.Thread):
             c.close()
 
 
+def fnv(s):
+    """pod.c's pod_hash: FNV-1a, 32 bits"""
+    h = 2166136261
+    for c in s.encode():
+        h = ((h ^ c) * 16777619) & 0xFFFFFFFF
+    return h
+
+
 def run(work, case, spec):
     w = os.path.join(work, spec.replace(":", "-") + "-" + case)
     shutil.rmtree(w, ignore_errors=True)
@@ -162,10 +174,10 @@ def run(work, case, spec):
     os.makedirs(hd)
     bin_dir = os.environ.get("EPLAY_RIG_BIN") or os.path.join(TOP, "binary")
     shutil.copy(os.path.join(bin_dir, "eplay.prg"), os.path.join(hd, "eplay.prg"))
-    shutil.copy(os.path.join(bin_dir, "library.ovl"), os.path.join(hd, "library.ovl"))
+    shutil.copy(os.path.join(bin_dir, "library.ovl"), os.path.join(hd, "library.ovl"))  # (the episodes' places too)
     shutil.copy(os.path.join(HERE, "build", "LAUNCH.PRG"), hd)
     wav, mp3 = os.path.join(w, "tone.wav"), os.path.join(w, "tone.mp3")
-    secs = SEEKSECS if case in ("seek", "episode", "norange") else SECS
+    secs = SEEKSECS if case in ("seek", "episode", "norange", "resume") else SECS
     subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", wav, "synth", str(secs), "sine", "1000",
                     "sine", "1500", "remix", "1", "2", "gain", "-6"], check=True)
     subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "192", "--cbr", wav, mp3], check=True)
@@ -175,7 +187,11 @@ def run(work, case, spec):
     with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
         fh.write("LIBRARY=1\r\nLIBSERVER=http://127.0.0.1:%d\r\nLIBUSER=listener\r\nLIBUID=%s\r\nLIBKEY=%s\r\n"
                  "LIBDEVICE=atari-rig\r\nLIBKBPS=192\r\nLOG=1\r\nWINDOW=87,89,472,251\r\n\r\n" % (jf.port, UID, KEY))
-    if case in ("episode", "norange"):
+    ep_url = "http://127.0.0.1:%d/ep.mp3" % jf.port
+    if case == "resume":
+        with open(os.path.join(hd, "PODHEARD.TXT"), "w", newline="") as fh:
+            fh.write("%08x\t12000\t%d\r\n" % (fnv(ep_url), len(jf.mp3) // SEEKSECS))
+    if case in ("episode", "norange", "resume"):
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
             fh.write("#EXTM3U\r\n#EXTINF:%d,Test Card - Song 1\r\npodcast:http://127.0.0.1:%d/ep.mp3\r\n" %
                      (secs, jf.port))
@@ -245,7 +261,7 @@ def run(work, case, spec):
                 time.sleep(2)
                 cmd(fifo, "hatari-shortcut", "screenshot")
         moves = case in ("seek", "episode", "norange")
-        if not moves:
+        if not moves and case != "resume":
             cmd(fifo, "hatari-shortcut", "recsound")
         played = wait_line(log, said, 120)
         if not played or not played.startswith("EPLAY playing"):
@@ -265,8 +281,17 @@ def run(work, case, spec):
             wait_line(log, lambda l: l.startswith("EPLAY resumed at "), 60)
             time.sleep(0.5)
             cmd(fifo, "hatari-shortcut", "recsound")
-        time.sleep(5)
-        cmd(fifo, "hatari-shortcut", "recsound")
+        if case == "resume":
+            time.sleep(3)
+            cmd(fifo, "hatari-shortcut", "recsound")
+            time.sleep(4)
+            cmd(fifo, "hatari-shortcut", "recsound")
+            cmd(fifo, "hatari-event", "keypress", "0x39")      # Space: Pause
+            paused = wait_line(log, lambda l: l.startswith("EPLAY paused at "), 20)
+            time.sleep(3)                   # (PODHEARD.TXT written)
+        if case != "resume":
+            time.sleep(5)
+            cmd(fifo, "hatari-shortcut", "recsound")
         if case == "play":
             # (the second song after the first's end)
             wait_line(log, lambda l: l.startswith("EPLAY playing") and "Song 2" in l, SECS + 40)
@@ -287,7 +312,21 @@ def run(work, case, spec):
             ok, note = False, note + "; THE KEY IS IN THE LOG"
         if "connecting again" in elog:
             ok, note = False, note + "; a song's end taken for a lost connection"
-        if case in ("episode", "norange"):
+        if case == "resume":
+            asked = [int(b) for r in streams for b in re.findall(r"\[range bytes=(\d+)-\]", r)]
+            p_ms = int(paused.split()[3]) if paused else -1
+            kept = ""
+            for name in ("PODHEARD.TXT", "podheard.txt"):
+                if os.path.exists(os.path.join(hd, name)):
+                    kept = open(os.path.join(hd, name)).read().strip()
+            rate = len(jf.mp3) // SEEKSECS
+            note += "; bytes asked from %s; paused at %s ms; PODHEARD.TXT: %s" % (asked, p_ms, kept)
+            want = "%08x\t" % fnv(ep_url)
+            line = [l for l in kept.split("\n") if l.startswith(want)]
+            got_ms = int(line[0].split("\t")[1]) if line else -1
+            ok = ok and len(streams) == 1 and asked and abs(asked[0] - rate * 12) <= rate // 10 and \
+                p_ms >= 14000 and abs(got_ms - p_ms) <= 1
+        elif case in ("episode", "norange"):
             asked = [int(b) for r in streams for b in re.findall(r"\[range bytes=(\d+)-\]", r)]
             w_ms = int(went.split()[3]) if went else -1
             p_ms = int(paused.split()[3]) if paused else -1

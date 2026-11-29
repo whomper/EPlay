@@ -8,8 +8,10 @@
  *   PODCASTS.TXT  a podcast a line: its feed's address, a tab, the day
  *                 (rss.h's days) of the newest episode seen when it was
  *                 last looked at, a tab, its title
- *   PODHEARD.TXT  an episode a line: its id's hash (8 hex digits), a tab,
- *                 "P" played or the ms heard so far (part played)
+ *   PODHEARD.TXT  an episode a line: its audio's address's hash (8 hex
+ *                 digits), a tab, "P" played or the ms heard so far (part
+ *                 played), and where known a tab and its bytes a second
+ *                 (for the place's byte when it is played again)
  *
  * An episode not in PODHEARD.TXT is new if it is newer than its podcast's
  * day, else simply not heard. A song line of an episode in EPlay's list is
@@ -31,8 +33,9 @@ typedef struct {
 } POD_SHOW;
 
 typedef struct {
-	unsigned long id;		/* pod_hash of the episode's guid */
+	unsigned long id;		/* pod_hash of the episode's audio's address */
 	long ms;			/* -1 played, else heard so far (0: nothing) */
+	long rate;			/* its bytes a second; 0 not known */
 } POD_HEARD_T;
 
 typedef struct {
@@ -45,7 +48,7 @@ typedef struct {
 
 enum { PE_NEW, PE_UNHEARD, PE_PART, PE_PLAYED };
 
-unsigned long pod_hash(const char *guid);
+unsigned long pod_hash(const char *s);
 
 /* the files' texts read into p (either may be 0: none yet) */
 void pod_read(POD *p, const char *shows, long sn, const char *heard, long hn);
@@ -61,7 +64,12 @@ void pod_remove(POD *p, int i);
 /* an episode's state (PE_*), its podcast's day given */
 int pod_state(const POD *p, const RSS_EP *ep, long seen);
 long pod_heard_ms(const POD *p, const RSS_EP *ep);	/* where it stopped, 0 none */
-/* heard to ms (0: from the start again), or played (ms -1) */
-void pod_set(POD *p, const char *guid, long ms);
+/* the episode at url (its audio's address, as EPlay's list has it) heard
+   to ms (0: from the start again), or played (ms -1); rate its bytes a
+   second (0 not known: what was kept is kept) */
+void pod_set(POD *p, const char *url, long ms, long rate);
+/* where the episode at url stopped (0 none, or played), *rate its bytes a
+   second (0 not known) */
+long pod_heard_at(const POD *p, const char *url, long *rate);
 
 #endif

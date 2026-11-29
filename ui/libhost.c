@@ -499,6 +499,21 @@ int libh_url(const char *line, long at_ms, char *url, int n, char *err, int en)
 	return 1;
 }
 
+void libh_heard(const char *line, long ms, long rate)
+{
+	if (L && !strncmp(line, "podcast:", 8))
+		L->heard(line, ms, rate);
+}
+
+long libh_heard_at(const char *line, long *rate)
+{
+	char err[100];
+	*rate = 0;
+	if (strncmp(line, "podcast:", 8) || !load(err, (int)sizeof(err)))
+		return 0;
+	return L->heard_at(line, rate);
+}
+
 int libh_signin(int plat, LIB_ACCOUNT *a, const char *password, char *why, int wn)
 {
 	if (!a->device[0]) {
