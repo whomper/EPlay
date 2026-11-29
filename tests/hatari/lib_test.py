@@ -21,6 +21,11 @@ Cases:
   window  File > Library... by its keys (Shift+Control+L), Down and Return
           open the first artist, Down and Return play its album: EPlay's
           list replaced by the album's two songs, the first playing
+  seek    a 30 s library song: Right 3 s in (10 s on) asks the stand-in for
+          the song from there (StartTimeTicks), the time shown going on
+          from it; Space pauses, Space again asks for it from where it
+          paused; then the tone without a gap, no connecting again, the key
+          nowhere in the log
 """
 import json
 import os
@@ -41,13 +46,14 @@ from natfeats import natfeats  # noqa: E402
 from play_test import cmd, wait_line, REC_RATE  # noqa: E402
 from stream_test import analyse, said  # noqa: E402
 
-CASES = ["play", "window"]
+CASES = ["play", "window", "seek"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
 ALBUM = "bb00000000000000000000000000000b"
 SONGS = ["cc000000000000000000000000000001", "cc000000000000000000000000000002"]
 SECS = 7                                # (each song's length)
+SEEKSECS = 30                           # (the seek case's one song)
 
 
 class Jellyfin(threading.Thread):
@@ -81,7 +87,14 @@ class Jellyfin(threading.Thread):
             m = re.match(r"/Audio/([0-9a-f]+)/stream\.mp3\?(.*)", path)
             if not m or ("ApiKey=" + KEY) not in m.group(2) or m.group(1) not in SONGS:
                 return 401, "text/plain", b"no"
-            return 200, "audio/mpeg", self.mp3
+            t = re.search(r"StartTimeTicks=(\d+)", m.group(2))
+            if not t:
+                return 200, "audio/mpeg", self.mp3
+            # (from that place: the CBR file's bytes a second, at a frame's
+            # start as the decoder finds it again)
+            at = int(t.group(1)) // 10 ** 4 * 24000 // 1000
+            k = self.mp3.find(b"\xff\xfb", at)
+            return 200, "audio/mpeg", self.mp3[k if k >= 0 else len(self.mp3):]
         if ('Token="%s"' % KEY) not in head:
             return 401, "text/plain", b"no"
         if path.startswith("/Artists/AlbumArtists"):
@@ -130,7 +143,8 @@ def run(work, case, spec):
     shutil.copy(os.path.join(bin_dir, "library.ovl"), os.path.join(hd, "library.ovl"))
     shutil.copy(os.path.join(HERE, "build", "LAUNCH.PRG"), hd)
     wav, mp3 = os.path.join(w, "tone.wav"), os.path.join(w, "tone.mp3")
-    subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", wav, "synth", str(SECS), "sine", "1000",
+    secs = SEEKSECS if case == "seek" else SECS
+    subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", wav, "synth", str(secs), "sine", "1000",
                     "sine", "1500", "remix", "1", "2", "gain", "-6"], check=True)
     subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "192", "--cbr", wav, mp3], check=True)
     jf = Jellyfin(open(mp3, "rb").read())
@@ -138,13 +152,13 @@ def run(work, case, spec):
     with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
         fh.write("LIBRARY=1\r\nLIBSERVER=http://127.0.0.1:%d\r\nLIBUSER=listener\r\nLIBUID=%s\r\nLIBKEY=%s\r\n"
                  "LIBDEVICE=atari-rig\r\nLIBKBPS=192\r\nLOG=1\r\nWINDOW=87,89,472,251\r\n\r\n" % (jf.port, UID, KEY))
-    if case == "play":
+    if case in ("play", "seek"):
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
             fh.write("#EXTM3U\r\n")
-            for k, s in enumerate(SONGS):
-                fh.write("#EXTINF:%d,Test Card - Song %d\r\njellyfin:%s\r\n" % (SECS, k + 1, s))
+            for k, s in enumerate(SONGS[:1] if case == "seek" else SONGS):
+                fh.write("#EXTINF:%d,Test Card - Song %d\r\njellyfin:%s\r\n" % (secs, k + 1, s))
     with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
-        fh.write(("C:\\LIB.M3U" if case == "play" else "") + "\r\n")
+        fh.write(("C:\\LIB.M3U" if case in ("play", "seek") else "") + "\r\n")
     natfeats(hd)
     m = machines.Machine(spec, hd)
     net = m.network(40000)
@@ -203,10 +217,27 @@ def run(work, case, spec):
                     time.sleep(0.5)
                 time.sleep(2)
                 cmd(fifo, "hatari-shortcut", "screenshot")
-        cmd(fifo, "hatari-shortcut", "recsound")
+        if case != "seek":
+            cmd(fifo, "hatari-shortcut", "recsound")
         played = wait_line(log, said, 120)
         if not played or not played.startswith("EPLAY playing"):
             return False, m.describe(), (played or "nothing played") + "; asked: " + " | ".join(jf.log[-4:])
+        went = paused = None
+        if case == "seek":
+            time.sleep(3)
+            cmd(fifo, "hatari-event", "keypress", "0x4d")      # Right: 10 s on
+            went = wait_line(log, lambda l: l.startswith("EPLAY went to "), 60)
+            time.sleep(3)
+            cmd(fifo, "hatari-event", "keypress", "0x39")      # Space: Pause
+            paused = wait_line(log, lambda l: l.startswith("EPLAY paused at "), 20)
+            time.sleep(1)
+            cmd(fifo, "hatari-event", "keypress", "0x39")      # Space: Play, from there
+            for _ in range(120):
+                if len([r for r in jf.log if "/Audio/" in r]) >= 3:
+                    break
+                time.sleep(0.5)
+            time.sleep(8)                   # (the queue filled again and playing)
+            cmd(fifo, "hatari-shortcut", "recsound")
         time.sleep(5)
         cmd(fifo, "hatari-shortcut", "recsound")
         if case == "play":
@@ -229,7 +260,16 @@ def run(work, case, spec):
             ok, note = False, note + "; THE KEY IS IN THE LOG"
         if "connecting again" in elog:
             ok, note = False, note + "; a song's end taken for a lost connection"
-        if case == "play":
+        if case == "seek":
+            ticks = [int(t) // 10 ** 4 for r in streams for t in re.findall(r"StartTimeTicks=(\d+)", r)]
+            w_ms = int(went.split()[3]) if went else -1
+            p_ms = int(paused.split()[3]) if paused else -1
+            note += "; went to %s ms, paused at %s ms; asked from %s" % (w_ms, p_ms, ticks)
+            # (Right 3 s in: 13 s or so, the place asked the one gone to;
+            # Play after Pause: from where it paused, a second or more on)
+            ok = ok and len(streams) == 3 and len(ticks) == 2 and 11000 <= w_ms <= 16000 and \
+                abs(ticks[0] - w_ms) <= 100 and abs(ticks[1] - p_ms) <= 1 and p_ms >= w_ms + 1000
+        elif case == "play":
             ok = ok and len(plays) >= 2 and "Song 1" in plays[0] and "Song 2" in plays[1] and \
                 "the song's stream ended" in elog
         else:

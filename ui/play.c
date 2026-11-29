@@ -354,6 +354,12 @@ static int net;
 static long net_pend_at, net_pend_n;	/* the first audio, read with the probe: in fbuf */
 int play_net_lost;		/* the connection ended: play_step connects again */
 static int net_song;		/* a library's song: its end is the end (play_net_song) */
+/* a library's song that can be gone into: its address from a place in it
+   (play_net_song's), its length; kept over Pause (0: a station, or none) */
+static int (*net_url)(long at_ms, char *url, int n, char *err, int en);
+static long net_len;
+static int net_reopening;	/* (play_open called by net_reopen: net_url kept) */
+static int net_reopen(long ms, char *err, int n);
 static unsigned char *fbuf;	/* the file's first bytes, fpos..fend */
 static long fpos, fend;
 static MP3PARSE parse;		/* the tick's */
@@ -1655,6 +1661,8 @@ int play_open(const char *path, char *err, int n)
 	}
 	net = surl_is(path);
 	net_song = 0;
+	if (!net_reopening)
+		net_url = 0;
 	if (net) {
 		/* a station: connected and its answer read (Esc stops it), the
 		   first few KB of its audio for the probe; no tags, no length,
@@ -2605,9 +2613,13 @@ int play_seek(long ms, char *err, int n)
 		return 1;
 	}
 	paused = 0;
+	if (net_url)
+		ok = net_reopen(ms > 0 ? ms : 0, err, n);
+	else {
 	seek_ms = ms > 0 ? ms : 0;
 	ok = play_open(cur_path, err, n);
 	seek_ms = 0;
+	}
 	t1 = tos_ms();
 	if (ok && was)
 		play_start();
@@ -2652,10 +2664,14 @@ int play_resume(char *err, int n)
 	if (!paused || !cur_path[0])
 		return 0;
 	paused = 0;
+	if (net_url)
+		ok = net_reopen(pause_ms, err, n);	/* (a library's song: from where it was) */
+	else {
 	seek_ms = pause_ms;
 	seek_byte = pause_byte;
 	ok = play_open(cur_path, err, n);
 	seek_ms = seek_byte = 0;
+	}
 	if (ok)
 		play_start();
 	return ok;
@@ -3037,12 +3053,41 @@ long play_len_ms(void)
 	return len_ms;
 }
 
-void play_net_song(long ms)
+void play_net_song(long ms, long at, int (*url)(long at_ms, char *u, int n, char *err, int en))
 {
 	if (net) {
 		net_song = 1;
-		len_ms = ms;
+		len_ms = net_len = ms;
+		base_ms = at;		/* (the server sends it from there: the time shown counts on) */
+		net_url = url;
 	}
+}
+
+int play_net_seekable(void)
+{
+	return net_url != 0 && net_len > 0;
+}
+
+/* a library's song from ms: its address asked again and opened (the server
+   sends it from that place), as a seek or Play after Pause; the address,
+   which holds the key, not left about */
+static int net_reopen(long ms, char *err, int n)
+{
+	static char u[sizeof(cur_path)];
+	int (*f)(long, char *, int, char *, int) = net_url;
+	long len = net_len;
+	int ok;
+	if (ms >= len)
+		ms = len - 1;
+	if (!f(ms, u, (int)sizeof(u), err, n))
+		return 0;
+	net_reopening = 1;
+	ok = play_open(u, err, n);
+	net_reopening = 0;
+	memset(u, 0, sizeof(u));
+	if (ok)
+		play_net_song(len, ms, f);
+	return ok;
 }
 
 /* CRASHAT=-ms (the rigs'): a routine of EPlay's on the VBL queue, off it

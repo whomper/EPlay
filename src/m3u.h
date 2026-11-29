@@ -21,6 +21,7 @@ int m3u_read(const char *t, long n, const char *dir, void (*add)(const char *pat
 /* while add() runs: the name of the #EXTINF line before it ("" none; as
    the file has it), a station's row's name */
 extern char m3u_extinf[M3U_PATH];
+extern long m3u_extinf_secs;		/* and its seconds (-1 none) */
 
 /* path as a playlist in dir would hold it: relative where it is in dir
    (its case aside), else whole */

@@ -565,6 +565,22 @@ static void playing_drawn(int whole)
 	PART("play and times");
 }
 
+/* the library's song playing: its line, for its address from a place in it
+   (a seek, Play after Pause; play.c's net_reopen) */
+static char lib_cur[256];
+
+static int lib_from(long at_ms, char *url, int n, char *err, int en)
+{
+	return libh_url(lib_cur, at_ms, url, n, err, en);
+}
+
+/* the music can't be gone into: a station (a library's song can, but for
+   an episode: its feed's file is sent whole) */
+static int no_seek(void)
+{
+	return play_is_net() && !play_net_seekable();
+}
+
 /* the file played: opened (play.c), started; its art the step's (play_file) */
 static void play_now(const char *f)
 {
@@ -599,7 +615,9 @@ static void play_now(const char *f)
 				snprintf(play_tags.album, sizeof(play_tags.album), "%s", e->album);
 				snprintf(play_name, sizeof(play_name), "%s", e->title);
 			}
-			play_net_song(e ? e->len_ms : 0);
+			snprintf(lib_cur, sizeof(lib_cur), "%s", f);
+			play_net_song(e ? e->len_ms : 0, 0,
+				      strncmp(f, "podcast:", 8) ? lib_from : 0);
 		}
 	} else if (surl_is(f)) {
 		/* a station: the bee while it connects, Esc or Undo stops it
@@ -921,6 +939,11 @@ static void m3u_add(const char *path, void *ctx)
 			  cs_to_atari(m3u_extinf, (long)strlen(m3u_extinf), cs_id("utf-8"), &ol) : 0;
 		list_set_title(i, a ? a : m3u_extinf);
 		free(a);
+		if (libh_is_line(path) && m3u_extinf_secs > 0) {
+			ENTRY *e = list_at(i);	/* (a song's length: the position bar, a seek) */
+			if (e)
+				e->len_ms = m3u_extinf_secs * 1000;
+		}
 	}
 }
 
@@ -1300,7 +1323,7 @@ static long seek_to = -1;		/* the position bar let go: where, for the next turn 
 static void skip_by(long ms)
 {
 	long len = play_len_ms(), at;
-	if (!play_is_open() || len <= 0 || play_is_net())
+	if (!play_is_open() || len <= 0 || no_seek())
 		return;
 	at = (seek_to >= 0 ? seek_to : play_ms()) + ms;
 	if (at < 0)
@@ -1975,7 +1998,7 @@ static void drag_pos(short mx, short my)
 	AEVENT ev;
 	long len = play_len_ms();
 	int at;
-	if (play_is_net())
+	if (no_seek())
 		return;			/* (a station: nowhere to go) */
 	bar_drag = bar_pos_at(mx);
 	press_draw = 1;
@@ -2057,9 +2080,23 @@ static void do_seek(void)
 {
 	char err[160];
 	long to = seek_to;
+	int ok;
 	seek_to = -1;
 	bar_drag = -1;
-	if (!play_seek(to, err, sizeof(err))) {
+	if (play_is_net()) {
+		/* a library's song: asked of the server from there (Esc stops) */
+		conn_stop = 0;
+		status("Connecting to the library...   (Esc stops)");
+		busy_bee(1);
+		ok = play_seek(to, err, sizeof(err));
+		busy_bee(0);
+		if (!ok && conn_stop)
+			snprintf(err, sizeof(err), "Connecting to the library was stopped.");
+		conn_stop = 0;
+		status("");
+	} else
+		ok = play_seek(to, err, sizeof(err));
+	if (!ok) {
 		alert(1, "[3][%s][ OK ]", err);
 		status("Stopped.");
 		redraw(0, BP_PLAY | BP_TIME);
@@ -2420,7 +2457,7 @@ static void turn(int nested)
 		int hit = bar_hit(ev.mx, ev.my);
 		if (hit == BH_PLAY && (play_name[0] || file[0]) && track(BH_PLAY, BP_PLAY))
 			command(C_PLAY);	/* Play/Pause */
-		else if (hit == BH_POS && play_name[0] && play_len_ms() > 0 && !play_is_net())
+		else if (hit == BH_POS && play_name[0] && play_len_ms() > 0 && !no_seek())
 			drag_pos(ev.mx, ev.my);
 		else if (hit == BH_VOL)
 			drag_vol(ev.mx, ev.my);
@@ -2429,7 +2466,7 @@ static void turn(int nested)
 		else if (hit == BH_NEXT && order_has_next(&list_order, list_cur) && track(BH_NEXT, BP_NAV))
 			command(C_NEXT);
 		else if ((hit == BH_BACK10 || hit == BH_FWD10) && play_is_open() && play_len_ms() > 0 &&
-			 !play_is_net() && track(hit, BP_NAV)) {
+			 !no_seek() && track(hit, BP_NAV)) {
 			skip_by(hit == BH_BACK10 ? -SEEK_STEP : SEEK_STEP);
 			redraw_btn(hit);	/* (let go: no longer drawn pressed) */
 		}

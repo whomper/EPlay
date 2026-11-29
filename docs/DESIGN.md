@@ -3547,8 +3547,16 @@ album and length it came with (`list_set_tags`), so it is never opened to
 be read. As it plays, its address is made then (the overlay is loaded for
 it if a saved playlist holds songs and the window was never opened); it
 plays as a station does, but its end is the song's end, not a lost
-connection (`play_net_song`), and its length shows on the bar. Not yet:
-seeking in a song (a new request from `StartTimeTicks`), and the
+connection (`play_net_song`), and its length shows on the bar (a saved
+playlist's song takes it from its `#EXTINF` seconds). The position bar,
+Left and Right and the 10 s buttons go into a song as into a file: its
+address is asked again from that place (`StartTimeTicks`) and opened, the
+time shown going on from it; Play after Pause asks for it from where it
+paused, where a station connects again live (play.c's `net_reopen`, the
+address cleared from memory after). A podcast's episode is sent whole by
+its feed's server, so it isn't gone into yet (a byte range is the way).
+The first seek in Hatari: 7.7 s to play again, the 70 KB the station's
+queue fills first over the emulator's slow network. Not yet: the
 pictures.
 
 Settings, Library (between Stations and Files): Platform (None, the

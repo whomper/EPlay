@@ -69,7 +69,11 @@ void play_log_stop(void);	/* "stopped at" and how it kept up, into the log, if i
 long play_len_ms(void);
 /* the stream just opened is a library's song of ms (0 not known): its end
    is the song's end, not a lost connection */
-void play_net_song(long ms);
+/* the stream just opened is a library's song of ms (0 not known), from at
+   ms in it; url gives its address from another place (0: none, it can't be
+   gone into) */
+void play_net_song(long ms, long at, int (*url)(long at_ms, char *u, int n, char *err, int en));
+int play_net_seekable(void);	/* a library's song plays or is paused that can be gone into */
 /* the volume: 0 silent to VOL_MAX (0 dB), on what plays now and what plays
    next. Logarithmic (Erez, 17 Nov 2026: 24 steps, fine at the top): 1.5 dB
    steps to 18 dB down, 3 dB to 39, 6 dB to 60 dB down at 1, then off */

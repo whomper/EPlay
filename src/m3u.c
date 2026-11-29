@@ -54,6 +54,7 @@ static int join(char *out, int omax, const char *base, const char *s, int k)
 }
 
 char m3u_extinf[M3U_PATH];
+long m3u_extinf_secs = -1;
 
 /* "http://" or "https://", in any case, at t (k bytes) */
 static int web(const char *t, int k)
@@ -77,6 +78,7 @@ int m3u_read(const char *t, long n, const char *dir, void (*add)(const char *pat
 	long i = 0;
 	int files = 0;
 	m3u_extinf[0] = 0;
+	m3u_extinf_secs = -1;
 	if (n >= 3 && (unsigned char)t[0] == 0xef && (unsigned char)t[1] == 0xbb && (unsigned char)t[2] == 0xbf)
 		i = 3;				/* (a UTF-8 BOM) */
 	while (i < n) {
@@ -98,8 +100,13 @@ int m3u_read(const char *t, long n, const char *dir, void (*add)(const char *pat
 		if (t[a] == '#') {
 			/* #EXTINF:secs,name: the name, for the line after it */
 			if (k > 8 && !memcmp(t + a, "#EXTINF:", 8)) {
-				long c = a + 8;
-				int m;
+				long c = a + 8, v = 0;
+				int m, digits = 0;
+				while (c < b && t[c] >= '0' && t[c] <= '9' && v < 10000000L) {
+					v = v * 10 + (t[c++] - '0');
+					digits++;
+				}
+				m3u_extinf_secs = digits ? v : -1;	/* (-1, or none: not known) */
 				while (c < b && t[c] != ',')
 					c++;
 				c++;
@@ -122,6 +129,7 @@ int m3u_read(const char *t, long n, const char *dir, void (*add)(const char *pat
 				files++;
 			}
 			m3u_extinf[0] = 0;
+			m3u_extinf_secs = -1;
 			continue;
 		}
 		{
@@ -139,6 +147,7 @@ int m3u_read(const char *t, long n, const char *dir, void (*add)(const char *pat
 					files++;
 				}
 				m3u_extinf[0] = 0;
+				m3u_extinf_secs = -1;
 				continue;
 			}
 		}
@@ -172,6 +181,7 @@ int m3u_read(const char *t, long n, const char *dir, void (*add)(const char *pat
 			files++;
 		}
 		m3u_extinf[0] = 0;
+		m3u_extinf_secs = -1;
 	}
 	return files;
 }
