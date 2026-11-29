@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-2.0-or-later
 | Copyright (C) 2026 AERA | Erez Yaary
 | pad.S - written by tools/mkpad.py against 1.63's build/atari/eplay.map: do not edit.
-| 463 pads, 78236 bytes, each section at its place there, mod the 68030's
+| 463 pads, 78432 bytes, each section at its place there, mod the 68030's
 | 256-byte caches (the 68030's build alone; the Makefile keeps each one)
 	.section ".text.!","ax"
 	.globl ep_pad_0
@@ -562,7 +562,7 @@ ep_pad_138:
 	.section ".text.m3u_add!","ax"
 	.globl ep_pad_139
 ep_pad_139:
-	.space 184
+	.space 150
 	.section ".text.m3u_read!","ax"
 	.globl ep_pad_140
 ep_pad_140:
@@ -782,7 +782,7 @@ ep_pad_193:
 	.section ".text.play_now!","ax"
 	.globl ep_pad_194
 ep_pad_194:
-	.space 130
+	.space 236
 	.section ".text.play_open!","ax"
 	.globl ep_pad_195
 ep_pad_195:
@@ -1850,7 +1850,7 @@ ep_pad_460:
 	.section ".bss.web_pics_next!","aw",@nobits
 	.globl ep_pad_461
 ep_pad_461:
-	.space 116
+	.space 240
 	.section ".bss.work!","aw",@nobits
 	.globl ep_pad_462
 ep_pad_462:
