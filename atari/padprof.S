@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-2.0-or-later
 | Copyright (C) 2026 AERA | Erez Yaary
 | pad.S - written by tools/mkpad.py against this commit's build/atari/eplay.map (the profiling build at the shipped layout): do not edit.
-| 463 pads, 78636 bytes, each section at its place there, mod the 68030's
+| 463 pads, 78588 bytes, each section at its place there, mod the 68030's
 | 256-byte caches (the 68030's build alone; the Makefile keeps each one)
 	.section ".text.!","ax"
 	.globl ep_pad_0
@@ -118,7 +118,7 @@ ep_pad_27:
 	.section ".text.app_main!","ax"
 	.globl ep_pad_28
 ep_pad_28:
-	.space 210
+	.space 198
 	.section ".text.appl_exit!","ax"
 	.globl ep_pad_29
 ep_pad_29:
@@ -527,10 +527,10 @@ ep_pad_129:
 	.globl ep_pad_130
 ep_pad_130:
 	.space 118
-	.section ".text.libh_open!","ax"
+	.section ".text.libh_picture!","ax"
 	.globl ep_pad_131
 ep_pad_131:
-	.space 250
+	.space 146
 	.section ".text.libh_url!","ax"
 	.globl ep_pad_132
 ep_pad_132:
@@ -778,7 +778,7 @@ ep_pad_192:
 	.section ".text.play_now!","ax"
 	.globl ep_pad_193
 ep_pad_193:
-	.space 48
+	.space 116
 	.section ".text.play_open!","ax"
 	.globl ep_pad_194
 ep_pad_194:

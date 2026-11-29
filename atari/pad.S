@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-2.0-or-later
 | Copyright (C) 2026 AERA | Erez Yaary
 | pad.S - written by tools/mkpad.py against 1.63's build/atari/eplay.map: do not edit.
-| 461 pads, 78276 bytes, each section at its place there, mod the 68030's
+| 461 pads, 78228 bytes, each section at its place there, mod the 68030's
 | 256-byte caches (the 68030's build alone; the Makefile keeps each one)
 	.section ".text.!","ax"
 	.globl ep_pad_0
@@ -118,7 +118,7 @@ ep_pad_27:
 	.section ".text.app_main!","ax"
 	.globl ep_pad_28
 ep_pad_28:
-	.space 210
+	.space 198
 	.section ".text.appl_exit!","ax"
 	.globl ep_pad_29
 ep_pad_29:
@@ -527,10 +527,10 @@ ep_pad_129:
 	.globl ep_pad_130
 ep_pad_130:
 	.space 118
-	.section ".text.libh_open!","ax"
+	.section ".text.libh_picture!","ax"
 	.globl ep_pad_131
 ep_pad_131:
-	.space 250
+	.space 146
 	.section ".text.libh_url!","ax"
 	.globl ep_pad_132
 ep_pad_132:
@@ -774,7 +774,7 @@ ep_pad_191:
 	.section ".text.play_now!","ax"
 	.globl ep_pad_192
 ep_pad_192:
-	.space 134
+	.space 200
 	.section ".text.play_open!","ax"
 	.globl ep_pad_193
 ep_pad_193:
@@ -1274,7 +1274,7 @@ ep_pad_316:
 	.section ".rodata.xb_rates!","a"
 	.globl ep_pad_317
 ep_pad_317:
-	.space 252
+	.space 254
 	.section ".data.!","aw"
 	.globl ep_pad_318
 ep_pad_318:
