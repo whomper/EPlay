@@ -222,10 +222,11 @@ window opens, so it costs nothing until then.
 The tabs at its top are **Artists**, **Albums**, **Playlists**, **Songs** and **Podcasts**. Each row
 shows a picture (the server's, fetched while the window is open) and two lines. Type in **Find**
 and press Return to list only names with those words; Esc empties it, and Esc again goes back a
-level. A double click or Return opens an artist or a podcast. On an album or a playlist it
-replaces EPlay's list with its songs and plays the first; on a song or an episode it adds it to
-the end of the list. **Open**, **Play** and **Add** at the bottom do the same for the row
-selected, and **Close** closes the window.
+level. A double click or Return opens an artist, an album, a playlist or a podcast, listing
+what is in it; on a song or an episode it adds it to the end of the list. **Play** at the bottom
+plays the row selected: an album or a playlist replaces EPlay's list with its songs and plays
+the first. **Open** and **Add** do as their names say for the row selected, and **Close**
+closes the window.
 
 A library's song plays as a stream from the server, as MP3 at the bit rate chosen in **Settings**,
 so the DSP plays any file the server holds. The position bar, Left and Right and the 10-second
@@ -265,7 +266,7 @@ program, keep the podcasts and what was heard of them.
 | ^Q, ^U | Quit |
 | Help | This guide (without a help viewer: the keys) |
 
-In the library window: Up, Down and Clr Home select a row; Return opens or plays it, or searches
+In the library window: Up, Down and Clr Home select a row; Return opens it or adds it, or searches
 when **Find** has new words in it; Esc empties **Find**, else goes back a level; Del stops a
 podcast.
 

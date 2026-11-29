@@ -17,11 +17,20 @@ int dspgms_open(const char **why);
 void dspgms_out(long rate, int ext);
 /* the stream started (the DMA's ring opened and written first) */
 void dspgms_play(void);
+extern int dspgms_noplay;	/* (the rigs': PLAY not sent, the DSP silent as on a real Falcon, 29 Nov 2026) */
 /* the tick: the DSP's late count read if it sent one (never waits) */
 void dspgms_poll(void);
 /* the blocks late so far (their segment already playing): the DSP falling
    behind, as play.c's judge counts it */
 long dspgms_late(void);
+/* the words it passed over finding blocks so far: its input out of step
+   (a block's start not where the last ended) */
+long dspgms_skipped(void);
+/* how far it got (0 nothing heard since PLAY, 1 its sound output set
+   going and its first frame waited for, 2 waiting for its first block, 3
+   rendering), and the ms since it last sent a word */
+int dspgms_step(void);
+long dspgms_quiet_ms(void);
 /* the stream stopped, the DSP given back; its counts: the blocks
    rendered, those late, the words passed over finding blocks (-1: not
    answered) */

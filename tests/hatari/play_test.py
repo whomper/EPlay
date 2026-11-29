@@ -807,6 +807,20 @@ def run(work, case, spec):
             return "needs the Falcon's DSP" in played, m.describe(), "refused without a DSP: " + played
         if not played or not played.startswith("EPLAY playing"):
             return False, m.describe(), played or "nothing played"
+        if case == "midsyn" and "GSDTEST=1" in os.environ.get("EPLAY_RIG_INF", ""):
+            # (EPLAY_RIG_INF=GSDTEST=1: the synth's PLAY not sent, the DSP
+            # silent after it as on a real Falcon (29 Nov 2026): EPlay says
+            # where it stopped and goes on through the port from its place
+            # for this play, EPLAY.INF never keeping it as the machine's speed)
+            fault = wait_line(log, lambda l: "the synth on the DSP sent nothing after PLAY" in l or
+                              "the port from" in l, 30)
+            again = wait_line(log, lambda l: "(from a place in it)" in l, 30)
+            time.sleep(2)
+            inf = open(os.path.join(hd, "eplay.inf"), errors="replace").read() if os.path.exists(
+                os.path.join(hd, "eplay.inf")) else ""
+            ok = bool(fault) and "sent nothing after PLAY" in fault and bool(again) and "GSDSLOW=" not in inf
+            return ok, m.describe(), "%s | %s | EPLAY.INF %s GSDSLOW" % (
+                (fault or "no fault found")[4:200], (again or "not opened again")[4:], "keeps" if "GSDSLOW=" in inf else "lacks")
         if case == "midsyn" and "GSDBUSY=0" in os.environ.get("EPLAY_RIG_INF", ""):
             # (EPLAY_RIG_INF=GSDBUSY=0, the rigs' limit for the synth on the
             # DSP at nothing: measured too slow 2 s in, it goes on from there

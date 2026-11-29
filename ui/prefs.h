@@ -20,6 +20,7 @@ int settings_vgmcpu(void);
 long settings_stallat(void);
 int settings_gsd_slow(void);	/* GSDSLOW=: this version's synth on the DSP measured too slow on this 68030 */
 void settings_set_gsd_slow(void);	/* so measured: remembered (EPLAY.INF) */
+int settings_gsdtest(void);		/* GSDTEST=1: the rigs' DSP that never starts (the synth's PLAY not sent) */
 long settings_gsdbusy(long dflt);	/* GSDBUSY=%: the rigs' limit for the synth on the DSP (dflt: EPlay's) */
 long settings_crashat(void);	/* CRASHAT=ms: the rigs' (EPlay ends there, playing, by an illegal instruction) */
 /* Options > Write a log (LOG= in EPLAY.INF, off until ticked: the

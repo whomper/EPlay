@@ -25,10 +25,14 @@
 ;	7 RENDER addr		the block at X:addr (16-bit words, each in its top
 ;				16 bits, as the SSI takes the DMA's): 1, the
 ;				render, 2, then the 2 x 64 samples (left, right)
-;	8 PLAY			the stream, until the host's next word (any: STOP),
-;				the late count as it goes, $800000 + n, each time the
-;				host has read the last (the synth judged by it as
-;				it plays: DESIGN.md), then its counts: the blocks
+;	8 PLAY			the stream, until the host's next word (any: STOP):
+;				$400001 as the SSI is set going (its first frame
+;				then waited for), $400002 while no block has come,
+;				then the late count, $800000 + n, and the words
+;				passed over finding blocks, $c00000 + n, in turn,
+;				each time the host has read the last (the synth
+;				judged by them as it plays, and where it stopped
+;				told: DESIGN.md), then its counts: the blocks
 ;				rendered, those late
 ;				(their segment already playing), the words passed
 ;				over finding a block, the receive's place in RXB
@@ -93,6 +97,7 @@ V_DBGN	equ	$142c		; (kept: 1)
 V_ROE	equ	$142d		; the receive's overruns (a word lost)
 V_TUE	equ	$142e		; the transmit's underruns
 V_SV	equ	$142f		; (r1, kept by the two)
+V_ALT	equ	$1430		; PLAY: the count sent next (0 the late, 1 the words passed over)
 
 	org	p:$0
 	jmp	start
@@ -440,6 +445,7 @@ pl2
 	move	a,x:V_DBGN
 	move	a,x:V_ROE
 	move	a,x:V_TUE
+	move	a,x:V_ALT
 	move	#>-1,x0
 	move	x0,x:V_T
 	move	#RXB,r6
@@ -453,6 +459,7 @@ pl2
 	movep	#$f800,x:CRB		; receive, transmit, their interrupts; network mode
 	movep	#$3400,x:IPR		; the SSI at level 2
 	movep	#0,x:TX
+	movep	#$400001,x:HRX		; (the host: the SSI set going, its first frame waited for)
 pl3	jclr	#6,x:SSISR,pl3		; slot 0 going: the ring's next word is slot 1's
 	jclr	#2,x:SSISR,pl3
 	movep	y:(r7)+,x:TX
@@ -461,11 +468,23 @@ pl3	jclr	#6,x:SSISR,pl3		; slot 0 going: the ring's next word is slot 1's
 ; rendered, the host's word (STOP) looked for
 loop	jsr	seg
 	jset	#0,x:HSR,pstop
-	jclr	#1,x:HSR,lp0		; the host took the last: the late count now,
-	move	x:V_LATE,a		; marked (bit 23) as no count of STOP's is
+	jclr	#1,x:HSR,lp0		; the host took the last: the next word now
+	move	x:V_DBGN,b		; (no block found yet: $400002, waiting for one)
+	tst	b
+	jne	lpa
+	movep	#$400002,x:HRX
+	jmp	lp0
+lpa	move	x:V_ALT,b		; then the late count ($800000 +) and the words
+	tst	b			; passed over finding blocks ($c00000 +) in turn,
+	jne	lpb			; marked (bit 23) as no count of STOP's is
+	move	x:V_LATE,a
 	move	#>$800000,x0
-	or	x0,a
+	jmp	lpc
+lpb	move	x:V_SKIP,a
+	move	#>$c00000,x0
+lpc	or	x0,a
 	movep	a1,x:HRX
+	bchg	#0,x:V_ALT
 lp0	move	x:V_RR,r0
 	move	r6,a			; the words in: (r6 - rr) modulo 2048
 	move	r0,x0

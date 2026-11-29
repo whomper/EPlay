@@ -98,6 +98,16 @@ static int gsd;			/* a MIDI file on the internal synth on the Falcon's DSP (dsp/
 #define GSD_LATE 8
 #ifndef EPLAY_ST
 static int gsd_too_slow, gsd_judged;
+/* the synth on the DSP faulty for this play (it sent nothing, never
+   started, stopped answering, or its input fell out of step): the port
+   for this file's next open alone (the seek to its place), never kept in
+   EPLAY.INF (a fault isn't the machine's speed: 29 Nov 2026) */
+static int gsd_fault;
+static long gsd_skip_mark;		/* the words passed over at the last second's look, and when */
+static unsigned long gsd_skip_at;
+#define GSD_SKIP 2048		/* words passed over in a second, music still coming: its input out of step (4 blocks; a
+				   start passes over some 500, and the silence after the music all it gets) */
+#define GSD_QUIET 1000		/* ms with no word from the DSP: it stopped */
 static unsigned long gsd_busy, gsd_from;	/* (200 Hz ticks: the records' making, and since when) */
 #endif
 /* (the info line's: where the sound is made) */
@@ -1726,9 +1736,14 @@ int play_open(const char *path, char *err, int n)
 		syn = settings_midi() == MIDI_SYNTH;
 		gsd = 0;
 		if (syn && get_cookie(0x5F435055L) < 40 && !SND_XB && (get_cookie(0x5F534E44L) & 8) &&
-		    (gsd_too_slow || settings_gsd_slow()))
-			elog("the synth on the DSP: measured too slow on this machine%s; the port",
-			     gsd_too_slow ? "" : " (EPLAY.INF's GSDSLOW, this version)");
+		    (gsd_too_slow || gsd_fault || settings_gsd_slow())) {
+			if (gsd_fault)
+				elog("the synth on the DSP: faulty in this play; the port for the rest of it");
+			else
+				elog("the synth on the DSP: measured too slow on this machine%s; the port",
+				     gsd_too_slow ? "" : " (EPLAY.INF's GSDSLOW, this version)");
+			gsd_fault = 0;
+		}
 		else if (syn && get_cookie(0x5F435055L) < 40 && !SND_XB && (get_cookie(0x5F534E44L) & 8)) {
 			/* (a 68030 with the Falcon's DSP: the synth there, the
 			   68030 writing its blocks; the DSP in use, on the CPU or
@@ -1740,6 +1755,8 @@ int play_open(const char *path, char *err, int n)
 				gsd_busy = 0;	/* (its share measured from here: GSD_JUDGE_MS) */
 				gsd_from = tos_hz200();
 				gsd_judged = 0;
+				gsd_skip_mark = 0;
+				gsd_skip_at = gsd_from;
 			} else
 				elog("the synth on the DSP: %s; the CPU's or the port", why);
 		}
@@ -2715,8 +2732,10 @@ void play_start(void)
 		}
 		loading = dsp ? 2 : 0;	/* (the tick loads the DSP first: not waiting for GEM) */
 #ifndef EPLAY_ST
-		if (gsd)
+		if (gsd) {
+			dspgms_noplay = settings_gsdtest() == 1;
 			dspgms_play();	/* (it hunts for the first block; the DMA starts once some are written) */
+		}
 #endif
 		/* (the DMA: 1024 frames a tick, 4 times what plays, XSTREAM too;
 		   the DSP: its next packet at once. The STE's 125 a second: its
@@ -3300,7 +3319,7 @@ int play_step(int ms)
 	}
 	fill(t0, ms, !src_done && q_lead_ms() < 3000);
 #ifndef EPLAY_ST
-	if (gsd && gsd_judged < 2) {
+	if (gsd) {	/* (the DSP watched the whole play; its speed judged until gsd_judged is 2) */
 		/* the 68030's share of the synth on the DSP, measured as it plays:
 		   the tick writing its blocks and the turns making its records,
 		   over its first GSD_JUDGE_MS; and its underruns (records not made
@@ -3308,9 +3327,46 @@ int play_step(int ms)
 		long in = play_ms() - base_ms;
 		unsigned long all = tos_hz200() - gsd_from;
 		long pc = play_tick_share() + (all ? (long)(gsd_busy * 100 / all) : 0), late = dspgms_late();
-		int slow = snd_underruns >= GSD_UNDER || late >= GSD_LATE ||
-			   (!gsd_judged && in >= GSD_JUDGE_MS && pc > settings_gsdbusy(GSD_BUSY));
-		if (slow) {
+		int step = dspgms_step();
+		long skip = dspgms_skipped(), quiet = dspgms_quiet_ms();
+		const char *fault = 0;
+		int slow;
+		/* first the DSP itself (29 Nov 2026: on a real Falcon it sent
+		   nothing after PLAY, or its input came out of step, and the
+		   68030's share, busy finding blocks, was taken for its speed):
+		   where it stopped, in the log; the port for this play alone */
+		if (quiet >= GSD_QUIET)
+			fault = step == 0 ? "sent nothing after PLAY" :
+				step == 1 ? "set its sound output going but no frame came (its SSI's clock)" :
+				step == 2 ? "stopped waiting for its first block" : "stopped answering";
+		else if (!gsd_judged && in >= GSD_JUDGE_MS && step < 3)
+			fault = step == 1 ? "has had no frame on its sound output (its SSI's clock)" :
+				"has had no block from the DMA";
+		else if (tos_hz200() - gsd_skip_at >= 200) {
+			if (skip - gsd_skip_mark >= GSD_SKIP && play_ms() + 2000 < len_ms)
+				fault = "passed over too many words finding its blocks (its input out of step)";
+			gsd_skip_mark = skip;
+			gsd_skip_at = tos_hz200();
+		}
+		if (fault) {
+			char err[160];
+			long at = play_ms();
+			elog("the synth on the DSP %s: step %d, %ld words passed over, %ld blocks late, %ld ms since "
+			     "its last word, %ld ms played; the port from %ld ms for this play", fault, step, skip, late,
+			     quiet, in, at);
+			gsd_judged = 2;
+			gsd_fault = 1;
+			if (play_seek(at, err, sizeof(err))) {
+				elog_save();
+				play_note_new = 1;
+				return 1;
+			}
+			elog("%s", err);
+			gsd_fault = 0;
+		}
+		slow = snd_underruns >= GSD_UNDER || late >= GSD_LATE ||
+		       (!gsd_judged && in >= GSD_JUDGE_MS && pc > settings_gsdbusy(GSD_BUSY));
+		if (gsd_judged < 2 && slow) {
 			char err[160];
 			long at = play_ms();
 			elog("the synth on the DSP: the 68030 busy %ld%% with it over %ld ms, %ld underruns, %ld blocks late "
@@ -3328,7 +3384,7 @@ int play_step(int ms)
 		} else if (!gsd_judged && in >= GSD_JUDGE_MS) {
 			gsd_judged = 1;
 			elog("the synth on the DSP: the 68030 busy %ld%% with it over %ld ms, %ld underruns, %ld blocks late "
-			     "on the DSP: kept", pc, in, (long)snd_underruns, late);
+			     "on the DSP, %ld words passed over: kept", pc, in, (long)snd_underruns, late, skip);
 		} else if (gsd_judged == 1 && in >= 30000L)
 			gsd_judged = 2;		/* (no underrun in its first 30 s: kept for good) */
 	}

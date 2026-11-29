@@ -3483,11 +3483,30 @@ is: the port from that place, GSDSLOW kept. Falcon-4:16, with and without NVDI: 
 the port; Falcon:16 with TT RAM: none late, kept. STOP's counts are read after any marked word
 still in the port.
 
+The DSP itself is watched first (1.64; Erez's Falcon with 1.63, 29 Nov 2026). From the start of
+a file the synth was silent: the DSP took PLAY and then sent nothing, so its late count stayed 0
+and the judge kept it; from a place halfway it played a second, passing over tens of thousands of
+words to find its blocks, and the 68030's share, busy with it, was taken for its speed: GSDSLOW
+kept, every later file to the port. Hatari plays it cleanly. So PLAY now tells where it is: $400001
+as its SSI is set going (its first frame then waited for), $400002 while no block has come, then
+its late count ($800000 + n) and the words passed over ($c00000 + n) in turn. dspgms_poll keeps
+the step, both counts and when it last heard. A word missing for 1 s, no block by 2 s in, or 2,048
+words passed over in a second (four blocks) while music still comes is a fault, not speed (a start
+passes over some 500, Hatari's whole 3 s piece 2,169 with the silence after it; Erez's 15,000 a
+second): the log says which step it stopped at and
+both counts, the file goes on through the port from its place for this play alone, and EPLAY.INF
+keeps nothing; the next file tries the DSP again. GSDSLOW is kept only for the 68030's share or
+the DSP's late blocks with the DSP sound. EPLAY_RIG_INF=GSDTEST=1 (the rigs') leaves PLAY unsent:
+play_test.py midsyn checks the fault's line, the port from the place, and no GSDSLOW. Which step
+Erez's DSP stops at is the open question; its log will tell.
+
 ## The library: Jellyfin first, any platform after (decided 28 Nov 2026)
 
 Erez's decisions: EPlay's window stays as it is. The library is a window
 of its own beside it (not modal), and drives EPlay: a double click on an
-album or a playlist replaces EPlay's list and plays it; a single song is
+album or a playlist replaced EPlay's list and played it until 1.64, which
+opens it, its songs listed, as an artist (Erez, 29 Nov 2026), Play
+playing it; a single song is
 added to the list. The library is one interface with a choice of platform
 in Settings (Jellyfin first; others can be added). It lives in its own
 overlay, LIBRARY.OVL, so a user who wants no library never loads it: a

@@ -83,8 +83,8 @@ static long stop(void)
 {
 	put(9);			/* (any word: STOP) */
 	do
-		blocks_ = get();	/* (after the late counts still in the port) */
-	while (blocks_ >= 0 && (blocks_ & 0x800000L));
+		blocks_ = get();	/* (after the words of PLAY's still in the port) */
+	while (blocks_ >= 0 && (blocks_ & 0xc00000L));
 	late_ = get();
 	skipped_ = get();
 	rxat_ = get();
@@ -98,9 +98,13 @@ static long stop(void)
 	return 0;
 }
 
-/* the late count the DSP sent last while it plays (the tick's, in
-   supervisor mode): never waited for */
-static volatile long late_now;
+/* what the DSP sent last while it plays (the tick's, in supervisor
+   mode): never waited for. Its step (gms.a56's PLAY: 1 the SSI set going,
+   2 waiting for a block, 3 rendering), its late count and the words it
+   passed over finding blocks, and when it last sent one (200 Hz) */
+static volatile long late_now, skip_now;
+static volatile int step_now;
+static volatile unsigned long heard_at;
 
 void dspgms_poll(void)
 {
@@ -110,8 +114,15 @@ void dspgms_poll(void)
 	w = (unsigned long)HRXH << 16;
 	w |= (unsigned long)HRXM << 8;
 	w |= HRXL;
-	if (w & 0x800000L)
-		late_now = (long)(w & 0x7fffffL);
+	heard_at = HZ200;
+	if (w & 0x800000L) {
+		step_now = 3;
+		if (w & 0x400000L)
+			skip_now = (long)(w & 0x3fffffL);
+		else
+			late_now = (long)(w & 0x3fffffL);
+	} else if (w & 0x400000L)
+		step_now = (int)(w & 3);
 }
 
 long dspgms_late(void)
@@ -119,11 +130,27 @@ long dspgms_late(void)
 	return late_now;
 }
 
+long dspgms_skipped(void)
+{
+	return skip_now;
+}
+
+int dspgms_step(void)
+{
+	return step_now;
+}
+
+long dspgms_quiet_ms(void)
+{
+	return gms_playing ? (long)((tos_hz200() - heard_at) * 5) : 0;
+}
+
 int dspgms_open(const char **why)
 {
 	unsigned long t;
 	gms_failed = gms_playing = 0;
-	late_now = 0;
+	late_now = skip_now = 0;
+	step_now = 0;
 	if (!(get_cookie(0x5F534E44L) & 8) || SND_XB) {	/* _SND bit 3: a DSP; the XBIOS's sound alone: no matrix */
 		*why = "needs the Falcon's DSP";
 		return 0;
@@ -156,9 +183,13 @@ void dspgms_out(long rate, int ext)
 	snd_dsp_out(rate, ext);
 }
 
+int dspgms_noplay;
+
 void dspgms_play(void)
 {
-	Supexec(play);
+	if (!dspgms_noplay)
+		Supexec(play);
+	heard_at = tos_hz200();
 	gms_playing = !gms_failed;
 }
 
