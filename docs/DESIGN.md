@@ -3561,6 +3561,14 @@ from its start, says so in the log, and the bar goes nowhere in it after
 (Pause and Play then the whole again, its end still its end). Through the
 Gateway no range is asked (its audio is made as it goes).
 
+A podcast's new episodes are counted in the background while the
+Podcasts tab shows the podcasts: each window open, one feed a turn
+(libwin's `fresh_step`, the busy bee while it comes), read only as far as
+its newest LW_CACHE episodes, those newer than the day it was last opened
+counted ("3 new" under its name). One never opened has no count (all of
+it is new when it is opened). EPlay's start does nothing of it: the
+overlay isn't loaded until File > Library..., so the start is as it was.
+
 An episode's place is kept as it is left: paused, stopped, another
 played, taken out of the list or EPlay quit, the program hands
 LIBRARY.OVL the time heard and its bytes a second (`heard`), kept in

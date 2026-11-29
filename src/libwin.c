@@ -933,6 +933,9 @@ static void lw_close(void)
 {
 	open_ = 0;
 	pod_save();
+	if (pod)
+		H->release(pod);	/* (read again at the next open, its feeds looked at again) */
+	pod = 0;
 	if (eps)
 		H->release(eps);
 	eps = 0;
@@ -1171,13 +1174,79 @@ static void lw_scroll(int how, long to)
 	}
 }
 
+/* a podcast's feed looked at for its new episodes (the Podcasts tab's
+   count), as far as its newest LW_CACHE */
+typedef struct {
+	RSS rss;
+	long seen, newest;
+	int fresh, n;
+} FRESHREAD;
+
+static int on_fresh(void *ud, const RSS_EP *ep)
+{
+	FRESHREAD *f = ud;
+	if (!ep->mp3)
+		return 1;
+	if (ep->date > f->newest)
+		f->newest = ep->date;
+	f->fresh += ep->date > f->seen;
+	return ++f->n < LW_CACHE;
+}
+
+static int on_fresh_piece(void *ud, const char *p, long n)
+{
+	return rss_feed(&((FRESHREAD *)ud)->rss, p, n);
+}
+
+/* the next podcast not looked at yet this time (fresh -1): its feed read
+   and its count of new episodes set (a podcast never opened has none:
+   all of it is new when it is). Each open of the window, once a turn,
+   while the Podcasts tab's list of podcasts is shown: 1 while more are
+   left */
+static int fresh_step(void)
+{
+	FRESHREAD *f;
+	POD_SHOW *sh;
+	char why[96];
+	int i;
+	if (tab != TAB_POD || depth || asked[0] || !pod)
+		return 0;
+	for (i = 0; i < pod->nshow && pod->show[i].fresh >= 0; i++)
+		;
+	if (i == pod->nshow)
+		return 0;
+	sh = &pod->show[i];
+	sh->fresh = 0;			/* (looked at, whatever comes: not again this time) */
+	if (!(f = H->alloc((long)sizeof(FRESHREAD))))
+		return 0;
+	rss_init(&f->rss, on_fresh, f);
+	f->seen = sh->seen;
+	f->newest = 0;
+	f->fresh = f->n = 0;
+	H->busy(1);
+	H->fetch(sh->url, POD_FEED_MAX, on_fresh_piece, f, why, sizeof(why));
+	H->busy(0);
+	if (sh->seen)
+		sh->fresh = f->fresh;	/* (never opened yet: no count, all of it new inside) */
+	H->release(f);
+	if (i < have && cache && cache[i].kind == LK_PODCAST && cache[i].track == i) {
+		cache[i].count = sh->fresh;
+		again();
+	}
+	pod_save();
+	return 1;
+}
+
 static int lw_step(void)
 {
-	if (!open_ || !want)
+	if (!open_)
 		return 0;
-	load();
-	again();
-	return 0;
+	if (want) {
+		load();
+		again();
+		return 1;
+	}
+	return fresh_step();
 }
 
 /* a song line played: its address now (the key and the server in

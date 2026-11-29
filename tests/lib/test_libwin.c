@@ -560,6 +560,47 @@ static void t_podcasts(void)
 	ok("Podcasts: no platform, subscribed by address and by name, episodes, added, played, Del");
 }
 
+/* row k's two lines hold name and then s */
+static int row_has(const char *name, const char *s)
+{
+	int r;
+	for (r = 0; r + 1 < 64; r++)
+		if (strstr(screen[r], name))
+			return strstr(screen[r + 1], s) != 0;
+	return 0;
+}
+
+/* the podcasts' new episodes counted in the background as the Podcasts
+   tab shows them: one feed a step, each once a time */
+static void t_fresh(void)
+{
+	short pw, ph;
+	int was;
+	L->close();
+	plat_now = 0;
+	n_shows = (long)sprintf(f_shows, "https://feed.test/rss\t20780\tRetro Talk\r\n"
+				   "https://two.test/rss\t20790\tTwo\r\nhttps://new.test/rss\t0\tJust added\r\n");
+	n_heard = -1;
+	was = fetches;
+	L->open(&pw, &ph);
+	W = pw, Hh = ph;
+	L->sized(W, Hh);
+	settle();
+	check("each feed read once, in the background", fetches - was == 3 && busy_ == 0);
+	check("one newer than when last opened", row_has("Retro Talk", "1 new"));
+	check("none newer: no count", shows("Two") && !row_has("Two", "new"));
+	check("never opened: no count (all new inside)", shows("Just added") && !row_has("Just added", "new"));
+	was = fetches;
+	settle();
+	check("not again while open", fetches == was);
+	L->close();
+	L->open(&pw, &ph);
+	settle();
+	check("looked at again at the next open", fetches == was + 3);
+	plat_now = 1;
+	ok("Podcasts: new episodes counted in the background, each open");
+}
+
 int main(void)
 {
 	t_basics();
@@ -568,6 +609,7 @@ int main(void)
 	t_tabs_find();
 	t_refusals();
 	t_podcasts();
+	t_fresh();
 	t_rough();
 	return bad;
 }
