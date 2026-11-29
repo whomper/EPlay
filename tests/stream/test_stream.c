@@ -53,6 +53,14 @@ static void heads(void)
 	a = "HTTP/1.1 302 Found\nLocation: https://other.example/x\n\n";
 	n = shead_parse(a, (long)strlen(a), &h);
 	CHECK(n == (long)strlen(a) && h.status == 302 && !strcmp(h.location, "https://other.example/x"));
+	CHECK(h.length == -1);
+	/* a podcast's episode from a place (a byte range): 206, the part's length */
+	a = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 240000-1439999/1440000\r\n"
+	    "content-length: 1200000\r\n\r\n";
+	n = shead_parse(a, (long)strlen(a), &h);
+	CHECK(n == (long)strlen(a) && h.status == 206 && h.length == 1200000);
+	a = "HTTP/1.0 200 OK\r\nContent-Length: 12x\r\n\r\n";
+	CHECK(shead_parse(a, (long)strlen(a), &h) > 0 && h.length == -1);
 	/* not all come yet: every cut of the head before its blank line */
 	a = "ICY 200 OK\r\nicy-metaint: 8192\r\n\r\n";
 	for (n = 0; n < (long)strlen(a); n++)

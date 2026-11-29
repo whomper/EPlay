@@ -358,6 +358,7 @@ static int net_song;		/* a library's song: its end is the end (play_net_song) */
    (play_net_song's), its length; kept over Pause (0: a station, or none) */
 static int (*net_url)(long at_ms, char *url, int n, char *err, int en);
 static long net_len;
+static int net_lib;		/* a library's song or episode is the one open (over Pause too) */
 static int net_reopening;	/* (play_open called by net_reopen: net_url kept) */
 static int net_reopen(long ms, char *err, int n);
 static unsigned char *fbuf;	/* the file's first bytes, fpos..fend */
@@ -1662,7 +1663,7 @@ int play_open(const char *path, char *err, int n)
 	net = surl_is(path);
 	net_song = 0;
 	if (!net_reopening)
-		net_url = 0;
+		net_url = 0, net_lib = 0;
 	if (net) {
 		/* a station: connected and its answer read (Esc stops it), the
 		   first few KB of its audio for the probe; no tags, no length,
@@ -2666,7 +2667,16 @@ int play_resume(char *err, int n)
 	paused = 0;
 	if (net_url)
 		ok = net_reopen(pause_ms, err, n);	/* (a library's song: from where it was) */
-	else {
+	else if (net_lib) {
+		/* (an episode that can't be gone into: the whole again, its end
+		   still its end) */
+		long len = net_len;
+		net_reopening = 1;
+		ok = play_open(cur_path, err, n);
+		net_reopening = 0;
+		if (ok)
+			play_net_song(len, 0, 0);
+	} else {
 	seek_ms = pause_ms;
 	seek_byte = pause_byte;
 	ok = play_open(cur_path, err, n);
@@ -3058,6 +3068,7 @@ void play_net_song(long ms, long at, int (*url)(long at_ms, char *u, int n, char
 	if (net) {
 		net_song = 1;
 		len_ms = net_len = ms;
+		net_lib = 1;
 		base_ms = at;		/* (the server sends it from there: the time shown counts on) */
 		net_url = url;
 	}
@@ -3085,6 +3096,13 @@ static int net_reopen(long ms, char *err, int n)
 	ok = play_open(u, err, n);
 	net_reopening = 0;
 	memset(u, 0, sizeof(u));
+	if (ok && ns_range_refused()) {
+		/* (an episode's server that sends only the whole: from its
+		   start, and no place to go to in it from now) */
+		elog("the server sent the whole, not from %ld ms: played from the start", ms);
+		ms = 0;
+		f = 0;
+	}
 	if (ok)
 		play_net_song(len, ms, f);
 	return ok;

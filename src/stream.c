@@ -130,6 +130,7 @@ long shead_parse(const char *t, long n, SHEAD *h)
 	long i = 0, first = 1;
 	char v[SURL_PATH];
 	memset(h, 0, sizeof(*h));
+	h->length = -1;
 	while (i < n) {
 		long s = i, e, len;
 		while (i < n && t[i] != '\n')
@@ -191,6 +192,8 @@ long shead_parse(const char *t, long n, SHEAD *h)
 			strcpy(h->location, v);
 		else if (header(t + s, len, "transfer-encoding", v, sizeof(v)))
 			h->chunked = starts(v, "chunked");
+		else if (header(t + s, len, "content-length", v, sizeof(v)))
+			h->length = number(v);	/* (-1: not a number EPlay takes, 999,999,999 at most) */
 	}
 	return 0;
 }

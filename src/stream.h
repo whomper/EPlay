@@ -44,6 +44,7 @@ typedef struct {
 	char type[SHEAD_TYPE];		/* Content-Type, lowercase, its parameters cut */
 	char location[SURL_PATH];	/* Location, for a redirect */
 	int chunked;			/* Transfer-Encoding: chunked (chunks_feed takes it out) */
+	long length;			/* Content-Length (a 206's: the part sent); -1 none */
 } SHEAD;
 
 /* the head in t (n bytes): its lines, CR/LF or LF, up to the blank line or

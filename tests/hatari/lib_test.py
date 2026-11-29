@@ -26,6 +26,12 @@ Cases:
           from it; Space pauses, Space again asks for it from where it
           paused; then the tone without a gap, no connecting again, the key
           nowhere in the log
+  episode a podcast's 30 s episode in a saved playlist (podcast:<its
+          address>): Right 3 s in asks its server for its bytes from there
+          (Range, answered 206), the time shown going on from it; Space,
+          then Space again: from where it paused
+  norange the same with a server that sends only the whole (200): Right
+          plays it from its start, and the bar goes nowhere after
 """
 import json
 import os
@@ -46,7 +52,7 @@ from natfeats import natfeats  # noqa: E402
 from play_test import cmd, wait_line, REC_RATE  # noqa: E402
 from stream_test import analyse, said  # noqa: E402
 
-CASES = ["play", "window", "seek"]
+CASES = ["play", "window", "seek", "episode", "norange"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -68,6 +74,7 @@ class Jellyfin(threading.Thread):
         self.sock.listen(4)
         self.port = self.sock.getsockname()[1]
         self.log = []
+        self.ranges = True              # (False: Range passed over, the whole sent)
 
     def run(self):
         while True:
@@ -110,6 +117,15 @@ class Jellyfin(threading.Thread):
         return 200, "application/json", json.dumps({"Items": items, "TotalRecordCount": len(items),
                                                     "StartIndex": 0}).encode()
 
+    def episode(self, head):
+        """the episode's file, its bytes from a Range's first if asked (206)"""
+        r = re.search(r"(?im)^range: bytes=(\d+)-\s*$", head)
+        if r and self.ranges and int(r.group(1)) < len(self.mp3):
+            at = int(r.group(1))
+            return 206, "audio/mpeg", self.mp3[at:], "Content-Range: bytes %d-%d/%d\r\n" % (
+                at, len(self.mp3) - 1, len(self.mp3))
+        return 200, "audio/mpeg", self.mp3, ""
+
     def serve(self, c):
         try:
             req = b""
@@ -121,10 +137,16 @@ class Jellyfin(threading.Thread):
             head = req.split(b"\r\n\r\n")[0].decode(errors="replace")
             line = head.split("\r\n")[0]
             path = line.split()[1] if len(line.split()) > 1 else "/"
-            self.log.append(line)
-            status, kind, body = self.answer(path, head)
-            c.sendall(("HTTP/1.0 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" %
-                       (status, "OK" if status == 200 else "Refused", kind, len(body))).encode())
+            r = re.search(r"(?im)^range: (.*?)\s*$", head)
+            self.log.append(line + (" [range %s]" % r.group(1) if r else ""))
+            more = ""
+            if path.startswith("/ep.mp3"):
+                status, kind, body, more = self.episode(head)
+            else:
+                status, kind, body = self.answer(path, head)
+            c.sendall(("HTTP/1.0 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n%sConnection: close\r\n\r\n" %
+                       (status, {200: "OK", 206: "Partial Content"}.get(status, "Refused"), kind, len(body),
+                        more)).encode())
             for k in range(0, len(body), 4096):
                 c.sendall(body[k:k + 4096])
         except OSError:
@@ -143,22 +165,27 @@ def run(work, case, spec):
     shutil.copy(os.path.join(bin_dir, "library.ovl"), os.path.join(hd, "library.ovl"))
     shutil.copy(os.path.join(HERE, "build", "LAUNCH.PRG"), hd)
     wav, mp3 = os.path.join(w, "tone.wav"), os.path.join(w, "tone.mp3")
-    secs = SEEKSECS if case == "seek" else SECS
+    secs = SEEKSECS if case in ("seek", "episode", "norange") else SECS
     subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", wav, "synth", str(secs), "sine", "1000",
                     "sine", "1500", "remix", "1", "2", "gain", "-6"], check=True)
     subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "192", "--cbr", wav, mp3], check=True)
     jf = Jellyfin(open(mp3, "rb").read())
+    jf.ranges = case != "norange"
     jf.start()
     with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
         fh.write("LIBRARY=1\r\nLIBSERVER=http://127.0.0.1:%d\r\nLIBUSER=listener\r\nLIBUID=%s\r\nLIBKEY=%s\r\n"
                  "LIBDEVICE=atari-rig\r\nLIBKBPS=192\r\nLOG=1\r\nWINDOW=87,89,472,251\r\n\r\n" % (jf.port, UID, KEY))
-    if case in ("play", "seek"):
+    if case in ("episode", "norange"):
+        with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
+            fh.write("#EXTM3U\r\n#EXTINF:%d,Test Card - Song 1\r\npodcast:http://127.0.0.1:%d/ep.mp3\r\n" %
+                     (secs, jf.port))
+    elif case in ("play", "seek"):
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
             fh.write("#EXTM3U\r\n")
             for k, s in enumerate(SONGS[:1] if case == "seek" else SONGS):
                 fh.write("#EXTINF:%d,Test Card - Song %d\r\njellyfin:%s\r\n" % (secs, k + 1, s))
     with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
-        fh.write(("C:\\LIB.M3U" if case in ("play", "seek") else "") + "\r\n")
+        fh.write(("C:\\LIB.M3U" if case != "window" else "") + "\r\n")
     natfeats(hd)
     m = machines.Machine(spec, hd)
     net = m.network(40000)
@@ -217,13 +244,14 @@ def run(work, case, spec):
                     time.sleep(0.5)
                 time.sleep(2)
                 cmd(fifo, "hatari-shortcut", "screenshot")
-        if case != "seek":
+        moves = case in ("seek", "episode", "norange")
+        if not moves:
             cmd(fifo, "hatari-shortcut", "recsound")
         played = wait_line(log, said, 120)
         if not played or not played.startswith("EPLAY playing"):
             return False, m.describe(), (played or "nothing played") + "; asked: " + " | ".join(jf.log[-4:])
         went = paused = None
-        if case == "seek":
+        if moves:
             time.sleep(3)
             cmd(fifo, "hatari-event", "keypress", "0x4d")      # Right: 10 s on
             went = wait_line(log, lambda l: l.startswith("EPLAY went to "), 60)
@@ -232,11 +260,10 @@ def run(work, case, spec):
             paused = wait_line(log, lambda l: l.startswith("EPLAY paused at "), 20)
             time.sleep(1)
             cmd(fifo, "hatari-event", "keypress", "0x39")      # Space: Play, from there
-            for _ in range(120):
-                if len([r for r in jf.log if "/Audio/" in r]) >= 3:
-                    break
-                time.sleep(0.5)
-            time.sleep(8)                   # (the queue filled again and playing)
+            # (recorded once it plays again: Hatari's network is slower
+            # than the music, so the queue it filled is what plays)
+            wait_line(log, lambda l: l.startswith("EPLAY resumed at "), 60)
+            time.sleep(0.5)
             cmd(fifo, "hatari-shortcut", "recsound")
         time.sleep(5)
         cmd(fifo, "hatari-shortcut", "recsound")
@@ -248,19 +275,34 @@ def run(work, case, spec):
         text = open(log, errors="replace").read()
         plays = [l for l in text.split("\n") if l.startswith("EPLAY playing")]
         ok, what, gaps = analyse(rec, 0, 4)
-        streams = [r for r in jf.log if "/Audio/" in r]
+        streams = [r for r in jf.log if "/Audio/" in r or "/ep.mp3" in r]
         elog = ""
         for name in ("EPLAY.LOG", "eplay.log"):
             if os.path.exists(os.path.join(hd, name)):
                 elog = open(os.path.join(hd, name), errors="replace").read()
         note = "%s; %d played (%s); %d streams asked" % (what, len(plays), " / ".join(
             l.split("|")[0][len("EPLAY playing: "):].strip() for l in plays), len(streams))
-        ok = ok and gaps == 0 and streams and all("ApiKey=" + KEY in r for r in streams)
+        ok = ok and gaps == 0 and streams and all("ApiKey=" + KEY in r for r in streams if "/Audio/" in r)
         if KEY in elog or KEY in text:
             ok, note = False, note + "; THE KEY IS IN THE LOG"
         if "connecting again" in elog:
             ok, note = False, note + "; a song's end taken for a lost connection"
-        if case == "seek":
+        if case in ("episode", "norange"):
+            asked = [int(b) for r in streams for b in re.findall(r"\[range bytes=(\d+)-\]", r)]
+            w_ms = int(went.split()[3]) if went else -1
+            p_ms = int(paused.split()[3]) if paused else -1
+            note += "; went to %s ms, paused at %s ms; bytes asked from %s" % (w_ms, p_ms, asked)
+            rate = len(jf.mp3) // SEEKSECS          # (the file's bytes a second, as EPlay reckons it)
+            if case == "episode":
+                ok = ok and len(streams) == 3 and len(asked) == 2 and 11000 <= w_ms <= 16000 and \
+                    abs(asked[0] - rate * w_ms // 1000) <= rate // 10 and \
+                    abs(asked[1] - rate * p_ms // 1000) <= rate // 10 and p_ms >= w_ms + 1000
+            else:
+                # (asked once, sent whole: from the start; Space, Space: the
+                # whole again, no range asked, the time from 0)
+                ok = ok and len(asked) == 1 and 0 <= w_ms <= 3000 and "the server sent the whole" in elog \
+                    and p_ms < 15000
+        elif case == "seek":
             ticks = [int(t) // 10 ** 4 for r in streams for t in re.findall(r"StartTimeTicks=(\d+)", r)]
             w_ms = int(went.split()[3]) if went else -1
             p_ms = int(paused.split()[3]) if paused else -1

@@ -32,6 +32,7 @@
 #include "play.h"
 #include "tooltip.h"
 #include "libhost.h"
+#include "netsrc.h"
 #include "prefs.h"
 #include "list.h"
 #include "dd.h"
@@ -574,8 +575,25 @@ static int lib_from(long at_ms, char *url, int n, char *err, int en)
 	return libh_url(lib_cur, at_ms, url, n, err, en);
 }
 
-/* the music can't be gone into: a station (a library's song can, but for
-   an episode: its feed's file is sent whole) */
+/* an episode's: its whole length in bytes (the first answer's), for the
+   byte a place in it begins at; 0 not known */
+static long pod_bytes, pod_ms;
+
+static int pod_from(long at_ms, char *url, int n, char *err, int en)
+{
+	long rate, at;
+	if (!libh_url(lib_cur, 0, url, n, err, en))
+		return 0;
+	/* (its bytes a second, the file's length over its time: the place's
+	   byte, in steps that keep it in a long) */
+	rate = pod_ms >= 1000 ? pod_bytes / (pod_ms / 1000) : 0;
+	at = rate * (at_ms / 1000) + rate * (at_ms % 1000) / 1000;
+	ns_range(at < pod_bytes ? at : 0);
+	return 1;
+}
+
+/* the music can't be gone into: a station, or an episode whose server
+   said no length or sends only the whole (a library's song can) */
 static int no_seek(void)
 {
 	return play_is_net() && !play_net_seekable();
@@ -616,8 +634,15 @@ static void play_now(const char *f)
 				snprintf(play_name, sizeof(play_name), "%s", e->title);
 			}
 			snprintf(lib_cur, sizeof(lib_cur), "%s", f);
-			play_net_song(e ? e->len_ms : 0, 0,
-				      strncmp(f, "podcast:", 8) ? lib_from : 0);
+			if (strncmp(f, "podcast:", 8))
+				play_net_song(e ? e->len_ms : 0, 0, lib_from);
+			else {
+				/* an episode: gone into by its bytes, if its server
+				   said how many and the feed how long it is */
+				pod_bytes = ns_total();
+				pod_ms = e ? e->len_ms : 0;
+				play_net_song(pod_ms, 0, pod_bytes > 0 && pod_ms >= 1000 ? pod_from : 0);
+			}
 		}
 	} else if (surl_is(f)) {
 		/* a station: the bee while it connects, Esc or Undo stops it

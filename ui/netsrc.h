@@ -16,6 +16,13 @@
    the connection's 60 s). 1 when audio follows, else 0 with err ("The
    station doesn't answer.", "... sends AAC: ...") */
 int ns_open(const char *url, char *err, int n);
+/* the next ns_open from byte from (a Range; 0 the whole): once. After the
+   open: the byte it begins at (0 if the server sent the whole: a 200) and
+   the whole's length (-1 not known) */
+void ns_range(long from);
+long ns_from(void);
+long ns_total(void);
+int ns_range_refused(void);	/* a range asked, the whole sent (a 200) */
 
 /* the audio come so far, up to max bytes, at buf: > 0 the bytes; 0 none
    yet (wait 1: until some come, or the connection's time runs out); -1

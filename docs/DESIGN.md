@@ -3553,8 +3553,13 @@ Left and Right and the 10 s buttons go into a song as into a file: its
 address is asked again from that place (`StartTimeTicks`) and opened, the
 time shown going on from it; Play after Pause asks for it from where it
 paused, where a station connects again live (play.c's `net_reopen`, the
-address cleared from memory after). A podcast's episode is sent whole by
-its feed's server, so it isn't gone into yet (a byte range is the way).
+address cleared from memory after). A podcast's episode is gone into by its
+bytes: the first answer's Content-Length over the feed's duration gives
+its bytes a second, and the place is asked as `Range: bytes=N-` (netsrc.c's
+`ns_range`), answered 206; a server that sends the whole (200) plays it
+from its start, says so in the log, and the bar goes nowhere in it after
+(Pause and Play then the whole again, its end still its end). Through the
+Gateway no range is asked (its audio is made as it goes).
 The first seek in Hatari: 7.7 s to play again, the 70 KB the station's
 queue fills first over the emulator's slow network. Not yet: the
 pictures.

@@ -33,6 +33,9 @@ static char name[SHEAD_NAME];
 static char head[HEAD_MAX];
 static long held_at, held_n;	/* audio come with the head, in head[] */
 static CHUNKS chk;		/* the answer's chunks, when it is chunked */
+static long range_from;		/* the next open's first byte (ns_range; 0 the whole) */
+static int got_asked;		/* the open asked for a range */
+static long got_from, got_total;	/* the open's: its first byte, the whole's length (-1 not known) */
 
 int ns_is_open(void)
 {
@@ -153,10 +156,16 @@ static int ask(char *u, char *err, int n)
 			snprintf(err, (size_t)n, "The station doesn't answer.");
 		return 0;
 	}
-	snprintf(req, sizeof(req),
-		 "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: EPlay/%s (Atari)\r\nAccept: */*\r\n"
-		 "Icy-MetaData: 1\r\nConnection: close\r\n\r\n",
-		 s.path, s.host, app_version);
+	{
+		char rng[40];
+		rng[0] = 0;
+		if (range_from > 0)	/* (a podcast's episode from a place: its bytes from there) */
+			snprintf(rng, sizeof(rng), "Range: bytes=%ld-\r\n", range_from);
+		snprintf(req, sizeof(req),
+			 "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: EPlay/%s (Atari)\r\nAccept: */*\r\n"
+			 "%sIcy-MetaData: 1\r\nConnection: close\r\n\r\n",
+			 s.path, s.host, app_version, rng);
+	}
 	if (!conn_write(c, req, (long)strlen(req))) {
 		snprintf(err, (size_t)n, "The station doesn't answer.");
 		ns_close();
@@ -199,7 +208,14 @@ static int ask(char *u, char *err, int n)
 		strcpy(u, to);
 		return 2;
 	}
-	if (hd.status != 200) {
+	if (hd.status == 206 && range_from > 0) {
+		got_from = range_from;		/* (from the place asked) */
+		got_total = hd.length >= 0 ? range_from + hd.length : -1;
+	} else {
+		got_from = 0;			/* (a 200: the whole, from its start) */
+		got_total = hd.length;
+	}
+	if (hd.status != 200 && !(hd.status == 206 && range_from > 0)) {
 		snprintf(err, (size_t)n, hd.status == 404 ? "The station isn't there (404)." :
 			 "The station answered %d.", hd.status);
 		ns_close();
@@ -379,8 +395,36 @@ static int open_url(const char *url, char *err, int n)
 
 int ns_open(const char *url, char *err, int n)
 {
+	int r;
 	snprintf(url_given, sizeof(url_given), "%s", url);
-	return open_url(url, err, n);
+	got_from = 0;
+	got_total = -1;
+	if (settings_gateway())
+		range_from = 0;		/* (the Gateway's audio is made as it goes: no place in it) */
+	got_asked = range_from > 0;
+	r = open_url(url, err, n);
+	range_from = 0;			/* (once: a reconnection is the whole again) */
+	return r;
+}
+
+void ns_range(long from)
+{
+	range_from = from > 0 ? from : 0;
+}
+
+long ns_from(void)
+{
+	return got_from;
+}
+
+int ns_range_refused(void)
+{
+	return got_asked && got_from == 0;
+}
+
+long ns_total(void)
+{
+	return got_total;
 }
 
 int ns_reopen(char *err, int n)
