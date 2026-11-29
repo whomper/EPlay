@@ -1684,13 +1684,15 @@ int play_open(const char *path, char *err, int n)
 		}
 		play_net_lost = 0;
 		file_size = 0x7fffffffL;
-		memset(&play_tags, 0, sizeof(play_tags));
+		if (!net_reopening)		/* (a seek in a track keeps its name and tags) */
+			memset(&play_tags, 0, sizeof(play_tags));
 		seek_ms = seek_byte = 0;
 		fpos = fend = 0;
 		eof = 0;
 		while (!eof && fend < 8192)
 			refill();
-		snprintf(play_name, sizeof(play_name), "%s", ns_name());
+		if (!net_reopening)
+			snprintf(play_name, sizeof(play_name), "%s", ns_name());
 	} else {
 	fh = (int)Fopen(path, 0);
 	if (fh < 0) {

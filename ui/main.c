@@ -610,6 +610,65 @@ static int pod_from(long at_ms, char *url, int n, char *err, int en)
 	return 1;
 }
 
+/* a web address that answered as a whole file (an MP3 at Bandcamp, which
+   EWeb hands over in a playlist: 29 Nov 2026): a track, not a station; its
+   place asked of the server by its bytes (Range), as an episode's */
+static char web_cur[M3U_PATH];
+static long web_bytes, web_ms;
+
+static int web_from(long at_ms, char *url, int n, char *err, int en)
+{
+	long rate, at;
+	(void)err, (void)en;
+	snprintf(url, (size_t)n, "%s", web_cur);
+	rate = web_ms >= 1000 ? web_bytes / (web_ms / 1000) : 0;
+	at = byte_at(rate, at_ms);
+	ns_range(at < web_bytes ? at : 0);
+	return 1;
+}
+
+/* the pictures a playlist names for its web tracks (#EXTIMG), by the
+   track's address's hash; the oldest given up */
+#define WEB_PICS 32
+static struct {
+	unsigned long h;
+	char url[M3U_PATH];
+} web_pics[WEB_PICS];
+static int web_pics_next;
+
+static unsigned long web_hash(const char *s)
+{
+	unsigned long h = 2166136261UL;
+	while (*s)
+		h = (h ^ (unsigned char)*s++) * 16777619UL;
+	return h;
+}
+
+static void web_pic_keep(const char *track, const char *pic)
+{
+	unsigned long h = web_hash(track);
+	int i;
+	for (i = 0; i < WEB_PICS; i++)
+		if (web_pics[i].h == h && web_pics[i].url[0])
+			break;
+	if (i == WEB_PICS) {
+		i = web_pics_next;
+		web_pics_next = (web_pics_next + 1) % WEB_PICS;
+	}
+	web_pics[i].h = h;
+	snprintf(web_pics[i].url, sizeof(web_pics[i].url), "%s", pic);
+}
+
+static const char *web_pic(const char *track)
+{
+	unsigned long h = web_hash(track);
+	int i;
+	for (i = 0; i < WEB_PICS; i++)
+		if (web_pics[i].h == h && web_pics[i].url[0])
+			return web_pics[i].url;
+	return "";
+}
+
 /* the music can't be gone into: a station, or an episode whose server
    said no length or sends only the whole (a library's song can) */
 static int no_seek(void)
@@ -691,9 +750,36 @@ static void play_now(const char *f)
 		if (!opened && conn_stop)
 			snprintf(err, sizeof(err), "Connecting to the station was stopped.");
 		conn_stop = 0;
+		if (opened && ns_whole()) {
+			/* a whole file at a web address: a track, its length the
+			   playlist's (#EXTINF), else its size over its bit rate;
+			   gone into by Range; its name the playlist's, kept */
+			ENTRY *e = list_at(list_find(f));
+			web_bytes = ns_total();
+			web_ms = e && e->len_ms > 0 ? e->len_ms :
+				 play_kbps > 0 ? web_bytes / (play_kbps / 8 > 0 ? play_kbps / 8 : 1) : 0;
+			snprintf(web_cur, sizeof(web_cur), "%s", f);
+			if (e && e->title[0]) {
+				const char *d = strstr(e->title, " - ");
+				if (d && !e->artist[0]) {
+					snprintf(play_tags.artist, sizeof(play_tags.artist), "%.*s", (int)(d - e->title),
+						 e->title);
+					snprintf(play_tags.title, sizeof(play_tags.title), "%s", d + 3);
+				} else {
+					snprintf(play_tags.title, sizeof(play_tags.title), "%s", e->title);
+					snprintf(play_tags.artist, sizeof(play_tags.artist), "%s", e->artist);
+				}
+				snprintf(play_name, sizeof(play_name), "%s", e->title);
+			}
+			play_net_song(web_ms, 0, web_bytes > 0 && web_ms >= 1000 ? web_from : 0);
+			elog("a whole file at a web address: %ld bytes, %ld ms%s: a track, gone into by its bytes",
+			     web_bytes, web_ms, e && e->len_ms > 0 ? " (the playlist's)" : " (its size over its bit rate)");
+		}
 	} else
 		opened = play_open(f, err, sizeof(err));
 	PART("the file opened");
+	if (opened && !lib && surl_is(f) && !play_is_live() && web_pic(f)[0])
+		sart_want(web_pic(f));	/* (the playlist's #EXTIMG) */
 	if (opened && lib) {
 		/* a library's song: its album's picture in the bar, fetched as a
 		   station's is (sart: the music fed meanwhile; 29 Nov 2026, the
@@ -702,7 +788,8 @@ static void play_now(const char *f)
 		if (libh_picture(f, bar_art_side(), u, (int)sizeof(u)) > 0)
 			sart_want(u);
 	}
-	if (opened && !lib && surl_is(f)) {
+	if (opened && !lib && surl_is(f) && play_is_live()) {
+		/* (a station: a whole file keeps the playlist's name) */
 		int i = list_find(f);
 		settings_url_used(f);	/* (Open URL's last stations) */
 		sart_station(f, play_name);	/* (its logo, through a Gateway, if it names no picture) */
@@ -999,6 +1086,8 @@ static void m3u_add(const char *path, void *ctx)
 	int i;
 	(void)ctx;
 	i = list_add(path);
+	if (i >= 0 && surl_is(path) && m3u_extimg[0])
+		web_pic_keep(path, m3u_extimg);
 	if (i >= 0 && (surl_is(path) || libh_is_line(path)) && m3u_extinf[0]) {
 		/* a station or a library's song: its row named as the
 		   playlist names it (UTF-8 where it is, as stations' lists
@@ -1008,7 +1097,7 @@ static void m3u_add(const char *path, void *ctx)
 			  cs_to_atari(m3u_extinf, (long)strlen(m3u_extinf), cs_id("utf-8"), &ol) : 0;
 		list_set_title(i, a ? a : m3u_extinf);
 		free(a);
-		if (libh_is_line(path) && m3u_extinf_secs > 0) {
+		if (m3u_extinf_secs > 0) {
 			ENTRY *e = list_at(i);	/* (a song's length: the position bar, a seek) */
 			if (e)
 				e->len_ms = m3u_extinf_secs * 1000;

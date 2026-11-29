@@ -55,6 +55,7 @@ static int join(char *out, int omax, const char *base, const char *s, int k)
 
 char m3u_extinf[M3U_PATH];
 long m3u_extinf_secs = -1;
+char m3u_extimg[M3U_PATH];
 
 /* "http://" or "https://", in any case, at t (k bytes) */
 static int web(const char *t, int k)
@@ -79,6 +80,7 @@ int m3u_read(const char *t, long n, const char *dir, void (*add)(const char *pat
 	int files = 0;
 	m3u_extinf[0] = 0;
 	m3u_extinf_secs = -1;
+	m3u_extimg[0] = 0;
 	if (n >= 3 && (unsigned char)t[0] == 0xef && (unsigned char)t[1] == 0xbb && (unsigned char)t[2] == 0xbf)
 		i = 3;				/* (a UTF-8 BOM) */
 	while (i < n) {
@@ -117,6 +119,14 @@ int m3u_read(const char *t, long n, const char *dir, void (*add)(const char *pat
 					m = M3U_PATH - 1;
 				memcpy(m3u_extinf, t + c, (size_t)m);
 				m3u_extinf[m] = 0;
+			} else if (k > 8 && !memcmp(t + a, "#EXTIMG:", 8)) {
+				/* #EXTIMG:address: the next entry's picture (EWeb's
+				   Bandcamp tracks, decided 29 Nov 2026) */
+				int m = k - 8;
+				if (m >= M3U_PATH)
+					m = M3U_PATH - 1;
+				memcpy(m3u_extimg, t + a + 8, (size_t)m);
+				m3u_extimg[m] = 0;
 			}
 			continue;
 		}
@@ -130,6 +140,7 @@ int m3u_read(const char *t, long n, const char *dir, void (*add)(const char *pat
 			}
 			m3u_extinf[0] = 0;
 			m3u_extinf_secs = -1;
+			m3u_extimg[0] = 0;
 			continue;
 		}
 		{
@@ -148,6 +159,7 @@ int m3u_read(const char *t, long n, const char *dir, void (*add)(const char *pat
 				}
 				m3u_extinf[0] = 0;
 				m3u_extinf_secs = -1;
+				m3u_extimg[0] = 0;
 				continue;
 			}
 		}
@@ -182,6 +194,7 @@ int m3u_read(const char *t, long n, const char *dir, void (*add)(const char *pat
 		}
 		m3u_extinf[0] = 0;
 		m3u_extinf_secs = -1;
+		m3u_extimg[0] = 0;
 	}
 	return files;
 }

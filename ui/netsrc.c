@@ -422,6 +422,11 @@ int ns_range_refused(void)
 	return got_asked && got_from == 0;
 }
 
+int ns_whole(void)
+{
+	return !hd.metaint && !hd.name[0] && !hd.chunked && got_total > 0;
+}
+
 long ns_total(void)
 {
 	return got_total;

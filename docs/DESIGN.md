@@ -3651,3 +3651,20 @@ length and changed at random, under AddressSanitizer.
 what it draws, the paging and the slider, the double click on each kind,
 the buttons, Find, Back and Esc, the server's refusals, then 20,000
 clicks, keys, scrolls and sizes at random over servers of every size.
+
+## Web tracks: a whole file at a web address (decided 29 Nov 2026)
+
+Erez played Bandcamp through EWeb (an accessory, handing EPlay the address): the row's
+"Artist - Title" became the server's host, the bar said "Live", and no picture showed. His
+decisions: EWeb hands its tracks over as an M3U with titles (#EXTINF's seconds and "Artist -
+Title", #EXTIMG with the cover's address, the track's address), by VA_START or on EPlay's command
+line; it goes out with 1.64. EPlay's side: an answer with a Content-Length, no icy-metaint, no
+icy-name and not chunked (ns_whole) is a track, not a station. Its length is #EXTINF's, else the
+size over the bit rate; play_net_song makes it seekable with web_from, which asks the address again
+from the place's byte (Range), as an episode's (byte_at; a 200 to a Range plays the whole, as
+there). Its name stays the playlist's (play_tags from "Artist - Title"), and a seek's reopen keeps
+the name and tags (a library song's too, which the reopen had set to the host). m3u.c reads
+#EXTIMG for the next entry; main.c keeps 32 such pictures by the address's hash and hands the one
+playing to sart, as a station's. An answer without a length (a station, or a server or Gateway
+that doesn't give one) plays as a station, as before. lib_test.py web: a local MP3 by an M3U as EWeb writes it: the name kept, its length on
+the bar, the picture asked, Right and Space asking its bytes from those places.

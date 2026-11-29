@@ -22,6 +22,9 @@ int ns_open(const char *url, char *err, int n);
 void ns_range(long from);
 long ns_from(void);
 long ns_total(void);
+/* the answer a whole file (its length given, no station's titles or name,
+   not chunked): a track to go into by Range, not a station */
+int ns_whole(void);
 int ns_range_refused(void);	/* a range asked, the whole sent (a 200) */
 
 /* the audio come so far, up to max bytes, at buf: > 0 the bytes; 0 none

@@ -167,7 +167,11 @@ whole (`C:\MUSIC\A.MP3`) or relative to the playlist's folder (`LIVE\A.MP3`, `..
 saves each file's length and tags with it, and its path relative to the playlist's folder where it
 is in it, so the playlist and its music can move together. A line can be a station's address
 (`http://` or `https://`) too: it goes into the list as a station, named by the `#EXTINF` line
-before it, and Save playlist keeps it.
+before it, and Save playlist keeps it. An address that is a whole file, not a live station (an MP3
+at Bandcamp, as EWeb hands its tracks over), plays as a track: it keeps the playlist's name, shows
+its length (the `#EXTINF` line's seconds), and the position bar, Left and Right, the 10-second
+buttons and Pause go into it. A `#EXTIMG:` line before it, with a picture's address, shows that
+picture in the player.
 
 ## Web radio
 

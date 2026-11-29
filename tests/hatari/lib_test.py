@@ -37,6 +37,12 @@ Cases:
           stand-in's picture (red and blue), fetched once in the
           background after the rows (/Items/<id>/Images/Primary), made into
           the screen's colours
+  web     a playlist as EWeb hands over a web track (Bandcamp's, 29 Nov
+          2026): #EXTINF's length and "Artist - Title", #EXTIMG's picture,
+          a plain http address to a whole MP3 file: it plays as a track
+          (its length on the bar, not "Live"), keeps the playlist's name,
+          asks for the picture, and Right, Space, Space ask its bytes from
+          those places (Range), as an episode's
   resume  the episode heard to 12 s before (PODHEARD.TXT, with its bytes a
           second): its first request asks for its bytes from there, the
           time shown from 12 s; Space pauses, and PODHEARD.TXT then holds
@@ -72,7 +78,7 @@ def key(fifo, code):
 
 
 PLAY_AT = ("432", "385")               # (the library window's Play button, as it first opens)
-CASES = ["play", "window", "seek", "episode", "norange", "resume", "pictures"]
+CASES = ["play", "window", "seek", "episode", "norange", "resume", "pictures", "web"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -214,13 +220,13 @@ def run(work, case, spec):
     shutil.copy(os.path.join(bin_dir, "library.ovl"), os.path.join(hd, "library.ovl"))  # (the episodes' places too)
     shutil.copy(os.path.join(HERE, "build", "LAUNCH.PRG"), hd)
     wav, mp3 = os.path.join(w, "tone.wav"), os.path.join(w, "tone.mp3")
-    secs = SEEKSECS if case in ("seek", "episode", "norange", "resume") else SECS
+    secs = SEEKSECS if case in ("seek", "episode", "norange", "resume", "web") else SECS
     subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", wav, "synth", str(secs), "sine", "1000",
                     "sine", "1500", "remix", "1", "2", "gain", "-6"], check=True)
     subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "192", "--cbr", wav, mp3], check=True)
     jf = Jellyfin(open(mp3, "rb").read())
     jf.ranges = case != "norange"
-    if case in ("pictures", "window"):
+    if case in ("pictures", "window", "web"):
         # (the window case too: the song played from it shows its album's
         # picture in the bar, asked at the bar's size, not a row's 32)
         from PIL import Image
@@ -243,6 +249,11 @@ def run(work, case, spec):
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
             fh.write("#EXTM3U\r\n#EXTINF:%d,Test Card - Song 1\r\npodcast:http://127.0.0.1:%d/ep.mp3\r\n" %
                      (secs, jf.port))
+    elif case == "web":
+        with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
+            fh.write("#EXTM3U\r\n#EXTINF:%d,Test Card - Track 1\r\n"
+                     "#EXTIMG:http://127.0.0.1:%d/Items/%s/Images/Primary?format=Jpg\r\n"
+                     "http://127.0.0.1:%d/ep.mp3\r\n" % (secs, jf.port, ALBUM, jf.port))
     elif case in ("play", "seek"):
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
             fh.write("#EXTM3U\r\n")
@@ -341,7 +352,7 @@ def run(work, case, spec):
                 xdo("mousemove", "--window", win[0], *PLAY_AT)
                 time.sleep(0.5)
                 xdo("click", "1")
-        moves = case in ("seek", "episode", "norange")
+        moves = case in ("seek", "episode", "norange", "web")
         if not moves and case != "resume":
             cmd(fifo, "hatari-shortcut", "recsound")
         played = wait_line(log, said, 120)
@@ -414,13 +425,21 @@ def run(work, case, spec):
             got_ms = int(line[0].split("\t")[1]) if line else -1
             ok = ok and len(streams) == 1 and asked and abs(asked[0] - rate * 12) <= rate // 10 and \
                 p_ms >= 14000 and abs(got_ms - p_ms) <= 1
-        elif case in ("episode", "norange"):
+        elif case in ("episode", "norange", "web"):
             asked = [int(b) for r in streams for b in re.findall(r"\[range bytes=(\d+)-\]", r)]
             w_ms = int(went.split()[3]) if went else -1
             p_ms = int(paused.split()[3]) if paused else -1
             note += "; went to %s ms, paused at %s ms; bytes asked from %s" % (w_ms, p_ms, asked)
             rate = len(jf.mp3) // SEEKSECS          # (the file's bytes a second, as EPlay reckons it)
-            if case == "episode":
+            if case == "web":
+                pic = [r for r in jf.log if "/Items/%s/Images/Primary" % ALBUM in r]
+                note += "; %s; the picture %s" % (plays[0][len("EPLAY playing: "):].split("|")[0].strip() if plays
+                                                  else "nothing played", "asked" if pic else "not asked")
+                ok = ok and len(streams) == 3 and len(asked) == 2 and 10000 <= w_ms <= 16000 and \
+                    abs(asked[0] - rate * w_ms // 1000) <= rate // 10 and \
+                    abs(asked[1] - rate * p_ms // 1000) <= rate // 10 and p_ms >= w_ms + 500 and \
+                    plays and "Test Card - Track 1" in plays[0] and bool(pic) and "a whole file at a web address" in elog
+            elif case == "episode":
                 # (half a second on at least: Hatari's network is slow to
                 # fill the queue after the Range, so the 3 s before Space
                 # can hold less than a second of playing; the two places

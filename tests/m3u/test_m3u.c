@@ -26,6 +26,8 @@ static void add(const char *path, void *ctx)
 	strcat(names, "[");
 	strcat(names, m3u_extinf);
 	sprintf(names + strlen(names), ":%ld", m3u_extinf_secs);
+	if (m3u_extimg[0])
+		strcat(names, "^"), strcat(names, m3u_extimg);
 	strcat(names, "]");
 }
 
@@ -68,6 +70,12 @@ int main(void)
 	read("#EXTM3U\r\n#EXTINF:245,Test Card - Song 1\r\njellyfin:4f1c\r\njellyfin:5e2d\r\n"
 	     "#EXTINF:-1,Live\r\nhttp://radio.test/a\r\n#EXTINF:,x\r\nB.MP3\r\n", "C:\\");
 	check(!strcmp(names, "[Test Card - Song 1:245][:-1][Live:-1][x:-1]"), "#EXTINF's seconds, -1 none or not known");
+	/* #EXTIMG: the next entry's picture (EWeb's web tracks, 29 Nov 2026), that entry's alone */
+	read("#EXTM3U\r\n#EXTINF:187,Test Card - Track 1\r\n#EXTIMG:https://img.test/a1.jpg\r\nhttps://cdn.test/t1.mp3\r\n"
+	     "#EXTINF:203,Test Card - Track 2\r\nhttps://cdn.test/t2.mp3\r\n", "C:\\");
+	check(!strcmp(got, "https://cdn.test/t1.mp3|https://cdn.test/t2.mp3") &&
+	      !strcmp(names, "[Test Card - Track 1:187^https://img.test/a1.jpg][Test Card - Track 2:203]"),
+	      "#EXTIMG's picture with its entry, not the next");
 	m3u_rel("C:\\MUSIC\\LIVE\\A.MP3", "c:\\music\\", rel, sizeof(rel));
 	check(!strcmp(rel, "LIVE\\A.MP3"), "written relative where in the folder (the case aside)");
 	m3u_rel("D:\\X\\B.MP3", "C:\\MUSIC\\", rel, sizeof(rel));
