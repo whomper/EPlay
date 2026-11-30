@@ -12,4 +12,5 @@
 #define pcm_gain_idle c_pcm_gain_idle
 #define pcm_gain c_pcm_gain
 #define pcm_spread c_pcm_spread
+#define pcm_adpcm_block c_pcm_adpcm_block
 #include "../../src/pcm.c"
