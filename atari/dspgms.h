@@ -30,6 +30,10 @@ long dspgms_skipped(void);
    going and its first frame waited for, 2 waiting for its first block, 3
    rendering), and the ms since it last sent a word */
 int dspgms_step(void);
+/* while it waits for its first block (step 2): the receive's place in its
+   ring (0 to 2047), how often it moved (the DMA's words coming), and the
+   SSI's status register, as the DSP's words last said (the log's) */
+void dspgms_waiting(int *ring, long *moves, int *ssisr);
 long dspgms_quiet_ms(void);
 /* the stream stopped, the DSP given back; its counts: the blocks
    rendered, those late, the words passed over finding blocks (-1: not

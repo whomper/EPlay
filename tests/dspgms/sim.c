@@ -120,7 +120,10 @@ static int stream(int off)
 	}
 	profiling = 0;
 	put(9);
-	nb = (unsigned long)get();
+	do			/* (PLAY's own words still in the port first: its step, then
+				   the late and passed-over counts in turn, as dspgms.c's stop) */
+		nb = (unsigned long)get();
+	while (nb & 0xc00000UL);
 	late = (unsigned long)get();
 	skip = (unsigned long)get();
 	(void)get();		/* (the receive's place) */

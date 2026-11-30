@@ -131,6 +131,7 @@ void dspgms_poll(void) { }
 long dspgms_late(void) { return 0; }
 long dspgms_skipped(void) { return 0; }
 int dspgms_step(void) { return 3; }
+void dspgms_waiting(int *ring, long *moves, int *ssisr) { *ring = 0; *moves = 0; *ssisr = 0; }
 long dspgms_quiet_ms(void) { return 0; }
 void dspgms_close(long *blocks, long *late, long *skipped)
 {

@@ -104,6 +104,10 @@ static long stop(void)
    passed over finding blocks, and when it last sent one (200 Hz) */
 static volatile long late_now, skip_now;
 static volatile int step_now;
+/* while it waits for its first block: the receive's place in its ring,
+   how often that moved, and the SSI's status, as its words last said */
+static volatile int ring_now, ssi_now;
+static volatile long ring_moves;
 static volatile unsigned long heard_at;
 
 void dspgms_poll(void)
@@ -121,8 +125,16 @@ void dspgms_poll(void)
 			skip_now = (long)(w & 0x3fffffL);
 		else
 			late_now = (long)(w & 0x3fffffL);
-	} else if (w & 0x400000L)
+	} else if (w & 0x400000L) {
 		step_now = (int)(w & 3);
+		if (step_now == 2) {
+			int r = (int)((w >> 2) & 0x7ff);
+			if (r != ring_now)
+				ring_moves++;
+			ring_now = r;
+			ssi_now = (int)((w >> 13) & 0xff);
+		}
+	}
 }
 
 long dspgms_late(void)
@@ -140,6 +152,13 @@ int dspgms_step(void)
 	return step_now;
 }
 
+void dspgms_waiting(int *ring, long *moves, int *ssisr)
+{
+	*ring = ring_now;
+	*moves = ring_moves;
+	*ssisr = ssi_now;
+}
+
 long dspgms_quiet_ms(void)
 {
 	return gms_playing ? (long)((tos_hz200() - heard_at) * 5) : 0;
@@ -151,6 +170,8 @@ int dspgms_open(const char **why)
 	gms_failed = gms_playing = 0;
 	late_now = skip_now = 0;
 	step_now = 0;
+	ring_now = ssi_now = 0;
+	ring_moves = 0;
 	if (!(get_cookie(0x5F534E44L) & 8) || SND_XB) {	/* _SND bit 3: a DSP; the XBIOS's sound alone: no matrix */
 		*why = "needs the Falcon's DSP";
 		return 0;

@@ -3474,10 +3474,20 @@ int play_step(int ms)
 		}
 		if (fault) {
 			char err[160];
-			long at = play_ms();
+			long at = play_ms(), moves;
+			int ring, ssisr;
 			elog("the synth on the DSP %s: step %d, %ld words passed over, %ld blocks late, %ld ms since "
 			     "its last word, %ld ms played; the port from %ld ms for this play", fault, step, skip, late,
 			     quiet, in, at);
+			dspgms_waiting(&ring, &moves, &ssisr);
+			/* (where it waited for its first block: whether the DMA's
+			   words reached its receive, and the SSI's flags then:
+			   bit 7 receive full, 6 transmit empty, 5 receive overrun,
+			   4 transmit underrun, 3 and 2 the frame syncs) */
+			elog("the synth on the DSP, as it waited for its first block: the receive at %d in its ring, "
+			     "moved %ld times; the SSI's status $%02X%s%s; the DMA played to %ld frames", ring, moves, ssisr,
+			     ssisr & 0x20 ? " (receive overruns)" : "", ssisr & 0x10 ? " (transmit underruns)" : "",
+			     snd_played());
 			gsd_judged = 2;
 			gsd_fault = 1;
 			if (play_seek(at, err, sizeof(err))) {

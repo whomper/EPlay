@@ -27,7 +27,9 @@
 ;				render, 2, then the 2 x 64 samples (left, right)
 ;	8 PLAY			the stream, until the host's next word (any: STOP):
 ;				$400001 as the SSI is set going (its first frame
-;				then waited for), $400002 while no block has come,
+;				then waited for), $400002 while no block has come
+;				(the receive's place in RXB << 2 and the SSI's
+;				status << 13 or'd in),
 ;				then the late count, $800000 + n, and the words
 ;				passed over finding blocks, $c00000 + n, in turn,
 ;				each time the host has read the last (the synth
@@ -469,10 +471,25 @@ pl3	jclr	#6,x:SSISR,pl3		; slot 0 going: the ring's next word is slot 1's
 loop	jsr	seg
 	jset	#0,x:HSR,pstop
 	jclr	#1,x:HSR,lp0		; the host took the last: the next word now
-	move	x:V_DBGN,b		; (no block found yet: $400002, waiting for one)
-	tst	b
-	jne	lpa
-	movep	#$400002,x:HRX
+	move	x:V_DBGN,b		; (no block found yet: $400002, waiting for one,
+	tst	b			; with the receive's place in RXB in bits 2 to 12
+	jne	lpa			; and the SSI's status in bits 13 to 20: whether
+	move	r6,a			; the DMA's words come, and how: the log's)
+	move	#>$7ff,x0
+	and	x0,a
+	lsl	a
+	lsl	a
+	movep	x:SSISR,x:V_JUNK
+	move	x:V_JUNK,b
+	move	#>$ff,x0
+	and	x0,b
+	rep	#13
+	lsl	b
+	move	b1,x0
+	or	x0,a
+	move	#>$400002,x0
+	or	x0,a
+	movep	a1,x:HRX
 	jmp	lp0
 lpa	move	x:V_ALT,b		; then the late count ($800000 +) and the words
 	tst	b			; passed over finding blocks ($c00000 +) in turn,
