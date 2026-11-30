@@ -3232,9 +3232,11 @@ static int net_reopen(long ms, char *err, int n)
 	ok = play_open(u, err, n);
 	net_reopening = 0;
 	memset(u, 0, sizeof(u));
-	if (ok && ms > 0 && !net_bytes && !ns_from() && net_whole > 0 && ns_total() == net_whole) {
-		/* (the place asked, the whole file sent: asked again by the
-		   place's bytes, and so from now for this song) */
+	if (ok && ms > 0 && !net_bytes && !ns_from() && !ns_range_refused() && net_whole > 0 &&
+	    ns_total() == net_whole) {
+		/* (the place asked by its time, the whole file sent: asked again
+		   by the place's bytes, and so from now for this song; not when
+		   its bytes were what was asked, as an episode's are) */
 		elog("the server sent the whole, not from %ld ms: asked by its bytes", ms);
 		net_bytes = 1;
 		if (!net_bytes_url(f, ms, u, (int)sizeof(u), err, n))
