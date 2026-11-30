@@ -370,6 +370,12 @@ static int (*net_url)(long at_ms, char *url, int n, char *err, int en);
 static long net_len;
 static int net_lib;		/* a library's song or episode is the one open (over Pause too) */
 static int net_reopening;	/* (play_open called by net_reopen: net_url kept) */
+/* a library's song its server sends whole, whatever place is asked (a
+   Jellyfin that streams the file as it is, not made anew: 30 Nov 2026):
+   its length in bytes, the first answer's; and net_bytes once a place
+   asked came back the whole, the places then asked by their bytes */
+static long net_whole;
+static int net_bytes;
 static int net_reopen(long ms, char *err, int n);
 static unsigned char *fbuf;	/* the file's first bytes, fpos..fend */
 static long fpos, fend;
@@ -1673,7 +1679,7 @@ int play_open(const char *path, char *err, int n)
 	net = surl_is(path);
 	net_song = 0;
 	if (!net_reopening)
-		net_url = 0, net_lib = 0;
+		net_url = 0, net_lib = 0, net_whole = 0, net_bytes = 0;
 	if (net) {
 		/* a station: connected and its answer read (Esc stops it), the
 		   first few KB of its audio for the probe; no tags, no length,
@@ -3097,12 +3103,30 @@ void play_net_song(long ms, long at, int (*url)(long at_ms, char *u, int n, char
 		net_lib = 1;
 		base_ms = at;		/* (the server sends it from there: the time shown counts on) */
 		net_url = url;
+		if (!net_whole && at == 0 && !ns_from())
+			net_whole = ns_total();	/* (the first answer's: the whole file's bytes, -1 not said) */
 	}
 }
 
 int play_net_seekable(void)
 {
 	return net_url != 0 && net_len > 0;
+}
+
+/* the song's address for ms: by the server's own place (its time), or, net_bytes,
+   its address from the start with the place's bytes asked (Range), at the
+   file's bytes a second */
+static int net_bytes_url(int (*f)(long, char *, int, char *, int), long ms, char *u, int un, char *err, int n)
+{
+	long r, at;
+	if (!net_bytes)
+		return f(ms, u, un, err, n);
+	if (!f(0, u, un, err, n))
+		return 0;
+	r = net_len >= 1000 ? net_whole / (net_len / 1000) : 0;
+	at = r * (ms / 1000) + r * (ms % 1000) / 1000;
+	ns_range(at < net_whole ? at : 0);
+	return 1;
 }
 
 /* a library's song from ms: its address asked again and opened (the server
@@ -3116,12 +3140,24 @@ static int net_reopen(long ms, char *err, int n)
 	int ok;
 	if (ms >= len)
 		ms = len - 1;
-	if (!f(ms, u, (int)sizeof(u), err, n))
+	if (!net_bytes_url(f, ms, u, (int)sizeof(u), err, n))
 		return 0;
 	net_reopening = 1;
 	ok = play_open(u, err, n);
 	net_reopening = 0;
 	memset(u, 0, sizeof(u));
+	if (ok && ms > 0 && !net_bytes && !ns_from() && net_whole > 0 && ns_total() == net_whole) {
+		/* (the place asked, the whole file sent: asked again by the
+		   place's bytes, and so from now for this song) */
+		elog("the server sent the whole, not from %ld ms: asked by its bytes", ms);
+		net_bytes = 1;
+		if (!net_bytes_url(f, ms, u, (int)sizeof(u), err, n))
+			return 0;
+		net_reopening = 1;
+		ok = play_open(u, err, n);
+		net_reopening = 0;
+		memset(u, 0, sizeof(u));
+	}
 	if (ok && ns_range_refused()) {
 		/* (an episode's server that sends only the whole: from its
 		   start, and no place to go to in it from now) */

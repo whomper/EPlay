@@ -27,6 +27,11 @@ Cases:
           from it; Space pauses, Space again asks for it from where it
           paused; then the tone without a gap, no connecting again, the key
           nowhere in the log
+  whole   the seek case with a server that sends the song whole, whatever
+          place is asked (StartTimeTicks passed over, as a Jellyfin does
+          that streams the file as it is, 30 Nov 2026): Right asks for the
+          place, gets the whole, and asks again for its bytes from there
+          (Range, 206); Space, Space: its bytes from where it paused
   episode a podcast's 30 s episode in a saved playlist (podcast:<its
           address>): Right 3 s in asks its server for its bytes from there
           (Range, answered 206), the time shown going on from it; Space,
@@ -82,7 +87,7 @@ def key(fifo, code):
 
 
 PLAY_AT = ("432", "385")               # (the library window's Play button, as it first opens)
-CASES = ["play", "window", "seek", "episode", "norange", "resume", "pictures", "web", "longhead"]
+CASES = ["play", "window", "seek", "whole", "episode", "norange", "resume", "pictures", "web", "longhead"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -105,6 +110,7 @@ class Jellyfin(threading.Thread):
         self.port = self.sock.getsockname()[1]
         self.log = []
         self.ranges = True              # (False: Range passed over, the whole sent)
+        self.ticks = True               # (False: a song's StartTimeTicks passed over, its Range taken)
         self.pictures = False           # (the items' pictures: a JPEG, left red and right blue)
         self.padhead = 0                # (the longhead case: each answer's head padded to this many bytes)
         self.jpeg = b""
@@ -145,7 +151,7 @@ class Jellyfin(threading.Thread):
             if not m or ("ApiKey=" + KEY) not in m.group(2) or m.group(1) not in SONGS:
                 return 401, "text/plain", b"no"
             t = re.search(r"StartTimeTicks=(\d+)", m.group(2))
-            if not t:
+            if not t or not self.ticks:
                 return 200, "audio/mpeg", self.mp3
             # (from that place: the CBR file's bytes a second, at a frame's
             # start as the decoder finds it again)
@@ -190,7 +196,8 @@ class Jellyfin(threading.Thread):
             r = re.search(r"(?im)^range: (.*?)\s*$", head)
             self.log.append(line + (" [range %s]" % r.group(1) if r else ""))
             more = ""
-            if path.startswith("/ep.mp3"):
+            if path.startswith("/ep.mp3") or (path.startswith("/Audio/") and not self.ticks and
+                                              ("ApiKey=" + KEY) in path):
                 status, kind, body, more = self.episode(head)
             elif "/Images/Primary" in path and self.jpeg:
                 status, kind, body = 200, "image/jpeg", self.jpeg
@@ -236,12 +243,13 @@ def run(work, case, spec):
     shutil.copy(os.path.join(bin_dir, "library.ovl"), os.path.join(hd, "library.ovl"))  # (the episodes' places too)
     shutil.copy(os.path.join(HERE, "build", "LAUNCH.PRG"), hd)
     wav, mp3 = os.path.join(w, "tone.wav"), os.path.join(w, "tone.mp3")
-    secs = SEEKSECS if case in ("seek", "episode", "norange", "resume", "web") else SECS
+    secs = SEEKSECS if case in ("seek", "whole", "episode", "norange", "resume", "web") else SECS
     subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", wav, "synth", str(secs), "sine", "1000",
                     "sine", "1500", "remix", "1", "2", "gain", "-6"], check=True)
     subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "192", "--cbr", wav, mp3], check=True)
     jf = Jellyfin(open(mp3, "rb").read())
     jf.ranges = case != "norange"
+    jf.ticks = case != "whole"
     jf.padhead = 3900 if longhead else 0
     if case in ("pictures", "window", "web"):
         # (the window case too: the song played from it shows its album's
@@ -272,10 +280,10 @@ def run(work, case, spec):
             fh.write("#EXTM3U\r\n#EXTIMG:http://127.0.0.1:%d/Items/%s/Images/Primary?format=Jpg\r\n"
                      "#EXTINF:%d,Test Card - Track 1\r\n"
                      "http://127.0.0.1:%d/ep.mp3\r\n" % (jf.port, ALBUM, secs, jf.port))
-    elif case in ("play", "seek"):
+    elif case in ("play", "seek", "whole"):
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
             fh.write("#EXTM3U\r\n")
-            for k, s in enumerate(SONGS[:1] if case == "seek" else SONGS):
+            for k, s in enumerate(SONGS[:1] if case in ("seek", "whole") else SONGS):
                 fh.write("#EXTINF:%d,Test Card - Song %d\r\njellyfin:%s\r\n" % (secs, k + 1, s))
     with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
         fh.write(("C:\\LIB.M3U" if case not in ("window", "pictures") else "") + "\r\n")
@@ -370,7 +378,7 @@ def run(work, case, spec):
                 xdo("mousemove", "--window", win[0], *PLAY_AT)
                 time.sleep(0.5)
                 xdo("click", "1")
-        moves = case in ("seek", "episode", "norange", "web")
+        moves = case in ("seek", "whole", "episode", "norange", "web")
         if not moves and case != "resume":
             cmd(fifo, "hatari-shortcut", "recsound")
         played = wait_line(log, said, 120)
@@ -443,7 +451,7 @@ def run(work, case, spec):
             got_ms = int(line[0].split("\t")[1]) if line else -1
             ok = ok and len(streams) == 1 and asked and abs(asked[0] - rate * 12) <= rate // 10 and \
                 p_ms >= 14000 and abs(got_ms - p_ms) <= 1
-        elif case in ("episode", "norange", "web"):
+        elif case in ("whole", "episode", "norange", "web"):
             asked = [int(b) for r in streams for b in re.findall(r"\[range bytes=(\d+)-\]", r)]
             w_ms = int(went.split()[3]) if went else -1
             p_ms = int(paused.split()[3]) if paused else -1
@@ -457,6 +465,14 @@ def run(work, case, spec):
                     abs(asked[0] - rate * w_ms // 1000) <= rate // 10 and \
                     abs(asked[1] - rate * p_ms // 1000) <= rate // 10 and p_ms >= w_ms + 500 and \
                     plays and "Test Card - Track 1" in plays[0] and bool(pic) and "a whole file at a web address" in elog
+            elif case == "whole":
+                # (the first answer whole, from its start; Right: the place
+                # asked by its time, the whole again, then by its bytes; Play
+                # after Pause by its bytes at once: four answers, two ranges)
+                ok = ok and len(streams) == 4 and len(asked) == 2 and 10000 <= w_ms <= 16000 and \
+                    abs(asked[0] - rate * w_ms // 1000) <= rate // 10 and \
+                    abs(asked[1] - rate * p_ms // 1000) <= rate // 10 and p_ms >= w_ms + 500 and \
+                    "asked by its bytes" in elog
             elif case == "episode":
                 # (half a second on at least: Hatari's network is slow to
                 # fill the queue after the Range, so the 3 s before Space
