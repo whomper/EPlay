@@ -21,6 +21,7 @@ int libh_is_open(void);
    library window's (handled) */
 int libh_message(short *msg);
 int libh_key(const AEVENT *ev);
+void libh_quitting(void);	/* (EPlay quits: the window's place kept, open) */
 int libh_button(const AEVENT *ev, void (*idle)(void), void (*msg)(short *m));
 /* a turn's background work: the rows it waits for fetched */
 void libh_step(void);

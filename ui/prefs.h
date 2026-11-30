@@ -71,6 +71,12 @@ void settings_set_window(short x, short y, short w, short h);
    by settings_flush: 1 with it, 0 with none kept */
 int settings_miniwindow(short *x, short *y);
 void settings_set_miniwindow(short x, short y);
+/* the library window's place and whether it was open at the end
+   (LIBWINDOW=x,y,w,h,open: Erez, 30 Nov 2026), saved by settings_flush:
+   1 with a place, 0 with none kept */
+int settings_libwindow(short *x, short *y, short *w, short *h);
+int settings_libwindow_open(void);
+void settings_set_libwindow(short x, short y, short w, short h, int open);
 void settings_set_mini(int on);
 
 /* the Add files dialog's folder and its last folders (ADDDIR=, FOLDER1=

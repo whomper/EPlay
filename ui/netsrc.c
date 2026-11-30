@@ -188,8 +188,9 @@ static int ask(char *u, char *err, int n)
 			return 0;
 		}
 		if (h > 0) {
-			elog("the station: answered %d in %lu ms, %s%s%s", hd.status, pf_ms() - t0,
-			     hd.type[0] ? hd.type : "no type", hd.metaint ? ", titles" : "", hd.chunked ? ", chunked" : "");
+			elog("the station: answered %d in %lu ms, %s%s%s, %ld bytes", hd.status, pf_ms() - t0,
+			     hd.type[0] ? hd.type : "no type", hd.metaint ? ", titles" : "", hd.chunked ? ", chunked" : "",
+			     hd.length);
 			break;
 		}
 		if (got >= HEAD_MAX) {

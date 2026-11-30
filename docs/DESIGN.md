@@ -3677,3 +3677,39 @@ A request's head (libhost's h_http and get_once, sart's fetch) is read until it 
 though the buffer held a whole head and the body's start. A real Jellyfin on Erez's LAN answered
 so (29 Nov 2026: "The server didn't answer: no answer"); lib_test.py longhead pads the
 stand-in's heads to 3.9 KB, sent with the body at once: 1.63 fails it, 1.64 passes.
+
+## The library after 1.64: seeks a server passes over, the double click, the window's place (30 Nov 2026)
+
+Three faults and wishes from Erez on 1.64, 30 Nov 2026:
+- in a library song, the position bar, the 10-second buttons and Play after Pause started it
+  again from its start;
+- a double click in the library window did nothing;
+- the window's place, its size and whether it was open should be kept.
+
+**Seeks a server passes over.** A Jellyfin that streams a song's file as it is (not made anew)
+passes over StartTimeTicks and sends the whole file; EPlay showed the time asked over the sound
+from the start. play.c's net_reopen now compares the answer with the first one. A place asked
+that comes back with the first answer's length (net_whole) is the whole file again: EPlay asks
+again by the place's bytes (Range, at the file's bytes a second, as an episode's), and so for
+the rest of that song (net_bytes). A 200 to that Range plays the whole, as for an episode. An
+answer with no length (a stream made as it goes) is left as before. The station's "answered"
+line in the log now gives the answer's length. lib_test.py whole: a stand-in that passes over
+StartTimeTicks and takes Range.
+
+**The double click.** EPlay asks the AES for one click (click.h), so under TOS a double click
+came to the library window as two presses, each counted as one. libhost.c now times the second
+press as the list does (press_double, press_track). Each press is still done on the press; a
+second press is a row's alone. A double click, like Return, does the row's default, as its
+button would (Erez, 30 Nov 2026):
+- an artist, an album, a playlist or a podcast opens;
+- a song or an episode plays, as Play does (until then a song was added).
+
+lib_test.py dblclick double clicks the artist, its album and its first song: 1.63's build plays
+nothing, the fix plays the song. test_libwin.c sends a double click as the host does: a press,
+then the second.
+
+**The window's place.** `LIBWINDOW=x,y,w,h,open` in EPLAY.INF is kept when the library window
+is closed (open 0) and when EPlay quits (open 1), and written only when it changed (6.1). The
+window opens there if that place is still on the desk, else at the desk's right as before. One
+open at the end opens again as EPlay starts. lib_test.py keep: `LIBWINDOW=39,64,400,300,1`
+opens the window there as EPlay starts, and Control+Q writes the same place back.

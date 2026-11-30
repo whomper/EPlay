@@ -856,6 +856,18 @@ int libh_open(void)
 		bh = desk_h;
 	x = (short)(desk_x + desk_w - bw);	/* (beside EPlay: the desk's right) */
 	y = desk_y;
+	{
+		/* (where it was last, its size too, if that is still on the
+		   desk: Erez, 30 Nov 2026) */
+		short sx, sy, sw, sh;
+		if (settings_libwindow(&sx, &sy, &sw, &sh) && sw <= desk_w && sh <= desk_h && sx >= desk_x &&
+		    sy >= desk_y && sx + sw <= desk_x + desk_w && sy + sh <= desk_y + desk_h) {
+			x = sx;
+			y = sy;
+			bw = sw;
+			bh = sh;
+		}
+	}
 	pending = 0;
 	lw = wind_create(LKIND, desk_x, desk_y, desk_w, desk_h);
 	if (lw <= 0) {
@@ -867,12 +879,34 @@ int libh_open(void)
 	x = wind_x8(LKIND, x, y, bw, bh);
 	wind_open(lw, x, y, bw, bh);
 	wind_get(lw, WF_WORKXYWH, &work.x, &work.y, &work.w, &work.h);
+	{
+		char l[64];
+		snprintf(l, sizeof(l), "EPLAY library window %d %d %d %d\n", x, y, bw, bh);
+		nf_debug(l);		/* (the rigs') */
+	}
 	L->sized(work.w, work.h);
 	return 1;
 }
 
+/* the window's place kept for EPLAY.INF, and whether it is open: at a
+   close (closed) and as EPlay quits (open still) */
+static void keep_place(int open)
+{
+	short x, y, w, h;
+	if (lw <= 0)
+		return;
+	wind_get(lw, WF_CURRXYWH, &x, &y, &w, &h);
+	settings_set_libwindow(x, y, w, h, open);
+}
+
+void libh_quitting(void)
+{
+	keep_place(1);
+}
+
 void libh_close(void)
 {
+	keep_place(0);
 	if (lw > 0) {
 		wind_close(lw);
 		wind_delete(lw);

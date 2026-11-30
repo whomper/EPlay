@@ -329,20 +329,28 @@ static void t_paging(void)
 	ok("paging: to the end, the slider, a row at a time");
 }
 
+/* a double click as the host hands it over: the press (a row picked),
+   then the second press, timed by the host (libhost.c) */
+static void dbl(short x, short y)
+{
+	L->click(x, y, 1, 0);
+	L->click(x, y, 2, 0);
+}
+
 static void t_open_play(void)
 {
 	int y;
 	paint();
 	y = row_y("MusicArtist 003");
 	check("row 3 drawn", y >= 0);
-	L->click(40, (short)y, 2, 0);
+	dbl(40, (short)y);
 	settle();
 	check("an artist opened", shows("Artists  \xAF  MusicArtist 003  \xAF  all 3"));
 	check("its albums asked for", strstr(last_path, "AlbumArtistIds=00000000000000000000000000000003") != 0);
 	check("Back drawn", shows("\xAE Back"));
 	y = row_y("MusicAlbum 001");
 	set_calls = set_total = 0;
-	L->click(40, (short)y, 2, 0);
+	dbl(40, (short)y);
 	settle();
 	/* (Erez, 29 Nov 2026: a double click on an album opens it, its songs listed) */
 	check("an album opened, not played", set_calls == 0 &&
@@ -398,8 +406,8 @@ static void t_open_play(void)
 	settle();
 	check("Open on an album", shows("MusicAlbum 002  \xAF  all 120") && shows("Audio 000"));
 	set_calls = set_total = 0;
-	L->click(40, (short)row_y("Audio 004"), 2, 0);
-	check("a song added, not replaced", set_calls == 1 && set_total == 1 && set_replace_first == 0 &&
+	dbl(40, (short)row_y("Audio 004"));
+	check("a song played, as Play does", set_calls == 1 && set_total == 1 && set_replace_first == 1 &&
 						   !strcmp(set_first, "jellyfin:03000000000000000000000000000004"));
 	key(27, 1);
 	settle();
@@ -407,7 +415,7 @@ static void t_open_play(void)
 	L->click(8 + 4, (short)(row_y("\xAE Back") + 2), 1, 0);
 	settle();
 	check("Back to the tab", shows("Artists  \xAF  all 130"));
-	ok("double clicks: an artist and an album opened, a song added; Play, Open, Back, Esc");
+	ok("double clicks: an artist and an album opened, a song played; Play, Open, Back, Esc");
 }
 
 static void t_tabs_find(void)
@@ -436,7 +444,7 @@ static void t_tabs_find(void)
 	settle();
 	check("the Playlists tab", shows("Playlists  \xAF  all 2") && shows("12 songs"));
 	set_calls = set_total = 0;
-	L->click(40, (short)row_y("Playlist 001"), 2, 0);
+	dbl(40, (short)row_y("Playlist 001"));
 	settle();
 	check("a playlist opened", set_calls == 0 && shows("Playlist 001  \xAF  all"));
 	check("from the playlist", strstr(last_path, "/Playlists/02000000000000000000000000000001/Items") != 0);
@@ -548,14 +556,14 @@ static void t_podcasts(void)
 	check("an address subscribed to, written", n_shows > 0 && strstr(f_shows, "https://feed.test/rss\t0\t"));
 	check("its row", shows("https://feed.test/rss"));
 	set_calls = set_total = 0;
-	L->click(40, (short)row_y("https://feed.test/rss"), 2, 0);
+	dbl(40, (short)row_y("https://feed.test/rss"));
 	settle();
 	check("opened: its feed read", strstr(last_fetch, "https://feed.test/rss") != 0);
 	check("its MP3 episodes, the video left out", shows("Episode 2") && shows("Episode 1") && !shows("A video"));
 	check("new, its day, its length", shows("new \xFA 27 Nov 2026 \xFA 58:10"));
 	check("its title and newest day kept", strstr(f_shows, "\t20784\tRetro Talk") != 0);
-	L->click(40, (short)row_y("Episode 2"), 2, 0);
-	check("an episode added, not played", set_calls == 1 && set_replace_first == 0 &&
+	dbl(40, (short)row_y("Episode 2"));
+	check("an episode played, as Play does", set_calls == 1 && set_replace_first == 1 &&
 						   !strcmp(set_first, "podcast:https://cdn.test/e2.mp3"));
 	paint();
 	for (r = 0; r < 64 && !strstr(screen[r], "|Played"); r++)
@@ -579,7 +587,7 @@ static void t_podcasts(void)
 	check("a name searched for", strstr(last_fetch, "gpodder.net/search.json?q=retro") != 0);
 	check("one found (an ftp one and one with no address left out)", shows("Found One") && !shows("Not one") &&
 										 !shows("No address"));
-	L->click(40, (short)row_y("Found One"), 2, 0);
+	dbl(40, (short)row_y("Found One"));
 	settle();
 	check("subscribed to from the search", strstr(f_shows, "https://found.test/feed") && shows("Found One") &&
 							shows("Retro Talk"));
@@ -588,7 +596,7 @@ static void t_podcasts(void)
 	settle();
 	check("Del: unsubscribed", !strstr(f_shows, "feed.test/rss") && !shows("Retro Talk") && shows("Found One"));
 	fail_now = 1;
-	L->click(40, (short)row_y("Found One"), 2, 0);
+	dbl(40, (short)row_y("Found One"));
 	settle();
 	check("a feed that doesn't come", shows("feed didn't come: no route"));
 	fail_now = 0;

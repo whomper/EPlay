@@ -36,6 +36,7 @@ static char add_dir[FP_PATH], recent[FP_RECENT][FP_PATH];	/* the Add files dialo
 static int recent_dirty;
 static int mini, mini_saved;		/* the mini player (View > Mini player), saved at the end */
 static short win[4], win_saved[4];	/* the window's place (WINDOW=x,y,w,h; D43): 0 wide, none */
+static short lwin[5], lwin_saved[5];	/* the library window's (LIBWINDOW=x,y,w,h,open; Erez, 30 Nov 2026): [2] 0 none */
 static short mwin[3], mwin_saved[3];	/* the mini player's own (MINIWINDOW=x,y; Erez, 21 Nov 2026): [2] 1 when kept */
 static int log_on;			/* LOG=: Options > Write a log (guidelines 6.5): off until ticked */
 static char gsdslow[12];		/* GSDSLOW=: the version whose synth on the DSP this 68030 couldn't keep up with */
@@ -197,6 +198,21 @@ void settings_load(void)
 		if (k == 4 && a[2] > 0 && a[3] > 0)
 			for (i = 0; i < 4; i++)
 				win[i] = win_saved[i] = (short)a[i];
+	}
+	if (inf_get(inf, inf_n, "LIBWINDOW", v, sizeof(v))) {
+		long a[5];
+		char *p = v, *e;
+		int i, k = 0;
+		for (i = 0; i < 5; i++) {
+			a[i] = strtol(p, &e, 10);
+			if (e == p)
+				break;
+			k++;
+			p = *e == ',' ? e + 1 : e;
+		}
+		if (k == 5 && a[2] > 0 && a[3] > 0)
+			for (i = 0; i < 5; i++)
+				lwin[i] = lwin_saved[i] = (short)a[i];
 	}
 	if (inf_get(inf, inf_n, "MINIWINDOW", v, sizeof(v))) {
 		char *e;
@@ -406,6 +422,15 @@ static void save_in(void)
 			return;
 		memcpy(inf3, inf2, (size_t)n);
 	}
+	if (lwin[2] > 0) {
+		static const char lwnote[] = "; The library window's place: x,y,width,height, and 1 if it was open at the end\r\n";
+		char ws[40];
+		snprintf(ws, sizeof(ws), "%d,%d,%d,%d,%d", lwin[0], lwin[1], lwin[2], lwin[3], lwin[4]);
+		n = inf_set(inf3, n, "LIBWINDOW", ws, lwnote, inf2, INF_MAX);
+		if (n < 0)
+			return;
+		memcpy(inf3, inf2, (size_t)n);
+	}
 	if (mwin[2]) {
 		static const char mwnote[] = "; The mini player's place: x,y (its own, apart from the full window's)\r\n";
 		char ws[24];
@@ -534,6 +559,7 @@ static void save_in(void)
 	mini_saved = mini;
 	memcpy(win_saved, win, sizeof(win));
 	memcpy(mwin_saved, mwin, sizeof(mwin));
+	memcpy(lwin_saved, lwin, sizeof(lwin));
 	shuffle_saved = shuffle;
 	repeat_saved = repeat;
 	gateway_saved = gateway;
@@ -815,6 +841,7 @@ void settings_set_volume(int v)
 void settings_flush(void)
 {
 	if (volume != volume_saved || mini != mini_saved || memcmp(win, win_saved, sizeof(win)) || memcmp(mwin, mwin_saved, sizeof(mwin)) || recent_dirty ||
+	    memcmp(lwin, lwin_saved, sizeof(lwin)) ||
 	    shuffle != shuffle_saved ||
 	    repeat != repeat_saved || gateway != gateway_saved || urls_dirty || gate_dirty)
 		save();
@@ -860,6 +887,31 @@ void settings_set_miniwindow(short x, short y)
 	mwin[0] = x;
 	mwin[1] = y;
 	mwin[2] = 1;
+}
+
+int settings_libwindow(short *x, short *y, short *w, short *h)
+{
+	if (lwin[2] <= 0)
+		return 0;
+	*x = lwin[0];
+	*y = lwin[1];
+	*w = lwin[2];
+	*h = lwin[3];
+	return 1;
+}
+
+int settings_libwindow_open(void)
+{
+	return lwin[2] > 0 && lwin[4] == 1;
+}
+
+void settings_set_libwindow(short x, short y, short w, short h, int open)
+{
+	lwin[0] = x;
+	lwin[1] = y;
+	lwin[2] = w;
+	lwin[3] = h;
+	lwin[4] = (short)(open != 0);
 }
 
 void settings_set_window(short x, short y, short w, short h)

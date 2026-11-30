@@ -26,6 +26,9 @@ Cases:
           artist (opened), its album (opened, its songs listed), its first
           song (played): each row's default (Erez, 30 Nov 2026: under TOS
           the window's double click did nothing)
+  keep    LIBWINDOW=39,64,400,300,1 in EPLAY.INF: the library window opens
+          as EPlay starts, there and that size (Erez, 30 Nov 2026), and
+          Control+Q writes the same place back, open
   seek    a 30 s library song: Right 3 s in (10 s on) asks the stand-in for
           the song from there (StartTimeTicks), the time shown going on
           from it; Space pauses, Space again asks for it from where it
@@ -92,7 +95,7 @@ def key(fifo, code):
 
 PLAY_AT = ("432", "385")
 ROW1_AT = ("200", "122")               # (the window's first row, as it first opens)               # (the library window's Play button, as it first opens)
-CASES = ["play", "window", "dblclick", "seek", "whole", "episode", "norange", "resume", "pictures", "web", "longhead"]
+CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "episode", "norange", "resume", "pictures", "web", "longhead"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -270,7 +273,8 @@ def run(work, case, spec):
     jf.start()
     with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
         fh.write("LIBRARY=1\r\nLIBSERVER=http://127.0.0.1:%d\r\nLIBUSER=listener\r\nLIBUID=%s\r\nLIBKEY=%s\r\n"
-                 "LIBDEVICE=atari-rig\r\nLIBKBPS=192\r\nLOG=1\r\nWINDOW=87,89,472,251\r\n\r\n" % (jf.port, UID, KEY))
+                 "LIBDEVICE=atari-rig\r\nLIBKBPS=192\r\nLOG=1\r\nWINDOW=87,89,472,251\r\n%s\r\n" % (
+                     jf.port, UID, KEY, "LIBWINDOW=39,64,400,300,1\r\n" if case == "keep" else ""))
     ep_url = "http://127.0.0.1:%d/ep.mp3" % jf.port
     if case == "resume":
         with open(os.path.join(hd, "PODHEARD.TXT"), "w", newline="") as fh:
@@ -291,7 +295,7 @@ def run(work, case, spec):
             for k, s in enumerate(SONGS[:1] if case in ("seek", "whole") else SONGS):
                 fh.write("#EXTINF:%d,Test Card - Song %d\r\njellyfin:%s\r\n" % (secs, k + 1, s))
     with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
-        fh.write(("C:\\LIB.M3U" if case not in ("window", "dblclick", "pictures") else "") + "\r\n")
+        fh.write(("C:\\LIB.M3U" if case not in ("window", "dblclick", "keep", "pictures") else "") + "\r\n")
     natfeats(hd)
     m = machines.Machine(spec, hd)
     net = m.network(40000)
@@ -315,6 +319,20 @@ def run(work, case, spec):
     try:
         if not wait_line(log, lambda l: l.startswith("LAUNCH shel_write"), 120):
             return False, m.describe(), "the launcher never ran"
+        if case == "keep":
+            opened = wait_line(log, lambda l: l.startswith("EPLAY library window"), 60) or ""
+            time.sleep(3)
+            cmd(fifo, "hatari-shortcut", "screenshot")
+            cmd(fifo, "hatari-event", "keydown", "0x1d")
+            cmd(fifo, "hatari-event", "keypress", "0x10")      # Control+Q
+            cmd(fifo, "hatari-event", "keyup", "0x1d")
+            wait_line(log, lambda l: l.startswith("LOG quit: out of the AES"), 30)
+            time.sleep(1)
+            inf = open(machines.ci_path(hd, "EPLAY.INF"), errors="replace").read()
+            kept = re.findall(r"(?m)^LIBWINDOW=(.*?)\s*$", inf)
+            ok = opened.split()[3:7] == ["39", "64", "400", "300"] and kept == ["39,64,400,300,1"]
+            return ok, m.describe(), "opened at start: %s; EPLAY.INF after the quit: LIBWINDOW=%s" % (
+                opened.strip() or "no library window", kept)
         if case in ("window", "dblclick", "pictures"):
             def xdo(*a):
                 return subprocess.run(["xdotool", *a], env=env, capture_output=True, text=True).stdout

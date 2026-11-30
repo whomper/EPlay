@@ -2826,6 +2826,8 @@ int app_main(void)
 		status("No external clock: the Falcon's own rates.");
 	}
 	crash_offer("EPlay", "in EPlay's folder");
+	if (settings_libwindow_open())
+		libh_open();		/* (open at the end before: where it was, Erez, 30 Nov 2026) */
 	{
 		const char *cmd = av_command();	/* started with files */
 		if (*cmd)
@@ -2869,6 +2871,7 @@ int app_main(void)
 	else
 		quit_step("the sound stopped, the DSP and the matrix given back");
 	remember_place();
+	libh_quitting();		/* (the library window's place, open) */
 	settings_flush();		/* (the volume, if it changed) */
 	quit_step("settings saved");
 	if (wh > 0) {
