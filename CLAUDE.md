@@ -65,7 +65,7 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
      of ST:mono), TT:ttmed, MiNT + XaAES (`--machine tt`), one boot with NatFeats off folded into
      one of them; EPlay has no accessory. The other rows run only when the change touches what they
      test, the report naming the trigger (the FireBee stand-in for the ColdFire build, the network
-     paths for network code or TLS.OVL, Falcon:65536 and TT:ttlow for drawing or colours, the
+     paths for network code or TLS.OVL, Falcon:65536 for drawing or colours; not TT:ttlow, as EPlay needs a screen 640 pixels wide, the
      68060 and ext2 for 68030-specific code, the overlays or file access); in doubt, the row runs.
      One boot per rig per configuration, a second only to confirm a failure; a long rig once, and
      only when its code changes (AERA-Atari 2bbd3ef); nothing re-run for a docs or rig commit;
