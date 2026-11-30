@@ -12,7 +12,7 @@ does on the emulator's console (nf_debug), which the rig follows.
 
     make && python3 play_test.py WORK [CASE...] [MACHINE...]
 
-The cases: wav, wavvol, aiff, aiff24, wav22, mp3, mp3long, vbr, fsel, auto, aiff44, settings, keys, selall, list, m3u, tree, repeat, shuffle, save, mini, addplay, wavrg, wavrgup, mp3rg, vgm, vgz, vgmsn, vgmopn, vgmmd, vgmopl, vgmopl3, vgmopl3late, vgmlow, midsyn, wavlow (the TT and STE alone), stall, firstrun, quitlog, logasgo, quit (and many, manym3u, manytree); all but the many ones by default. The machines: Erez's configuration by default
+The cases: wav, wavvol, aiff, aiff24, wav22, mp3, mp3long, vbr, fsel, auto, aiff44, settings, keys, selall, list, m3u, tree, repeat, shuffle, save, mini, addplay, wavrg, wavrgup, mp3rg, vgm, vgz, vgmsn, vgmopn, vgmmd, vgmopl, vgmopl3, vgmopl3late, vgmlow, midsyn, wavlow (the TT and STE alone), adpcm, adpcm44 (not the STE), adpcmlow (the STE alone), stall, firstrun, quitlog, logasgo, quit (and many, manym3u, manytree); all but the many ones by default. The machines: Erez's configuration by default
 (machines.ERZ_MACHINE, Falcon-4:256 with NVDI; on EmuTOS without NVDI here, a
 stand-in: the hub's, 10 Nov 2026); Falcon (with the DFB1) when named, once a week (the
 hub's test matrix, 7 Nov 2026: it never found what Falcon-4 missed). Each case leaves
@@ -49,6 +49,14 @@ CASES = {
     # down (the codec's attenuation, 8 steps of 1.5 dB)
     "wavvol": ("TONE.WAV", ["-r", "24585", "-c", "2", "-b", "16"], None, 24585, (1000, 1500), 3),
     "aiff": ("TONE.AIF", ["-r", "32780", "-c", "1", "-b", "16"], None, 32780, (1000, 1000), 3),
+    # IMA ADPCM, as samplers write WAVs (Erez, 30 Nov 2026): decoded as it
+    # is read; at a rate the DMA plays, and at 44.1 kHz, resampled
+    "adpcm": ("TONE.WAV", ["-r", "24585", "-c", "2", "-e", "ima-adpcm"], None, 24585, (1000, 1500), 3),
+    "adpcm44": ("T44.WAV", ["-r", "44100", "-c", "1", "-e", "ima-adpcm"], None, 49170, (1000, 1000), 6),
+    # (the STE's 68000 decodes some 19,000 samples a second beside its
+    # tick: mono at 12.5 kHz, the STE's own rate, there alone; the two above
+    # skipped there)
+    "adpcmlow": ("TONE.WAV", ["-r", "12517", "-c", "1", "-e", "ima-adpcm"], None, 12517, (1000, 1000), 3),
     # 24 bits, stereo, ten seconds at a rate the DMA plays as it is (Erez's
     # 24-bit AIFF at 44.1 kHz on the FDI's clock, 3 Nov 2026: 330 underruns
     # in 6 s, the first at 0.86 s)
@@ -224,7 +232,7 @@ CASES["keys"] = ("K1.WAV", ["-r", "24585", "-c", "2", "-b", "16"], None, 24585, 
 # one playing stopped (none left)
 CASES["selall"] = CASES["keys"]
 # the cases' eplay.inf
-INFS = {"quitlog": "LOG=1\r\n\r\n", "logasgo": "LOG=1\r\n\r\n", "stall": "STALLAT=2000\r\n\r\n", "vgmlow": "VGMLOW=2048\r\n\r\n", "wavlow": "DMA8LOW=0\r\n\r\n", "repeat": "REPEAT=ALL\r\n\r\n", "shuffle": "SHUFFLE=1\r\n\r\n", "aiff44": "OUTPUT=DSP\r\n\r\n", "auto": "QLATE=0\r\n\r\n", "wavvol": "VOLUME=8\r\n\r\n", "mini": "MINI=1\r\n\r\n",
+INFS = {"quitlog": "LOG=1\r\n\r\n", "logasgo": "LOG=1\r\n\r\n", "stall": "STALLAT=2000\r\n\r\n", "vgmlow": "VGMLOW=2048\r\n\r\n", "wavlow": "DMA8LOW=0\r\n\r\n", "repeat": "REPEAT=ALL\r\n\r\n", "shuffle": "SHUFFLE=1\r\n\r\n", "aiff44": "OUTPUT=DSP\r\n\r\n", "adpcm44": "OUTPUT=DSP\r\n\r\n", "auto": "QLATE=0\r\n\r\n", "wavvol": "VOLUME=8\r\n\r\n", "mini": "MINI=1\r\n\r\n",
         "miniwav": "MINI=1\r\n\r\n"}
 # the mini player (eplay.inf's MINI=1): the bar alone, playing as ever
 CASES["mini"] = CASES["mp3"]
@@ -498,7 +506,7 @@ def tone(x, rate):
     return best, 2 * bp / n / total
 
 
-RESAMPLED = {"wav22", "aiff44", "settings", "vgmsn", "midsyn"}       # (and every MP3; the SN76489 the DSP's)
+RESAMPLED = {"wav22", "aiff44", "adpcm44", "adpcmlow", "settings", "vgmsn", "midsyn"}       # (and every MP3; the SN76489 the DSP's)
 # wav's level when its own run recorded nothing (excused: Hatari's DMA on
 # a silent track) or didn't run: the tone's own, sox's sine at -6 dB
 # (0.501 of full scale, its RMS that over the square root of 2). Hatari
@@ -679,6 +687,13 @@ def no_dsp(spec):
 
 
 def run(work, case, spec):
+    if spec.startswith("STE") and case in ("adpcm", "adpcm44"):
+        # (IMA ADPCM past what the STE's 68000 decodes beside its tick: adpcmlow there)
+        SKIPS.append("%s: past the STE's 68000 (adpcmlow plays there)" % case)
+        return True, "STE", "skipped: past the STE's 68000 (adpcmlow plays there)"
+    if case == "adpcmlow" and not spec.startswith("STE"):
+        SKIPS.append("adpcmlow: the STE's (adpcm and adpcm44 elsewhere)")
+        return True, spec, "skipped: the STE's (adpcm and adpcm44 here)"
     w = os.path.join(work, spec.replace(":", "-") + "-" + case)
     shutil.rmtree(w, ignore_errors=True)
     hd = os.path.join(w, "hd")

@@ -20,12 +20,28 @@ typedef struct {
 	int sign8;		/* 8-bit samples are signed (AIFF) */
 	long data;		/* where the samples start in the file */
 	long frames;		/* how many frames */
+	/* IMA ADPCM (a WAV's format 0x11, as samplers write: 30 Nov 2026):
+	   bits, big and bytes are then the samples' as pcm_adpcm_block makes
+	   them, 16-bit big-endian; the file holds blocks of align bytes, each
+	   spb frames (the last block may be short) */
+	int adpcm;
+	int align;
+	int spb;
 } PCMFMT;
 
 /* the format from the file's first n bytes (n >= 12; up to 4 KB looked
-   at): 1 and f filled, 0 if it isn't a WAV or AIFF EPlay plays (PCM
-   only: 8, 16, 24 or 32 bits, mono or stereo), with why in *why */
+   at): 1 and f filled, 0 if it isn't a WAV or AIFF EPlay plays (PCM:
+   8, 16, 24 or 32 bits; or a WAV's IMA ADPCM; mono or stereo), with why
+   in *why */
 int pcm_probe(const unsigned char *p, long n, PCMFMT *f, const char **why);
+
+/* an IMA ADPCM block of n bytes (n <= f->align; a short last one too)
+   into out as 16-bit frames (f->channels words each, in the machine's
+   own order: big-endian on the Atari, as f->big says): the frames made, 0 for a block too short to hold any.
+   Each sample a look-up in two tables made at the first call (89 x 16:
+   the difference and the next step), bit for bit as the IMA's own
+   arithmetic */
+long pcm_adpcm_block(const PCMFMT *f, const unsigned char *in, long n, short *out);
 
 /* n frames of f's samples from src into dst as 16-bit stereo frames
    (dst holds n * 2 shorts): 8 bits made 16, 24 and 32 cut to 16, mono

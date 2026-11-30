@@ -23,4 +23,13 @@ for c in 1 2; do
 	sox -D "$d/u8_$c.wav" -t raw -e signed-integer -b 16 -c 2 -L "$d/u8_$c.raw"
 	"$TEST" "$d/u8_$c.wav" "$d/u8_$c.raw" 22050 $c 8 || fail=1
 done
+# IMA ADPCM WAVs (as samplers write them): mono and stereo, a length that
+# leaves the last block short; sox's decoding of each, bit for bit
+for spec in "44100 1 0.5" "44100 2 0.5" "22050 2 0.37" "48000 1 0.21"; do
+	set -- $spec
+	f="$d/ima_$1_$2.wav"
+	sox -D "$d/src.wav" -r "$1" -c "$2" -e ima-adpcm "$f" trim 0 "$3"
+	sox -D "$f" -t raw -e signed-integer -b 16 -c 2 -L "$f.raw"
+	"$TEST" "$f" "$f.raw" "$1" "$2" 16 || fail=1
+done
 exit $fail

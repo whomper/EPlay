@@ -2,8 +2,9 @@
  * Copyright (C) 2026 AERA | Erez Yaary */
 /*
  * pcm.c - WAV and AIFF (pcm.h). A WAV is RIFF: little-endian chunks, "fmt "
- * (format 1, PCM, or 0xFFFE, WAVE_FORMAT_EXTENSIBLE with PCM inside) and
- * "data". An AIFF is big-endian: "COMM" (channels, frames, bits, the
+ * (format 1, PCM, or 0xFFFE, WAVE_FORMAT_EXTENSIBLE with PCM inside; or
+ * 0x11, IMA ADPCM, its blocks decoded as they are read) and "data", with
+ * "fact" (an ADPCM file's frames) before it. An AIFF is big-endian: "COMM" (channels, frames, bits, the
  * rate as an 80-bit float) and "SSND" (an offset, then the samples);
  * AIFC with "NONE" or "twos" too.
  */
@@ -71,9 +72,98 @@ static int fmt_ok(PCMFMT *f, const char **why)
 	return 1;
 }
 
+/* IMA ADPCM (the IMA's 1992 recommendation, as Microsoft's WAV format 0x11
+   holds it): the step sizes and the index's moves */
+static const short ima_step[89] = {
+	7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88,
+	97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658,
+	724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660,
+	4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818,
+	18500, 20350, 22385, 24623, 27086, 29794, 32767
+};
+static const signed char ima_move[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
+
+/* for each step index and nibble: the signed difference, and the next
+   index's row (index x 16: no multiply a sample); the work of a sample's
+   shifts and tests done once */
+static long ima_diff[89 * 16];	/* (long: the largest steps' differences pass 32767) */
+static unsigned short ima_next[89 * 16];
+static int ima_made;
+
+static void ima_make(void)
+{
+	int i, c;
+	for (i = 0; i < 89; i++)
+		for (c = 0; c < 16; c++) {
+			int s = ima_step[i], d = s >> 3, k = i + ima_move[c & 7];
+			if (c & 4)
+				d += s;
+			if (c & 2)
+				d += s >> 1;
+			if (c & 1)
+				d += s >> 2;
+			ima_diff[i * 16 + c] = c & 8 ? -d : d;
+			ima_next[i * 16 + c] = (unsigned short)((k < 0 ? 0 : k > 88 ? 88 : k) * 16);
+		}
+	ima_made = 1;
+}
+
+/* one nibble: the sample out, the row on */
+#define IMA_ONE(nib)                                  \
+	do {                                          \
+		unsigned t_ = row + (nib);            \
+		pred += ima_diff[t_];                 \
+		if (pred > 32767)                     \
+			pred = 32767;                 \
+		else if (pred < -32768)               \
+			pred = -32768;                \
+		row = ima_next[t_];                   \
+		*o = (short)pred;                     \
+		o += ch;                              \
+	} while (0)
+
+long pcm_adpcm_block(const PCMFMT *f, const unsigned char *in, long n, short *out)
+{
+	int ch = f->channels, c;
+	long frames, groups, g, k;
+	if (!ima_made)
+		ima_make();
+	if (n > f->align)
+		n = f->align;
+	if (n < 4 * ch)
+		return 0;
+	frames = (n - 4 * ch) * 2 / ch + 1;	/* (the header's sample, then two a byte) */
+	groups = (frames - 1) / 8;		/* (whole groups: 4 bytes, 8 samples a channel) */
+	for (c = 0; c < ch; c++) {
+		const unsigned char *h = in + 4 * c;
+		long pred = (short)(h[0] | h[1] << 8);
+		unsigned row = (unsigned)(h[2] > 88 ? 88 : h[2]) * 16;
+		const unsigned char *s = in + 4 * ch + 4 * c;	/* (stereo: 4 bytes a channel in turn) */
+		short *o = out + c;
+		*o = (short)pred;
+		o += ch;
+		for (g = 0; g < groups; g++, s += 4 * ch) {
+			unsigned b0 = s[0], b1 = s[1], b2 = s[2], b3 = s[3];
+			IMA_ONE(b0 & 15);
+			IMA_ONE(b0 >> 4);
+			IMA_ONE(b1 & 15);
+			IMA_ONE(b1 >> 4);
+			IMA_ONE(b2 & 15);
+			IMA_ONE(b2 >> 4);
+			IMA_ONE(b3 & 15);
+			IMA_ONE(b3 >> 4);
+		}
+		for (k = 1 + groups * 8; k < frames; k++) {	/* (a short last block's end) */
+			unsigned b = s[(k - 1 - groups * 8) / 2];
+			IMA_ONE((k - 1) & 1 ? b >> 4 : b & 15);
+		}
+	}
+	return frames;
+}
+
 int pcm_probe(const unsigned char *p, long n, PCMFMT *f, const char **why)
 {
-	long at, size;
+	long at, size, fact = -1;
 	int have_fmt = 0;
 
 	memset(f, 0, sizeof(*f));
@@ -92,20 +182,42 @@ int pcm_probe(const unsigned char *p, long n, PCMFMT *f, const char **why)
 				unsigned tag = le16(p + at + 8);
 				if (tag == 0xfffe && size >= 40 && at + 8 + 26 <= n)
 					tag = le16(p + at + 8 + 24);	/* the subformat's GUID starts with it */
-				if (tag != 1) {
-					*why = "it is a compressed WAV (EPlay plays PCM)";
+				if (tag != 1 && tag != 0x11) {
+					*why = "it is a compressed WAV EPlay doesn't read (it reads PCM and IMA ADPCM)";
 					return 0;
 				}
 				f->channels = (int)le16(p + at + 10);
 				f->rate = (long)le32(p + at + 12);
 				f->bits = (int)le16(p + at + 22);
+				if (tag == 0x11) {
+					f->align = (int)le16(p + at + 20);
+					if (f->bits != 4 || f->channels < 1 || f->channels > 2 ||
+					    f->align < 4 * f->channels + 4 || f->align > 16384 || (f->align - 4 * f->channels) % (4 * f->channels)) {
+						*why = "its IMA ADPCM isn't the kind EPlay reads (4 bits, mono or stereo)";
+						return 0;
+					}
+					f->adpcm = 1;
+					f->spb = (f->align - 4 * f->channels) * 2 / f->channels + 1;
+					f->bits = 16;		/* (as it is decoded) */
+					f->big = 1;
+				}
 				have_fmt = 1;
+			} else if (!memcmp(p + at, "fact", 4) && at + 12 <= n && size >= 4) {
+				fact = (long)le32(p + at + 8);
 			} else if (!memcmp(p + at, "data", 4)) {
 				if (!have_fmt || !fmt_ok(f, why))
 					return 0;
 				f->data = at + 8;
 				f->frames = size / f->bytes;
 				f->sign8 = 0;
+				if (f->adpcm) {
+					/* (its frames: fact's, else its blocks', a short last one too) */
+					long rem = size % f->align;
+					f->frames = size / f->align * f->spb +
+						    (rem > 4 * f->channels ? (rem - 4 * f->channels) * 2 / f->channels + 1 : 0);
+					if (fact > 0 && fact <= f->frames)
+						f->frames = fact;
+				}
 				return 1;
 			}
 		}

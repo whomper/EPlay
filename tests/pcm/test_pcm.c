@@ -3,7 +3,9 @@
 /*
  * test_pcm.c - src/pcm.c against sox: each FILE is probed (its rate,
  * channels and bits must be RATE CH BITS) and made 16-bit stereo, and
- * that must equal RAW, sox's own 16-bit stereo of it (no dither).
+ * that must equal RAW, sox's own 16-bit stereo of it (no dither). An IMA
+ * ADPCM WAV's blocks are decoded first (pcm_adpcm_block), as play.c reads
+ * them, then made stereo: sox's decoding, bit for bit.
  *
  *     test_pcm FILE RAW RATE CH BITS
  */
@@ -15,7 +17,7 @@
 int main(int argc, char **argv)
 {
 	static unsigned char buf[8 << 20], raw[8 << 20];
-	static short out[4 << 20], wide[16 << 20];
+	static short out[4 << 20], wide[16 << 20], dec[4 << 20];
 	PCMFMT f;
 	const char *why;
 	FILE *fp;
@@ -38,9 +40,32 @@ int main(int argc, char **argv)
 		       argv[3], argv[4], argv[5]);
 		return 1;
 	}
-	if (f.frames * 4 != nr) {
+	/* (an ADPCM file's frames are fact's, its own length: sox decodes the
+	   last block whole, its padding too) */
+	if (f.adpcm ? f.frames * 4 > nr || nr / 4 - f.frames >= f.spb : f.frames * 4 != nr) {
 		printf("%s: %ld frames, sox has %ld\n", argv[1], f.frames, nr / 4);
 		return 1;
+	}
+	if (f.adpcm) {
+		/* (its blocks decoded in turn, the last one short; then the
+		   samples as the queue holds them, the machine's own order) */
+		static const unsigned short one = 1;
+		const unsigned char *src = buf + f.data;
+		long got = 0, left = n - f.data;
+		while (got < f.frames && left > 0) {
+			long b = left < f.align ? left : f.align, k = pcm_adpcm_block(&f, src, b, dec + got * f.channels);
+			if (k <= 0)
+				break;
+			got += k;
+			src += b;
+			left -= b;
+		}
+		if (got < f.frames) {
+			printf("%s: %ld frames decoded, %ld in it\n", argv[1], got, f.frames);
+			return 1;
+		}
+		f.big = !*(const unsigned char *)&one;
+		memcpy(buf + f.data, dec, (size_t)f.frames * f.bytes);
 	}
 	pcm_convert(&f, buf + f.data, out, f.frames);
 	for (i = 0; i < f.frames * 2; i++) {
@@ -57,8 +82,8 @@ int main(int argc, char **argv)
 		if (wide[i] != want && !bad++)
 			printf("%s: four tracks, word %ld: %d, not %d\n", argv[1], i, wide[i], want);
 	}
-	printf("%-24s %s %6ld Hz %d ch %2d bits %6ld frames: %s\n", strrchr(argv[1], '/') + 1,
-	       f.kind == PCM_WAV ? "WAV " : "AIFF", f.rate, f.channels, f.bits, f.frames,
+	printf("%-24s %s%s %6ld Hz %d ch %2d bits %6ld frames: %s\n", strrchr(argv[1], '/') + 1,
+	       f.kind == PCM_WAV ? "WAV " : "AIFF", f.adpcm ? " ADPCM" : "", f.rate, f.channels, f.bits, f.frames,
 	       bad ? "DIFFERENT" : "the same");
 	return bad != 0;
 }

@@ -28,6 +28,7 @@
  */
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "tos.h"
 #include "tickcode.h"
 #include "play.h"
@@ -476,6 +477,68 @@ static void refill(void)
 		eof = 1;
 	else
 		fend += n;
+}
+
+/* an IMA ADPCM WAV (pcm.c, 30 Nov 2026): its blocks read and decoded as
+   the queue takes them, so that all after the read is a 16-bit WAV's;
+   ad_out the block decoded, ad_pos to ad_len what is left of it (bytes),
+   ad_drop the bytes left out of the first block at a seek's place. The
+   buffers kept for the next such file (grown, never given back) */
+static PCMFMT adf;
+static unsigned char *ad_in;
+static short *ad_out;
+static long ad_in_n, ad_out_n, ad_pos, ad_len, ad_drop;
+static int ad_on;
+
+static int ad_buffers(const PCMFMT *f)
+{
+	long in = f->align, out = (long)f->spb * f->bytes;
+	if (in > ad_in_n) {
+		unsigned char *p = malloc((size_t)in);
+		if (!p)
+			return 0;
+		free(ad_in);
+		ad_in = p;
+		ad_in_n = in;
+	}
+	if (out > ad_out_n) {
+		short *p = malloc((size_t)out);
+		if (!p)
+			return 0;
+		free(ad_out);
+		ad_out = p;
+		ad_out_n = out;
+	}
+	return 1;
+}
+
+/* n bytes of the file's samples, as the queue holds them: the file's own
+   bytes, or an ADPCM file's decoded (whole blocks read); 0 at the end */
+static long src_read(void *dst, long n)
+{
+	long got = 0;
+	if (!ad_on)
+		return Fread(fh, n, dst);
+	while (got < n) {
+		long k;
+		if (ad_pos >= ad_len) {
+			long r = Fread(fh, adf.align, ad_in);
+			long f = r > 0 ? pcm_adpcm_block(&adf, ad_in, r, ad_out) : 0;
+			if (f <= 0)
+				break;
+			ad_len = f * adf.bytes;
+			ad_pos = ad_drop < ad_len ? ad_drop : ad_len;
+			ad_drop = 0;
+			continue;
+		}
+		k = ad_len - ad_pos;
+		if (k > n - got)
+			k = n - got;
+		memcpy((char *)dst + got, (char *)ad_out + ad_pos, (size_t)k);
+		ad_pos += k;
+		got += k;
+	}
+	return got;
 }
 
 static void close_file(void)
@@ -1489,7 +1552,7 @@ static void fill_cmp_(unsigned long t0, int ms, int low)
 				}
 			} else {
 				unsigned long a = ms_now();
-				r = Fread(fh, want, cmp_in + cmp_n);
+				r = src_read(cmp_in + cmp_n, want);
 				rd_ms += (long)(ms_now() - a);
 				if (r > 0) {
 					cmp_n += r;
@@ -1622,7 +1685,7 @@ static void fill(unsigned long t0, int ms, int low)
 			}
 		} else {
 			unsigned long a = ms_now();
-			r = Fread(fh, n, q + at);
+			r = src_read(q + at, n);
 			if (disk_kbs > 0 && r > 0)
 				/* (the rigs' DISKKBS=: each read takes a real disk's
 				   time, as GEM's; Hatari's answers at once) */
@@ -1678,6 +1741,7 @@ int play_open(const char *path, char *err, int n)
 	}
 	net = surl_is(path);
 	net_song = 0;
+	ad_on = 0;			/* (an ADPCM WAV's reader: set by its probe) */
 	if (!net_reopening)
 		net_url = 0, net_lib = 0, net_whole = 0, net_bytes = 0;
 	if (net) {
@@ -1912,6 +1976,21 @@ int play_open(const char *path, char *err, int n)
 				elog("from %ld ms: sample frame %ld", base_ms, skip);
 			}
 			data_left -= skip * fmt.bytes;
+			if (fmt.adpcm) {
+				/* (the block that holds the place, from its start;
+				   the frames before the place left out as it is decoded) */
+				long b = skip / fmt.spb;
+				if (!ad_buffers(&fmt)) {
+					snprintf(err, n, "There isn't the memory to play.");
+					close_file();
+					return 0;
+				}
+				adf = fmt;
+				ad_on = 1;
+				ad_pos = ad_len = 0;
+				ad_drop = (skip - b * fmt.spb) * fmt.bytes;
+				Fseek(fmt.data + b * fmt.align, fh, 0);
+			} else
 			Fseek(fmt.data + skip * fmt.bytes, fh, 0);	/* the samples read from here into the queue */
 		}
 #if defined(EPLAY_FB) || defined(SND_XB_ON)
@@ -1947,11 +2026,16 @@ int play_open(const char *path, char *err, int n)
 #endif
 			khz(kr, sizeof(kr), rate);
 			play_hz = rate;
-			play_kbps = (rate * wf->channels * wf->bits + 500) / 1000;
+			play_kbps = (rate * wf->channels * (wf->adpcm ? 4 : wf->bits) + 500) / 1000;
+			if (wf->adpcm)
+				snprintf(play_info, sizeof(play_info), "WAV  IMA ADPCM  %s  %s", kr,
+					 wf->channels == 2 ? "stereo" : "mono");
+			else
 			snprintf(play_info, sizeof(play_info), "%s  %d bits  %s  %s", kind == PCM_WAV ? "WAV" : "AIFF",
 				 wf->bits, kr, wf->channels == 2 ? "stereo" : "mono");
-			elog("%s: %ld Hz, %d bits, %d ch, %ld frames from %ld; %ld ms", kind == PCM_WAV ? "WAV" : "AIFF",
-			     wf->rate, wf->bits, wf->channels, wf->frames, wf->data, len_ms);
+			elog("%s: %ld Hz, %d bits, %d ch, %ld frames from %ld; %ld ms%s", kind == PCM_WAV ? "WAV" : "AIFF",
+			     wf->rate, wf->adpcm ? 4 : wf->bits, wf->channels, wf->frames, wf->data, len_ms,
+			     wf->adpcm ? " (IMA ADPCM, decoded as it is read)" : "");
 		}
 	} else {
 		MP3HDR h;
@@ -2524,7 +2608,9 @@ int play_chain(const char *path)
 #else
 			const PCMFMT *ff = &fmt;
 #endif
-			if (!pcm_probe(fbuf, fend, &f2, &why) || f2.kind != ff->kind || f2.rate != ff->rate ||
+			/* (an ADPCM file, this or the next: opened at the end, its
+			   reader set by play_open) */
+			if (!pcm_probe(fbuf, fend, &f2, &why) || f2.adpcm || ff->adpcm || f2.kind != ff->kind || f2.rate != ff->rate ||
 			    f2.channels != ff->channels || f2.bits != ff->bits || f2.big != ff->big || f2.sign8 != ff->sign8) {
 				fh = was;
 				fpos = wpos;

@@ -3713,3 +3713,29 @@ is closed (open 0) and when EPlay quits (open 1), and written only when it chang
 window opens there if that place is still on the desk, else at the desk's right as before. One
 open at the end opens again as EPlay starts. lib_test.py keep: `LIBWINDOW=39,64,400,300,1`
 opens the window there as EPlay starts, and Control+Q writes the same place back.
+
+## IMA ADPCM WAVs (decided 30 Nov 2026)
+
+Erez's sampler writes IMA ADPCM WAVs (format 0x11), and he chose to support them. Decoding happens as
+the file is read, so everything after the read is a 16-bit WAV's: the queue, the tick's
+conversion, the DSP's resampling, the STE's 8 bits, the FireBee's and the XBIOS's path.
+- **pcm.c's probe** takes format 0x11 at 4 bits, mono or stereo. Its frames are fact's, else
+  its blocks' (the last block short).
+- **pcm_adpcm_block** decodes one block. Each sample is a look-up in two tables made once (for
+  each step index and nibble: the signed difference, and the next index's row): no multiply,
+  shift or test inside the loop beyond the clamp.
+- **play.c's src_read** reads whole blocks and decodes them into a buffer kept between files.
+  A seek starts at the block that holds the place and leaves out the frames before it.
+- **Gapless playing** leaves ADPCM files out: such a file opens at the end of the one before.
+
+tests/pcm decodes mono and stereo files made by sox, with short last blocks, and matches
+sox's decoding bit for bit. play_test's cases:
+- `adpcm`: 24.5 kHz stereo, as the DMA plays it;
+- `adpcm44`: 44.1 kHz mono, resampled by the DSP;
+- `adpcmlow`: 12.5 kHz mono, run on the STE alone.
+
+**The STE's limit.** Its 68000 decodes some 19,000 samples a second beside its tick (38 to
+41 KB/s of 16-bit stereo, the rig's `the disk:` line). Stereo at 24.5 kHz needs 49,000, so
+there it falls behind and steps down to a lower rate, as any file the 68000 can't keep up
+with does. A hand-written 68000 loop might double that; it is not done.
+
