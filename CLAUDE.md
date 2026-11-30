@@ -59,9 +59,16 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
   the software has users, so testing across all configurations and no loss of performance; guidelines
   1.2, AERA-Atari a22574e), in this order:
   1. this repo's checks;
-  2. the rigs on every row of standards/TEST-MATRIX.md's gate table that EPlay runs on, on Erez's TOS
-     images and NVDI (EmuTOS is no evidence for a release), each row named with describe(), and why
-     for a row it can't run;
+  2. the rigs on the core six of standards/TEST-MATRIX.md ("The regression gate's six", AERA-Atari
+     cf6a516) that EPlay runs on, on Erez's TOS images and NVDI (EmuTOS is no evidence for a
+     release), each named with describe(): Falcon-4:256 with NVDI, Falcon-4:16, the STE (in place
+     of ST:mono), TT:ttmed, MiNT + XaAES (`--machine tt`), one boot with NatFeats off folded into
+     one of them; EPlay has no accessory. The other rows run only when the change touches what they
+     test, the report naming the trigger (the FireBee stand-in for the ColdFire build, the network
+     paths for network code or TLS.OVL, Falcon:65536 and TT:ttlow for drawing or colours, the
+     68060 and ext2 for 68030-specific code, the overlays or file access); in doubt, the row runs.
+     One boot per rig per configuration, a second only to confirm a failure; a long rig once, and
+     only when its code changes (AERA-Atari 2bbd3ef); nothing re-run for a docs or rig commit;
   3. the paired speed run against the last release on Erez's configuration, Falcon-4:16 and, for the
      68000 code, ST:mono (EPlay's STE edition: the STE), at the shipped layout: no row slower beyond a
      tick on any; fix it first, and only Erez accepts one;
