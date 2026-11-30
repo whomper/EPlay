@@ -22,6 +22,10 @@ Cases:
           open the first artist, Down and Return open its album (its songs
           listed, nothing played), Down and the window's Play play its
           first song, the bar asking for its album's picture
+  dblclick the window case by double clicks alone: the first row's, the
+          artist (opened), its album (opened, its songs listed), its first
+          song (played): each row's default (Erez, 30 Nov 2026: under TOS
+          the window's double click did nothing)
   seek    a 30 s library song: Right 3 s in (10 s on) asks the stand-in for
           the song from there (StartTimeTicks), the time shown going on
           from it; Space pauses, Space again asks for it from where it
@@ -86,8 +90,9 @@ def key(fifo, code):
         cmd(fifo, "hatari-event", "keypress", code)
 
 
-PLAY_AT = ("432", "385")               # (the library window's Play button, as it first opens)
-CASES = ["play", "window", "seek", "whole", "episode", "norange", "resume", "pictures", "web", "longhead"]
+PLAY_AT = ("432", "385")
+ROW1_AT = ("200", "122")               # (the window's first row, as it first opens)               # (the library window's Play button, as it first opens)
+CASES = ["play", "window", "dblclick", "seek", "whole", "episode", "norange", "resume", "pictures", "web", "longhead"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -251,7 +256,7 @@ def run(work, case, spec):
     jf.ranges = case != "norange"
     jf.ticks = case != "whole"
     jf.padhead = 3900 if longhead else 0
-    if case in ("pictures", "window", "web"):
+    if case in ("pictures", "window", "dblclick", "web"):
         # (the window case too: the song played from it shows its album's
         # picture in the bar, asked at the bar's size, not a row's 32)
         from PIL import Image
@@ -286,7 +291,7 @@ def run(work, case, spec):
             for k, s in enumerate(SONGS[:1] if case in ("seek", "whole") else SONGS):
                 fh.write("#EXTINF:%d,Test Card - Song %d\r\njellyfin:%s\r\n" % (secs, k + 1, s))
     with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
-        fh.write(("C:\\LIB.M3U" if case not in ("window", "pictures") else "") + "\r\n")
+        fh.write(("C:\\LIB.M3U" if case not in ("window", "dblclick", "pictures") else "") + "\r\n")
     natfeats(hd)
     m = machines.Machine(spec, hd)
     net = m.network(40000)
@@ -302,7 +307,7 @@ def run(work, case, spec):
                                           "--statusbar", "no", "--auto", "C:\\LAUNCH.PRG"]
     env = m.env()
     x = None
-    if case in ("window", "pictures"):
+    if case in ("window", "dblclick", "pictures"):
         disp = ":%d" % (60 + os.getpid() % 30)
         x = machines.xvfb(disp)
         env = m.env(dict(os.environ, DISPLAY=disp, SDL_VIDEODRIVER="x11"))
@@ -310,7 +315,7 @@ def run(work, case, spec):
     try:
         if not wait_line(log, lambda l: l.startswith("LAUNCH shel_write"), 120):
             return False, m.describe(), "the launcher never ran"
-        if case in ("window", "pictures"):
+        if case in ("window", "dblclick", "pictures"):
             def xdo(*a):
                 return subprocess.run(["xdotool", *a], env=env, capture_output=True, text=True).stdout
             wait_line(log, lambda l: l.startswith("EPLAY window"), 60)
@@ -362,7 +367,17 @@ def run(work, case, spec):
             # (Return on an artist opens it, on an album opens it too (Erez,
             # 29 Nov 2026: a double click opens it, its songs listed); then Down
             # and the window's Play button: the album's first song played)
-            for want in ("AlbumArtistIds=", "ParentId="):
+            for want in ("AlbumArtistIds=", "ParentId=", "/Audio/") if case == "dblclick" else ():
+                xdo("mousemove", "--window", win[0], *ROW1_AT)
+                time.sleep(0.5)
+                xdo("click", "--repeat", "2", "--delay", "120", "1")
+                for _ in range(60):
+                    if any(want in r for r in jf.log):
+                        break
+                    time.sleep(0.5)
+                time.sleep(2)
+                cmd(fifo, "hatari-shortcut", "screenshot")
+            for want in ("AlbumArtistIds=", "ParentId=") if case == "window" else ():
                 xdo("key", "--delay", "150", "Down")
                 time.sleep(0.8)
                 xdo("key", "--delay", "150", "Return")
@@ -372,7 +387,7 @@ def run(work, case, spec):
                     time.sleep(0.5)
                 time.sleep(2)
                 cmd(fifo, "hatari-shortcut", "screenshot")
-            if not any("/Audio/" in r for r in jf.log):
+            if case == "window" and not any("/Audio/" in r for r in jf.log):
                 xdo("key", "--delay", "150", "Down")
                 time.sleep(0.8)
                 xdo("mousemove", "--window", win[0], *PLAY_AT)
@@ -430,7 +445,7 @@ def run(work, case, spec):
             ok, note = False, note + "; THE KEY IS IN THE LOG"
         if "connecting again" in elog:
             ok, note = False, note + "; a song's end taken for a lost connection"
-        if case != "window" and ("EPLAY bar: live" in text or "EPLAY bar: a length" not in text):
+        if case not in ("window", "dblclick") and ("EPLAY bar: live" in text or "EPLAY bar: a length" not in text):
             # (the window case: the library's window covers the bar, which
             # draws nothing hidden)
             # (a library's song and an episode show their length on the bar,

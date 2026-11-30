@@ -26,6 +26,7 @@
 #include "pic.h"
 #include "art.h"
 #include "netsrc.h"
+#include "click.h"
 
 extern const char app_version[];
 
@@ -982,16 +983,35 @@ int libh_key(const AEVENT *ev)
 	return L->key((short)(ev->kreturn & 0xff), (short)((ev->kreturn >> 8) & 0xff), ev->kstate);
 }
 
-int libh_button(const AEVENT *ev)
+/* a press in the window: done on the press as before (a row picked, a
+   button, a tab); then its release waited for, and a second press timed
+   as click.c does for the list (30 Nov 2026: EPlay asks the AES for one
+   click, so under TOS a double click came as two presses of one each, and
+   the window's double click did nothing): the row's own action */
+#define LW_PRESS 0x4c57			/* (click.c's id for the window's presses) */
+
+int libh_button(const AEVENT *ev, void (*idle)(void), void (*msg)(short *m))
 {
+	short x, y, dx, dy;
+	int dbl;
+	GRECT r;
 	if (lw <= 0 || wind_find(ev->mx, ev->my) != lw)
 		return 0;
 	if (!on_top()) {
 		wind_set(lw, WF_TOP, 0, 0, 0, 0);
 		return 1;
 	}
-	if (ev->mx >= work.x && ev->my >= work.y && ev->mx < work.x + work.w && ev->my < work.y + work.h)
-		L->click((short)(ev->mx - work.x), (short)(ev->my - work.y), ev->breturn, ev->kstate);
+	if (ev->mx < work.x || ev->my < work.y || ev->mx >= work.x + work.w || ev->my >= work.y + work.h)
+		return 1;
+	x = (short)(ev->mx - work.x);
+	y = (short)(ev->my - work.y);
+	dbl = (ev->mbutton & 1) && press_double(LW_PRESS, ev->mx, ev->my);
+	L->click(x, y, 1, ev->kstate);
+	if (!(ev->mbutton & 1) || lw <= 0)
+		return 1;
+	r = work;
+	if (press_track(&r, ev->mx, ev->my, idle, msg, &dx, &dy) == PRESS_IN && dbl && lw > 0)
+		L->click(x, y, 2, ev->kstate);	/* (the window's: only a row takes a second press) */
 	return 1;
 }
 

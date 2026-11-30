@@ -21,7 +21,7 @@ int libh_is_open(void);
    library window's (handled) */
 int libh_message(short *msg);
 int libh_key(const AEVENT *ev);
-int libh_button(const AEVENT *ev);
+int libh_button(const AEVENT *ev, void (*idle)(void), void (*msg)(short *m));
 /* a turn's background work: the rows it waits for fetched */
 void libh_step(void);
 /* a library song's address to play from (at_ms on): 1 with it in url,

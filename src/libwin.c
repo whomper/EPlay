@@ -8,9 +8,9 @@
  * (Artists, Albums, Playlists, Songs) and Find; the path ("Artists  »
  * Test Card  »  all 3", with << Back once it is deeper than a tab); the
  * rows, each a picture and two lines; the buttons Open, Play, Add, Close.
- * A double click opens an artist, an album or a playlist (its songs
- * listed; Play plays it, EPlay's list replaced by it) and adds a song to
- * the list.
+ * A double click or Return does a row's default: it opens an artist, an
+ * album, a playlist or a podcast (its rows listed; Play plays it, EPlay's
+ * list replaced by it) and plays a song or an episode, as Play does.
  *
  * The rows come from the server a page at a time (LW_CACHE around the
  * rows shown), fetched in step(), never inside a redraw: a row not yet
@@ -771,19 +771,20 @@ static void button(int b)
 		songs_of(it, b == B_PLAY);
 }
 
-/* the double click (Erez's): an artist, an album or a playlist opened,
-   its songs listed (Erez, 29 Nov 2026; Play plays the album); a song
-   added */
+/* the double click and Return (Erez's): each row's own action, its
+   default button's: an artist, an album, a playlist or a podcast opened,
+   its rows listed (Erez, 29 Nov 2026; Play plays the album); a song or
+   an episode played (Erez, 30 Nov 2026: any row's default) */
 static void twice(const LIB_ITEM *it)
 {
 	if (it->kind == LK_FOUND)
 		subscribe(it);
 	else if (it->kind == LK_EPISODE)
-		episode(it, 0);
+		episode(it, 1);
 	else if (it->kind == LK_ARTIST || it->kind == LK_PODCAST)
 		open_item(it);
 	else if (it->kind == LK_SONG)
-		song(it, 0);
+		song(it, 1);
 	else
 		open_item(it);
 }
@@ -1121,8 +1122,8 @@ static void lw_click(short x, short y, short clicks, short kstate)
 {
 	int i;
 	(void)kstate;
-	if (!open_)
-		return;
+	if (!open_ || (clicks >= 2 && (y < rows_y() || msg[0])))
+		return;		/* (a second press: a row's alone; the first did the rest) */
 	if (y >= tabs_y() && y < tabs_y() + bar_h()) {
 		for (i = 0; i < NTABS; i++)
 			if (in(x, y, tab_x(i), tabs_y(), tab_w(i), bar_h()))
@@ -1145,8 +1146,9 @@ static void lw_click(short x, short y, short clicks, short kstate)
 		LIB_ITEM *it;
 		if (k >= rows_shown() || l->top + k >= l->total)
 			return;
-		pick(l->top + k);
-		if (clicks >= 2 && (it = row(l->pick)) != 0)
+		if (clicks < 2)
+			pick(l->top + k);
+		else if ((it = row(l->pick)) != 0 && l->pick == l->top + k)
 			twice(it);
 	}
 }

@@ -2590,7 +2590,7 @@ static void turn(int nested)
 		which &= ~(MU_KEYBD | MU_BUTTON);	/* (an icon takes no keys or clicks: taken, not kept) */
 	if ((which & MU_KEYBD) && libh_key(&ev))
 		which &= ~MU_KEYBD;	/* (typed into the library window: its Find) */
-	if ((which & MU_BUTTON) && libh_button(&ev))
+	if ((which & MU_BUTTON) && libh_button(&ev, idle_step, message))
 		which &= ~MU_BUTTON;	/* (a click in the library window) */
 	if (which & MU_KEYBD) {
 		short a = ev.kreturn & 0xff;
