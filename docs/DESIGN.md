@@ -3799,3 +3799,65 @@ title's small size with `TX_SMALL` (`LT_SMALL` in the overlay's interface).
 Tests: test_libwin's `t_gallery` (the button, the tiles' titles, a click and a second click,
 Right, Down and Return, a page, the list again); lib_test's `gallery` (LIBVIEW=1 at the start,
 twelve artists' pictures as tiles, red and blue on the screen, LIBVIEW kept after Control+Q).
+
+## Fonts: Options > Font... (decided 1 Dec 2026)
+
+Erez asked for fonts across EPlay as in the other AERA programs, which reverses the family's D7 of
+9 Nov 2026 (EWeb and EPlay without Font...; the AERA Orchestrator told). His choice: the chosen
+font covers the play list's rows, the library window's rows and gallery titles, and the bar's
+title and artist lines. The bar's times, status line and badges, the list's heading, the
+library's tabs and buttons, menus, dialogs and alerts stay in the system font (the guidelines'
+5.3).
+
+As the guidelines have it: `Font...` in Options after `Settings...`, no key; the family's dialog
+(`common/ui/fontsel.c`, EPLAY.FNT beside the program: the system font and the fixed-width GDOS
+fonts only); EPLAY.INF's `FONT=id,points` (1 the system font, no line while it is).
+
+How it is made:
+- **draw.c** keeps the content font (`cf_id`, `cf_pt`) and its cell (`cf_w`, `cf_h`).
+  `cfont_select` sets it or the system font (at its own height) on the VDI only when that changes;
+  `TX_CONTENT` draws in it (not common's fast system-font ways). Each part that draws in it sets
+  the system font again when done (the bar's rows and title lines, the library window's draw), as
+  the badges and common's dialogs take it as set; `font_sys_push` does too.
+- **The bar**: its rows are the content font's line high (`row_h`), its top `2 x line + 2 x ch +
+  4` (`4 ch + 4` with the system font, as before); the row number's column three of the wider
+  cell. The columns keep their places; a row's text is cut to the characters of the content cell
+  that each column holds.
+- **The library**: `LIBHOST`'s `fcw`, `fch`, `fsys` (added at its end) and `LT_CONTENT`; a row two
+  content lines high; a gallery title in the content font where one is chosen, else the small
+  system font (its tile as high as the title needs).
+- **The GDOS fonts** are loaded when first wanted: at the start only when FONT= names one (NVDI
+  takes some seconds), else by the dialog as it first opens. A FONT= whose id isn't among them is
+  the system font's. A new font closes and opens the window where it was, its height kept in whole
+  rows of the new height (the mini player's switch, `window_again`), and lays the library out
+  again (`libh_font_changed`).
+
+Tests: test_libwin's `t_font` (a 10 x 24 cell: fewer, taller rows, their text and the gallery's
+titles in it, the system font's again); `tests/hatari/font_test.py` (under NVDI, a WAV playing:
+Options > Font..., the first GDOS family, OK; the log's font and cell, FONT= kept, a second start
+takes it, no underrun while the dialog loaded the fonts, no CRASH.LOG). On the reference Falcon it
+chose Courier 10 Pitch at 14 points, an 11 x 25 cell.
+
+## The FireBee under load: the filter left when the ColdFire falls behind (1 Dec 2026)
+
+The FireBee's tester found a station's sound breaking up while EWeb was open or a large archive was
+unpacked: at 320 kbit/s always, at 128 kbit/s with the unpacking. 1.51 played them cleanly, and
+1.63 sounds better. The log (1.63) showed the ColdFire decoding and resampling 143 % and 165 % of
+the time on the 320 kbit/s station, 41 and 85 underruns; 55 to 84 % at 128 kbit/s, none. The one
+change to the FireBee's path since 1.51 is the DSP's 8-tap filter on the EMAC in place of the
+straight line between samples (1.55). The alert that the stop icon closed under MyAES is gone
+with MyAES's new release, and not EPlay's.
+
+- **The log's share** overflowed: `cmp_snd * 1000` passed 2^32 after some 90 s at 48 kHz (8839 %
+  for a 10-minute play, about 47 % in truth). `cmp_snd_ms` counts by whole seconds first.
+- **The filter's cost** is measured at the first MP3 with the decoders' (12 frames, 48 to
+  49.17 kHz: "the 8-tap filter on as many samples ... ms"), and the stop line says when the filter
+  was left and whether another program's use of the EMAC sent it to plain C.
+- **Left when behind** (`cmp_watch`): over each 2 s of sound, the decoding and the filter's time
+  against the sound's; over 90 %, with the queue under 2 s ahead, the straight line for the rest
+  of that play (a few samples dropped at the switch, no click), said in the log. The next play
+  starts with the filter again.
+
+Hatari's FireBee stand-in plays no EPlay (the two packages), so this is tested by `make fbtest`
+(the filter, bit for bit, under qemu) and by the tester's next log. If the filter's own time turns
+out small beside the decoder's, the fallback will not be enough, and the log will say so.

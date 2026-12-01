@@ -132,8 +132,12 @@ static short cmp_prev[2];
 static MP3RSS cmp_rs;
 static long cmp_rs_out;			/* the output's rate */
 static int cmp_rs_ok;
+/* the straight line again for the rest of this play, the ColdFire behind
+   with the filter (cmp_watch): when, in the sound's ms (-1 not) */
+static int cmp_rs_cheap;
+static long cmp_rs_cheap_at = -1;
 static short cmp_rsbuf[(1152 * 7 + 8) * 2];	/* (1,152 in, 8 kHz to 49,170 Hz: 7,080 out) */
-#define CMP_RS_RESET() (cmp_rs_ok = 0)
+#define CMP_RS_RESET() (cmp_rs_ok = 0, cmp_rs_cheap = 0, cmp_rs_cheap_at = -1)
 #else
 #define CMP_RS_RESET() ((void)0)
 #endif
@@ -1379,7 +1383,7 @@ static void cmp_put(int from, int ns, int ch)
 	long at = q_woff, put = 0;
 	int i;
 #ifdef EPLAY_FB
-	if (cmp_rs_out > 0 && cmp_rin != cmp_rs_out) {
+	if (cmp_rs_out > 0 && cmp_rin != cmp_rs_out && !cmp_rs_cheap) {
 		int n;
 		if (!cmp_rs_ok) {
 			mp3rss_set(&cmp_rs, cmp_rin, cmp_rs_out);
@@ -1466,6 +1470,60 @@ static void tick_syn(void)
 }
 #endif
 
+/* (the FireBee) the share of the time the decoding and the 8-tap filter
+   took over each 2 s of sound; over 90 %, and the queue's lead under 2 s,
+   the straight line between samples (1.51's, much cheaper) for the rest
+   of this play, said in the log: a station at 320 kbit/s with another
+   program working broke up, the ColdFire at 143 % (a tester's log, 1 Dec
+   2026). Its better sound otherwise, as since 1.55 */
+#ifdef EPLAY_FB
+static unsigned long win_busy, win_snd;
+#endif
+static void cmp_watch(void)
+{
+#ifdef EPLAY_FB
+	unsigned long ds, dms, busy;
+	if (cmp_rs_cheap || cmp_rs_out <= 0 || cmp_rin == cmp_rs_out || cmp_hz <= 0)
+		return;
+	if (cmp_snd < win_snd || cmp_busy_ms < win_busy) {	/* (a new file's counts) */
+		win_snd = cmp_snd;
+		win_busy = cmp_busy_ms;
+		return;
+	}
+	ds = cmp_snd - win_snd;
+	if (ds < 2UL * (unsigned long)cmp_hz)
+		return;
+	dms = ds / (unsigned long)cmp_hz * 1000UL + ds % (unsigned long)cmp_hz * 1000UL / (unsigned long)cmp_hz;
+	busy = cmp_busy_ms - win_busy;
+	win_snd = cmp_snd;
+	win_busy = cmp_busy_ms;
+	if (busy * 10UL > dms * 9UL && q_lead_ms() < 2000) {
+		cmp_rs_cheap = 1;
+		cmp_rs_cheap_at = play_ms();
+		cmp_pos = 65536UL;	/* (the line starts at the next sample: a few dropped, no click) */
+		elog("the ColdFire behind (%lu ms of work for %lu ms of sound, the queue %ld ms ahead): the straight "
+		     "line between samples in place of the 8-tap filter for this play", busy, dms, q_lead_ms());
+	}
+#endif
+}
+
+/* (the log's) how the filter did */
+static const char *cmp_rs_note(void)
+{
+#ifdef EPLAY_FB
+	static char n[120];
+	extern long em_rs_disturbed;
+	n[0] = 0;
+	if (cmp_rs_cheap_at >= 0)
+		snprintf(n, sizeof(n), "; the straight line from %ld ms, the ColdFire behind", cmp_rs_cheap_at);
+	if (em_rs_disturbed)
+		snprintf(n + strlen(n), sizeof(n) - strlen(n), "; the filter in plain C, the EMAC used by another program");
+	return n;
+#else
+	return "";
+#endif
+}
+
 static void fill_cmp(unsigned long t0, int ms, int low)
 {
 	unsigned long a = ms_now();
@@ -1475,6 +1533,7 @@ static void fill_cmp(unsigned long t0, int ms, int low)
 #endif
 	fill_cmp_(t0, ms, low);
 	cmp_busy_ms += ms_now() - a - (unsigned long)(rd_ms - r0);
+	cmp_watch();
 #ifndef EPLAY_ST
 	cmp_tick_ok = (cmp_mid || cmp_vgm) && state == PS_PLAYING && !src_done;
 #endif
@@ -2330,6 +2389,8 @@ made_ahead:
 #ifdef EPLAY_FB
 			cmp_rs_out = out_rate;
 			cmp_rs_ok = 0;
+			cmp_rs_cheap = 0;
+			cmp_rs_cheap_at = -1;
 #endif
 			rate = fmt.rate = out_rate;
 			if (cmp_rin != out_rate)
@@ -3116,6 +3177,15 @@ void play_log_stop(void)
 	}
 }
 
+/* the sound made on the CPU, in ms: by whole seconds first (cmp_snd times
+   1000 passed 2^32 after some 90 s at 48 kHz: a FireBee tester's log said
+   8839 % for a 10-minute station, about 47 % in truth) */
+static long cmp_snd_ms(void)
+{
+	unsigned long hz = (unsigned long)cmp_hz;
+	return hz ? (long)(cmp_snd / hz * 1000UL + cmp_snd % hz * 1000UL / hz) : 0;
+}
+
 /* how the sound kept up, for the log: the first gap and the least lead */
 const char *play_keep_up(void)
 {
@@ -3123,7 +3193,7 @@ const char *play_keep_up(void)
 	if (cmp && cmp_vgm && cmp_hz > 0) {
 		/* (the chips made on the CPU, ahead: its share of the time, as
 		   an MP3's is, the measure for the 68060 and 68080 work, #100) */
-		long snd_ms = (long)(cmp_snd * 1000UL / (unsigned long)cmp_hz);
+		long snd_ms = cmp_snd_ms();
 		snprintf(b, sizeof(b), "%s; the %s making the chips %ld%% of the time (%lu ms for %ld ms of sound)",
 			 snd_underruns ? "underruns" : "no underrun", cmp3_cpu(),
 			 snd_ms > 0 ? (long)(cmp_busy_ms * 100UL / (unsigned long)snd_ms) : 0L, cmp_busy_ms, snd_ms);
@@ -3131,7 +3201,7 @@ const char *play_keep_up(void)
 	}
 #ifndef EPLAY_ST
 	if (cmp && cmp_mid && cmp_hz > 0) {
-		long snd_ms = (long)(cmp_snd * 1000UL / (unsigned long)cmp_hz);
+		long snd_ms = cmp_snd_ms();
 		snprintf(b, sizeof(b), "%s; the %s's synth %ld%% of the time; %s", snd_underruns ? "underruns" : "no underrun",
 			 cmp3_cpu(), snd_ms > 0 ? (long)(cmp_busy_ms * 100UL / (unsigned long)snd_ms) : 0L,
 			 mp_synth_log());
@@ -3158,13 +3228,13 @@ const char *play_keep_up(void)
 #else
 	if (cmp && !cmp_vgm && cmp_hz > 0) {
 #endif
-		long snd_ms = (long)(cmp_snd * 1000UL / (unsigned long)cmp_hz);
+		long snd_ms = cmp_snd_ms();
 		char u[32];
 		snprintf(u, sizeof(u), snd_underruns ? "the first at %ld ms" : "no underrun", f_ms(snd_first_under));
 		snprintf(b, sizeof(b), "%s; the %s decoding and resampling %ld%% of the time (%lu ms for %ld ms of "
-			 "sound, %s)", u, cmp3_cpu(),
+			 "sound, %s)%s", u, cmp3_cpu(),
 			 snd_ms > 0 ? (long)(cmp_busy_ms * 100UL / (unsigned long)snd_ms) : 0L, cmp_busy_ms, snd_ms,
-			 cmp3_what());
+			 cmp3_what(), cmp_rs_note());
 		return b;
 	}
 	if (snd_underruns)

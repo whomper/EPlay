@@ -93,7 +93,7 @@ static void int_reset(void)
 static void choose(const unsigned char *p, int n)
 {
 	static short tmp[1152 * 2];
-	unsigned long t[3];
+	unsigned long t[3], t_rs;
 	int frames = 0, same = 1, k, at;
 	emac_mode = em_probe();
 	/* minimp3 */
@@ -144,15 +144,32 @@ static void choose(const unsigned char *p, int n)
 	if (cmp3fb_force >= 0)
 		which = cmp3fb_force == DEC_EMAC && !(emac_mode >= 0 && same) ? DEC_INT : cmp3fb_force;
 	em_macsr = which == DEC_EMAC ? emac_mode : -1;
+	{
+		/* the 8-tap filter on as many samples, 48 kHz to the XBIOS's
+		   49,170 Hz, as a station's play takes it: its share beside the
+		   decoder's, for the log (a tester's 1 Dec 2026: a 320 kbit/s
+		   station behind with another program working) */
+		static short ob[(1152 + 64) * 2];
+		MP3RSS rs;
+		int f;
+		mp3rss_set(&rs, 48000L, 49170L);
+		t_rs = pf_ms();
+		for (f = 0; f < frames; f++)
+			mp3rss_run(&rs, tmp, 1152, 2, ob, 1152 + 64);
+		t_rs = pf_ms() - t_rs;
+	}
 	if (emac_mode < 0)
 		elog("MP3 on the ColdFire, %d frames: minimp3 (FPU) %lu ms, EPlay's integer %lu ms; the EMAC "
-		     "doesn't multiply signed either way (not used)", frames, t[0], t[1]);
+		     "doesn't multiply signed either way (not used); the 8-tap filter on as many %lu ms", frames, t[0],
+		     t[1], t_rs);
 	else
 		elog("MP3 on the ColdFire, %d frames: minimp3 (FPU) %lu ms, EPlay's integer %lu ms, with the "
 		     "EMAC %lu ms (MACSR $%02lx, %s); %s", frames, t[0], t[1], t[2], (unsigned long)emac_mode,
 		     same ? "bit for bit with the plain integer's" : "NOT the plain integer's: not used",
 		     which == DEC_EMAC ? "the EMAC's plays" : which == DEC_INT ? "the integer's plays" :
 		     "minimp3 plays");
+	if (emac_mode >= 0)
+		elog("  the 8-tap filter on as many samples (48 to 49.17 kHz): %lu ms", t_rs);
 	mp3dec_init(&dec);
 	int_reset();
 }
