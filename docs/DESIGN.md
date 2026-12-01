@@ -3774,3 +3774,28 @@ the defaults and NVDI's layouts (5-6-5 both byte orders, 15 in 16, 24 and 32 bit
 orders, an answer out of range) against each format worked out bit by bit. Hatari's screens stop
 at 16 planes, so 24 and 32 are tested there alone; EPLAY.LOG names the format taken
 ("the screen: 32 planes, true colour, 4 bytes a pixel, as the VDI's").
+
+## The library's gallery (decided 1 Dec 2026)
+
+Erez asked for a gallery view for every tab of the library: larger pictures with a small title
+under each; for albums, a grid of covers with each album's title below in a smaller font. His
+choices of 1 Dec 2026:
+- **A Gallery button in the top row, beside Find**, shown white on black while it is on. Each tab
+  keeps its own choice (Albums a gallery, Songs a list, and so on), in EPLAY.INF's `LIBVIEW=`, a
+  bit a tab: Artists 1, Albums 2, Playlists 4, Songs 8, Podcasts 16. A tab's choice holds at its
+  deeper levels too (an artist's albums on the Artists tab).
+- **64-pixel pictures**, the title under each in the system font's small size (6 x 6), cut to one
+  line of the tile. A tile is 64 + 2 character cells wide and 64 + 16 pixels high.
+
+How it is made (`src/libwin.c`): the rows' logic counts items, `per()` of them to a line (1 in the
+list, the columns that fit in the gallery) and `lines()` lines shown, so the paging, the slider (in
+lines), the picking, a click and the cache of rows around those shown work alike for both. Up and
+Down move a line; Left and Right move a tile in the gallery and are EPlay's 10-second keys in the
+list, as before; Return and a second click open as a row's do. The items shown never pass the 48
+rows held (a big screen's gallery shows fewer lines). The window's default width is now 76
+characters (it was 70): the button left the Find box two characters at 70. The host draws a
+title's small size with `TX_SMALL` (`LT_SMALL` in the overlay's interface).
+
+Tests: test_libwin's `t_gallery` (the button, the tiles' titles, a click and a second click,
+Right, Down and Return, a page, the list again); lib_test's `gallery` (LIBVIEW=1 at the start,
+twelve artists' pictures as tiles, red and blue on the screen, LIBVIEW kept after Control+Q).

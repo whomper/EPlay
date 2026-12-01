@@ -16,6 +16,7 @@ typedef struct { short x, y, w, h; } GRECT;
 #define TX_INVERSE 2
 #define TX_LTR     4
 #define TX_DIM     8
+#define TX_SMALL   16	/* the system font's small size (6 x 6): the library's gallery titles */
 
 #define KEY_SCAN(k)  (((k) >> 8) & 0xff)
 #define KEY_ASCII(k) ((k) & 0xff)

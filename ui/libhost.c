@@ -315,7 +315,7 @@ static void h_text(short x, short y, const char *s, short most, int style)
 {
 	long n = (long)strlen(s);
 	short f = (short)(((style & LT_BOLD) ? TX_BOLD : 0) | ((style & LT_INVERSE) ? TX_INVERSE : 0) |
-			  ((style & LT_GREY) ? TX_DIM : 0));
+			  ((style & LT_GREY) ? TX_DIM : 0) | ((style & LT_SMALL) ? TX_SMALL : 0));
 	text_at((short)(work.x + x), (short)(work.y + y), s, n, most > 0 ? most : (short)n, f);
 }
 

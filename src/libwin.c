@@ -28,7 +28,7 @@
 #define LW_FIND 40
 #define LW_PAGE 50			/* songs asked for at a time to fill EPlay's list */
 #define LW_ROWS 7			/* rows in a new window */
-#define LW_COLS 70			/* its width, in characters */
+#define LW_COLS 76			/* its width, in characters (76: room for Find beside the Gallery button) */
 #define LW_ANSWER (256L * 1024)		/* the largest answer read */
 
 static const LIBHOST *H;
@@ -132,11 +132,41 @@ static short rows_y(void) { return (short)(path_y() + bar_h() + 2); }
 static short row_h(void) { return (short)(2 * H->ch + 4); }
 static short buts_y(void) { return (short)(wh - bar_h() - H->ch / 2); }
 
-static int rows_shown(void)
+/* ---- the gallery (Erez, 1 Dec 2026): the rows as tiles, a 64-pixel
+   picture each and its title under it in the small font, one line; a
+   Gallery button beside Find, each tab keeping its own choice (the
+   account's views, EPLAY.INF's LIBVIEW). The rows' logic counts items:
+   per() of them to a line, lines() lines shown ---- */
+#define TILE 64
+static int gal(void) { return (H->account()->views >> index_of(tab)) & 1; }
+static short tile_w(void) { return (short)(TILE + 2 * H->cw); }
+static short tile_h(void) { return (short)(TILE + LT_SMALL_H + 8); }
+static short line_h(void) { return gal() ? tile_h() : row_h(); }
+
+static int per(void)
 {
-	int n = (buts_y() - H->ch / 2 - rows_y()) / row_h();
-	return n < 1 ? 1 : n;
+	int c;
+	if (!gal())
+		return 1;
+	c = (ww - gap()) / tile_w();
+	return c < 1 ? 1 : c > LW_CACHE ? LW_CACHE : c;
 }
+
+static int lines(void)
+{
+	int n = (buts_y() - H->ch / 2 - rows_y()) / line_h();
+	if (n < 1)
+		n = 1;
+	while (n > 1 && n * per() > LW_CACHE)
+		n--;			/* (no more than the rows held) */
+	return n;
+}
+
+/* items shown */
+static int rows_shown(void) { return lines() * per(); }
+static long nlines(long total) { return (total + per() - 1) / per(); }
+/* the top that shows item i at the bottom line */
+static long top_for(long i) { return (i / per() - lines() + 1) * per(); }
 
 static short tab_x(int i)
 {
@@ -151,9 +181,11 @@ static short tab_w(int i) { return (short)((slen(tab_name[i]) + 2) * H->cw); }
 
 static short find_x(void) { return (short)(tab_x(NTABS) + H->cw); }
 static short find_box_x(void) { return (short)(find_x() + 6 * H->cw); }
+static short view_w(void) { return (short)(9 * H->cw); }
+static short view_x(void) { return (short)(ww - gap() - view_w()); }
 static short find_box_w(void)
 {
-	short w = (short)(ww - gap() - find_box_x());
+	short w = (short)(view_x() - H->cw - find_box_x());
 	return w < 4 * H->cw ? (short)(4 * H->cw) : w;
 }
 
@@ -205,7 +237,7 @@ static void again(void)
 static void slider(void)
 {
 	LEVEL *l = cur();
-	H->slider(l->top, rows_shown(), l->total < 0 ? 0 : l->total);
+	H->slider(l->top / per(), lines(), l->total < 0 ? 0 : nlines(l->total));
 }
 
 static void say(const char *a, const char *b)
@@ -860,6 +892,7 @@ static void draw_tabs(void)
 		H->text((short)(find_box_x() + H->cw / 2), (short)(tabs_y() + 3), s, most, 0);
 		H->fill((short)(find_box_x() + H->cw / 2 + slen(s) * H->cw), (short)(tabs_y() + 3), 2, H->ch, 1);
 	}
+	draw_bar(view_x(), tabs_y(), view_w(), "Gallery", gal(), 0);
 }
 
 static void draw_path(void)
@@ -923,6 +956,58 @@ static int meets(short y, short h)
 	return y < da_y + da_h && da_y < y + h;
 }
 
+/* item i's tile at x, y: its picture (a frame where it has none) and its
+   title centred under it, cut to the tile; the one picked framed twice
+   and its title white on black */
+static void draw_tile(long i, short x, short y)
+{
+	LIB_ITEM *it = row(i);
+	short w = tile_w(), h = tile_h(), px = (short)(x + H->cw), ty = (short)(y + TILE + 4);
+	int on = i == cur()->pick, most = (w - 4) / LT_SMALL_W, n;
+	H->fill(x, y, w, h, 0);
+	if (!it)
+		return;
+	{
+		char url[400];
+		if (!it->pic[0] || plat()->picture(H->account(), it->pic, TILE, url, sizeof(url)) < 0 ||
+		    !H->picture(url, px, (short)(y + 2), TILE))
+			H->frame(px, (short)(y + 2), TILE, TILE);
+	}
+	if (on) {
+		H->frame((short)(px - 2), y, (short)(TILE + 4), (short)(TILE + 4));
+		H->frame((short)(px - 3), (short)(y - 1), (short)(TILE + 6), (short)(TILE + 6));
+	}
+	n = slen(it->name);
+	if (n > most)
+		n = most;
+	if (on)
+		H->fill((short)(x + 1), (short)(ty - 1), (short)(w - 2), (short)(LT_SMALL_H + 1), 1);
+	H->text((short)(x + (w - n * LT_SMALL_W) / 2), ty, it->name, (short)most,
+		LT_SMALL | (on ? LT_INVERSE : 0));
+}
+
+/* the gallery's tiles, and the ground right of and below them */
+static void draw_tiles(void)
+{
+	LEVEL *l = cur();
+	int k, n = rows_shown(), pp = per();
+	short y0 = rows_y(), right = (short)(gap() + pp * tile_w());
+	if (meets(y0, (short)(lines() * tile_h()))) {
+		H->fill(0, y0, gap(), (short)(lines() * tile_h()), 0);
+		if (right < ww)
+			H->fill(right, y0, (short)(ww - right), (short)(lines() * tile_h()), 0);
+	}
+	for (k = 0; k < n; k++) {
+		short x = (short)(gap() + (k % pp) * tile_w()), y = (short)(y0 + (k / pp) * tile_h());
+		if (!meets(y, tile_h()))
+			continue;
+		if (l->total < 0 || l->top + k < l->total)
+			draw_tile(l->top + k, x, y);
+		else
+			H->fill(x, y, tile_w(), tile_h(), 0);
+	}
+}
+
 static void draw_rows(void)
 {
 	LEVEL *l = cur();
@@ -931,10 +1016,13 @@ static void draw_rows(void)
 	if (meets((short)(y - 2), 1))
 		H->line(0, (short)(y - 2), ww, (short)(y - 2));
 	if (msg[0]) {
-		H->fill(0, y, ww, (short)(n * row_h()), 0);
+		H->fill(0, y, ww, (short)(lines() * line_h()), 0);
 		H->text(gap(), (short)(y + H->ch), msg, (short)((ww - 2 * gap()) / H->cw), 0);
 		return;
 	}
+	if (gal())
+		draw_tiles();
+	else
 	for (k = 0; k < n; k++, y = (short)(y + row_h()))
 		if (!meets(y, row_h()))
 			;			/* (a row the area leaves out: not drawn) */
@@ -962,7 +1050,7 @@ static void lw_draw(short x, short y, short w, short h)
 	   draws its two rows and the buttons, not the window; the rows fill
 	   their own ground, so an area within them is not cleared first (it
 	   flickered: Erez, 29 Nov 2026) */
-	short ry = rows_y(), rh = (short)(rows_shown() * row_h());
+	short ry = rows_y(), rh = (short)(lines() * line_h());
 	(void)x, (void)w;
 	if (!open_)
 		return;
@@ -1028,7 +1116,8 @@ static void lw_open(short *w, short *h_)
    area) */
 static void least(void)
 {
-	short w = (short)((tab_x(NTABS) / H->cw + 12) * H->cw), h = (short)(rows_y() + row_h() + H->ch + bar_h() + H->ch);
+	short w = (short)((tab_x(NTABS) / H->cw + 12) * H->cw + view_w() + H->cw),
+	      h = (short)(rows_y() + line_h() + H->ch + bar_h() + H->ch);
 	if (ww < w)
 		ww = w;
 	if (wh < h)
@@ -1040,8 +1129,9 @@ static void lw_sized(short w, short h)
 	ww = w;
 	wh = h;
 	least();
+	cur()->top -= cur()->top % per();	/* (a line's first: the columns may have changed) */
 	if (cur()->pick >= 0 && cur()->pick >= cur()->top + rows_shown())
-		cur()->top = cur()->pick - rows_shown() + 1;
+		cur()->top = top_for(cur()->pick);
 	if ((cur()->top < base || cur()->top + rows_shown() > base + have) && base + have < cur()->total)
 		want = 1;
 	slider();
@@ -1052,7 +1142,8 @@ static void lw_sized(short w, short h)
 static void to_top(long t)
 {
 	LEVEL *l = cur();
-	long most = l->total - rows_shown();
+	long most = (nlines(l->total) - lines()) * per();
+	t -= t % per();
 	if (t > most)
 		t = most;
 	if (t < 0)
@@ -1077,8 +1168,14 @@ static void again_find(void)
 static void again_row(long i)
 {
 	LEVEL *l = cur();
-	if (open_ && i >= l->top && i < l->top + rows_shown())
-		H->redraw(0, (short)(rows_y() + (i - l->top) * row_h()), ww, row_h());
+	if (open_ && i >= l->top && i < l->top + rows_shown()) {
+		long k = i - l->top;
+		if (gal())
+			H->redraw((short)(gap() + (k % per()) * tile_w()), (short)(rows_y() + (k / per()) * tile_h()),
+				  tile_w(), tile_h());
+		else
+			H->redraw(0, (short)(rows_y() + k * row_h()), ww, row_h());
+	}
 }
 
 static void pick(long i)
@@ -1095,7 +1192,7 @@ static void pick(long i)
 	if (i < l->top)
 		to_top(i);
 	else if (i >= l->top + rows_shown())
-		to_top(i - rows_shown() + 1);
+		to_top(top_for(i));
 	if (l->top != top)
 		return;			/* (to_top drew the rows) */
 	if (i == was)
@@ -1105,6 +1202,24 @@ static void pick(long i)
 	again_row(i);
 	if (open_)
 		H->redraw(0, (short)(buts_y() - H->ch / 2), ww, (short)(bar_h() + H->ch / 2));
+}
+
+/* the tab's view: the gallery (on) or the list, kept in EPLAY.INF */
+static void set_view(int on)
+{
+	LIB_ACCOUNT *a = H->account();
+	int bit = 1 << index_of(tab);
+	if (on == gal())
+		return;
+	a->views = on ? a->views | bit : a->views & ~bit;
+	H->account_saved();
+	cur()->top -= cur()->top % per();
+	if (cur()->pick >= cur()->top + rows_shown())
+		cur()->top = top_for(cur()->pick);
+	if (cur()->top < base || cur()->top + rows_shown() > base + have)
+		want = 1;
+	slider();
+	again();
 }
 
 static void set_tab(int t)
@@ -1125,6 +1240,10 @@ static void lw_click(short x, short y, short clicks, short kstate)
 	if (!open_ || (clicks >= 2 && (y < rows_y() || msg[0])))
 		return;		/* (a second press: a row's alone; the first did the rest) */
 	if (y >= tabs_y() && y < tabs_y() + bar_h()) {
+		if (in(x, y, view_x(), tabs_y(), view_w(), bar_h())) {
+			set_view(!gal());
+			return;
+		}
 		for (i = 0; i < NTABS; i++)
 			if (in(x, y, tab_x(i), tabs_y(), tab_w(i), bar_h()))
 				set_tab(tab_of(i));
@@ -1141,9 +1260,15 @@ static void lw_click(short x, short y, short clicks, short kstate)
 		return;
 	}
 	if (y >= rows_y() && !msg[0]) {
-		int k = (y - rows_y()) / row_h();
+		int k = (y - rows_y()) / line_h();
 		LEVEL *l = cur();
 		LIB_ITEM *it;
+		if (gal()) {
+			int c = x < gap() ? -1 : (x - gap()) / tile_w();
+			if (c < 0 || c >= per())
+				return;
+			k = k * per() + c;
+		}
 		if (k >= rows_shown() || l->top + k >= l->total)
 			return;
 		if (clicks < 2)
@@ -1181,15 +1306,20 @@ static int lw_key(short ascii, short scan, short kstate)
 	LEVEL *l = cur();
 	LIB_ITEM *it;
 	int n = slen(find);
-	(void)kstate;
 	if (!open_)
 		return 0;
 	switch (scan) {
 	case 0x48:
-		pick(l->pick < 0 ? l->top : l->pick - 1);
+		pick(l->pick < 0 ? l->top : l->pick - per());
 		return 1;
 	case 0x50:
-		pick(l->pick < 0 ? l->top : l->pick + 1);
+		pick(l->pick < 0 ? l->top : l->pick + per());
+		return 1;
+	case 0x4b:			/* (Left and Right: the gallery's; in the list, EPlay's 10 s) */
+	case 0x4d:
+		if (!gal() || (kstate & 3))
+			return 0;
+		pick(l->pick < 0 ? l->top : l->pick + (scan == 0x4b ? -1 : 1));
 		return 1;
 	case 0x47:
 		pick(0);
@@ -1241,14 +1371,15 @@ static void lw_scroll(int how, long to)
 {
 	LEVEL *l = cur();
 	int n = rows_shown();
+	long nl = nlines(l->total);
 	switch (how) {
-	case LS_UP: to_top(l->top - 1); break;
-	case LS_DOWN: to_top(l->top + 1); break;
+	case LS_UP: to_top(l->top - per()); break;
+	case LS_DOWN: to_top(l->top + per()); break;
 	case LS_PAGEUP: to_top(l->top - n); break;
 	case LS_PAGEDOWN: to_top(l->top + n); break;
 	default:
-		if (l->total > n)
-			to_top((l->total - n) * to / 1000);
+		if (nl > lines())
+			to_top((nl - lines()) * to / 1000 * per());
 		break;
 	}
 }

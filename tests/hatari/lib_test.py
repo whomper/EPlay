@@ -51,6 +51,10 @@ Cases:
           colourful picture: the sound recorded while the rows' pictures
           come has no gap (1.65 unpacked and made each in one go, the
           station not fed meanwhile, and it stuttered: Erez, 1 Dec 2026)
+  gallery the Artists tab kept as a gallery (EPLAY.INF's LIBVIEW=1, Erez
+          1 Dec 2026): File > Library... on twelve artists shows their
+          pictures as tiles, at least six of them red and blue on the
+          screen; Control+Q keeps LIBVIEW=1
   pictures File > Library... by its keys: the artists' row shows the
           stand-in's picture (red and blue), fetched once in the
           background after the rows (/Items/<id>/Images/Primary), made into
@@ -101,7 +105,7 @@ def key(fifo, code):
 
 PLAY_AT = ("432", "385")
 ROW1_AT = ("200", "122")               # (the window's first row, as it first opens)               # (the library window's Play button, as it first opens)
-CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "episode", "norange", "resume", "pictures", "picplay", "web", "longhead"]
+CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "episode", "norange", "resume", "pictures", "gallery", "picplay", "web", "longhead"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -284,7 +288,7 @@ def run(work, case, spec):
     jf.ranges = case != "norange"
     jf.ticks = case != "whole"
     jf.padhead = 3900 if longhead else 0
-    if case in ("pictures", "window", "dblclick", "web"):
+    if case in ("pictures", "gallery", "window", "dblclick", "web"):
         # (the window case too: the song played from it shows its album's
         # picture in the bar, asked at the bar's size, not a row's 32)
         from PIL import Image
@@ -295,6 +299,8 @@ def run(work, case, spec):
         im.save(b, "JPEG", quality=90)
         jf.jpeg = b.getvalue()
         jf.pictures = True
+        if case == "gallery":
+            jf.artists = 12
     if case == "picplay":
         # (a cover's worth of colour: 400 x 400 of gradients and noise, so
         # that it takes the 68030 a while and uses many of the pens)
@@ -317,7 +323,8 @@ def run(work, case, spec):
     with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
         fh.write("LIBRARY=1\r\nLIBSERVER=http://127.0.0.1:%d\r\nLIBUSER=listener\r\nLIBUID=%s\r\nLIBKEY=%s\r\n"
                  "LIBDEVICE=atari-rig\r\nLIBKBPS=192\r\nLOG=1\r\nWINDOW=87,89,472,251\r\n%s\r\n" % (
-                     jf.port, UID, KEY, "LIBWINDOW=39,64,400,300,1\r\n" if case == "keep" else ""))
+                     jf.port, UID, KEY, "LIBWINDOW=39,64,400,300,1\r\n" if case == "keep" else
+                     "LIBVIEW=1\r\n" if case == "gallery" else ""))
     ep_url = "http://127.0.0.1:%d/ep.mp3" % jf.port
     if case == "resume":
         with open(os.path.join(hd, "PODHEARD.TXT"), "w", newline="") as fh:
@@ -341,7 +348,7 @@ def run(work, case, spec):
             for k, s in enumerate(SONGS[:1] if case in ("seek", "whole") else SONGS):
                 fh.write("#EXTINF:%d,Test Card - Song %d\r\njellyfin:%s\r\n" % (secs, k + 1, s))
     with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
-        fh.write(("C:\\LIB.M3U" if case not in ("window", "dblclick", "keep", "pictures") else "") + "\r\n")
+        fh.write(("C:\\LIB.M3U" if case not in ("window", "dblclick", "keep", "pictures", "gallery") else "") + "\r\n")
     natfeats(hd)
     m = machines.Machine(spec, hd)
     net = m.network(40000)
@@ -357,7 +364,7 @@ def run(work, case, spec):
                                           "--statusbar", "no", "--auto", "C:\\LAUNCH.PRG"]
     env = m.env()
     x = None
-    if case in ("window", "dblclick", "pictures", "picplay"):
+    if case in ("window", "dblclick", "pictures", "gallery", "picplay"):
         disp = ":%d" % (60 + os.getpid() % 30)
         x = machines.xvfb(disp)
         env = m.env(dict(os.environ, DISPLAY=disp, SDL_VIDEODRIVER="x11"))
@@ -384,7 +391,7 @@ def run(work, case, spec):
             if not played or not played.startswith("EPLAY playing"):
                 return False, m.describe(), (played or "nothing played") + "; asked: " + " | ".join(jf.log[-4:])
             time.sleep(3)
-        if case in ("window", "dblclick", "pictures", "picplay"):
+        if case in ("window", "dblclick", "pictures", "gallery", "picplay"):
             def xdo(*a):
                 return subprocess.run(["xdotool", *a], env=env, capture_output=True, text=True).stdout
             wait_line(log, lambda l: l.startswith("EPLAY window"), 60)
@@ -427,6 +434,38 @@ def run(work, case, spec):
                 ok = ok and gaps == 0 and len(pics) >= 2
                 return ok, m.describe(), "%s; %d pictures asked; underruns in the log: %s" % (
                     what, len(pics), under or "none said")
+            if case == "gallery":
+                for _ in range(120):        # (the tiles' pictures, one a turn)
+                    if len([r for r in jf.log if "/Images/Primary" in r]) >= 6:
+                        break
+                    time.sleep(0.5)
+                time.sleep(4)
+                cmd(fifo, "hatari-shortcut", "screenshot")
+                time.sleep(1)
+                from PIL import Image
+                shot = sorted(os.listdir(shots))[-1]
+                im = Image.open(os.path.join(shots, shot)).convert("RGB")
+                px = im.load()
+                reds = blues = 0
+                for yy in range(im.size[1]):
+                    for xx in range(im.size[0]):
+                        r_, g_, b_ = px[xx, yy]
+                        reds += r_ > 150 and g_ < 90 and b_ < 90
+                        blues += b_ > 150 and r_ < 90 and g_ < 90
+                pics = [r for r in jf.log if "/Images/Primary" in r]
+                sized = [r for r in pics if "maxWidth=64" in r]
+                cmd(fifo, "hatari-event", "keydown", "0x1d")
+                cmd(fifo, "hatari-event", "keypress", "0x10")      # Control+Q
+                cmd(fifo, "hatari-event", "keyup", "0x1d")
+                wait_line(log, lambda l: l.startswith("LOG quit: out of the AES"), 30)
+                time.sleep(1)
+                inf = open(machines.ci_path(hd, "EPLAY.INF"), errors="replace").read()
+                kept = re.findall(r"(?m)^LIBVIEW=(.*?)\s*$", inf)
+                # (a tile's picture: 64 x 64, half red and half blue, 2,048 of each)
+                ok = len(pics) >= 6 and len(sized) == len(pics) and reds >= 6 * 1800 and blues >= 6 * 1800 \
+                    and kept == ["1"]
+                return ok, m.describe(), "%d pictures asked (%d at 64 pixels); %d red, %d blue pixels (%s); " \
+                    "LIBVIEW after the quit: %s" % (len(pics), len(sized), reds, blues, shot, kept)
             time.sleep(2)
             cmd(fifo, "hatari-shortcut", "screenshot")
             if case == "pictures":

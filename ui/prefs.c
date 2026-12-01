@@ -85,7 +85,7 @@ static int urls_dirty, gate_dirty;
    lib_platform(LIBRARY - 1)) and who is signed in where; only the key the
    sign-in gave is kept, never the password */
 static int libplat;
-static LIB_ACCOUNT libacct = { "", "", "", "", "", 192 };
+static LIB_ACCOUNT libacct = { "", "", "", "", "", 192, 0 };
 
 #define INF_MAX 8192		/* (ten stations' addresses: up to 2.5 KB) */
 static char inf[INF_MAX], *inf2, *inf3;	/* (the two a save writes into: taken for it) */
@@ -277,6 +277,8 @@ void settings_load(void)
 	inf_get(inf, inf_n, "LIBDEVICE", libacct.device, sizeof(libacct.device));
 	if (inf_get(inf, inf_n, "LIBKBPS", v, sizeof(v)) && (atoi(v) == 128 || atoi(v) == 320))
 		libacct.kbps = atoi(v);
+	if (inf_get(inf, inf_n, "LIBVIEW", v, sizeof(v)))
+		libacct.views = atoi(v) & 31;
 	if (inf_get(inf, inf_n, "SYSFSEL", v, sizeof(v)))
 		filepick_system = v[0] == '1';
 	if (inf_get(inf, inf_n, "MIDI", v, sizeof(v)))
@@ -490,7 +492,8 @@ static void save_in(void)
 		int i;
 		static const char lnote[] =
 		    "; Library: 0 none, 1 Jellyfin; its server, the user signed in, the key the sign-in\r\n"
-		    "; gave (never the password), this Atari's name to it, its MP3's kbit/s (Settings)\r\n";
+		    "; gave (never the password), this Atari's name to it, its MP3's kbit/s (Settings),\r\n"
+		    "; the tabs shown as a gallery (Artists 1, Albums 2, Playlists 4, Songs 8, Podcasts 16)\r\n";
 		char lp[8], lk[8];
 		snprintf(ps, sizeof(ps), "%ld", gateport);
 		snprintf(lp, sizeof(lp), "%d", libplat);
@@ -509,8 +512,15 @@ static void save_in(void)
 				n = inf_set(a, n, "LIBKEY", libacct.token, 0, b, INF_MAX);
 			else if (i == -7)
 				n = inf_set(a, n, "LIBDEVICE", libacct.device, 0, b, INF_MAX);
-			else if (i == -6)
+			else if (i == -6) {
+				char lv[8];
+				snprintf(lv, sizeof(lv), "%d", libacct.views);
 				n = inf_set(a, n, "LIBKBPS", lk, 0, b, INF_MAX);
+				/* (the library's tabs shown as a gallery, a bit each:
+				   Artists 1, Albums 2, Playlists 4, Songs 8, Podcasts 16) */
+				if (n >= 0)
+					n = inf_set(a, n, "LIBVIEW", lv, 0, b, INF_MAX);
+			}
 			else if (i == -5)
 				n = inf_set(a, n, "FIND", find, 0, b, INF_MAX);
 			else if (i == -4)

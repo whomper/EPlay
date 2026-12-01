@@ -28,6 +28,9 @@
 #define LT_BOLD 1
 #define LT_INVERSE 2			/* white on black: the row picked */
 #define LT_GREY 4			/* greyed: a button that does nothing now */
+#define LT_SMALL 8			/* the system font's small size: a gallery tile's title */
+#define LT_SMALL_W 6			/* (its cell: 6 wide, 8 high with its line's room) */
+#define LT_SMALL_H 8
 
 typedef struct {
 	short major;			/* LIBOVL_MAJOR */

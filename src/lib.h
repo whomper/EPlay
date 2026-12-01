@@ -44,6 +44,7 @@ typedef struct {
 	char token[72];			/* the key the sign-in gave; "" signed out */
 	char device[40];		/* this Atari's id to the server (made once) */
 	int kbps;			/* MP3 for the Falcon: 128, 192 or 320 */
+	int views;			/* the tabs shown as a gallery: bit i tab i (Artists 0 to Podcasts 4) */
 } LIB_ACCOUNT;
 
 /* what to list */

@@ -86,7 +86,7 @@ static char *answer(const char *path, long *len)
 /* ---- the made-up host ---- */
 
 static LIB_ACCOUNT acct = { "http://192.168.1.x:8096", "listener", "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
-			    "f00dfeedf00dfeedf00dfeedf00dfeed", "atari-test", 192 };
+			    "f00dfeedf00dfeedf00dfeedf00dfeed", "atari-test", 192, 0 };
 static char screen[64][200];		/* the text drawn, by row of characters */
 static int redraws, shut_, alerts, busy_;
 static char alert_text[200];
@@ -99,7 +99,8 @@ static void h_release(void *p) { free(p); }
 static int plat_now = 1;
 static int h_platform(void) { return plat_now; }
 static LIB_ACCOUNT *h_account(void) { return &acct; }
-static void h_saved(void) {}
+static int saved_;
+static void h_saved(void) { saved_++; }
 static int h_http(const char *server, const LIB_REQ *r, long max, char **data, long *len, int *status, char *why,
 		  int wn)
 {
@@ -281,7 +282,7 @@ static void t_basics(void)
 	char url[600];
 	check("init", L->init(&host));
 	L->open(&W, &Hh);
-	check("a size", W == 560 && Hh > 200 && Hh < 400);
+	check("a size", W == 608 && Hh > 200 && Hh < 400);
 	check("nothing fetched inside open", requests == 0);
 	paint();
 	settle();
@@ -327,6 +328,61 @@ static void t_paging(void)
 	L->scroll(LS_UP, 0);
 	settle();
 	ok("paging: to the end, the slider, a row at a time");
+}
+
+/* the gallery (Erez, 1 Dec 2026): the Gallery button beside Find turns
+   the tab's rows into 80-pixel tiles, seven to a line in the 608-wide
+   window; a tile picked by a click, opened by a second; Left, Right, Down
+   and Return move and open; a page is a screenful of lines; the choice
+   kept in the account's views, the tab's own bit */
+static void t_gallery(void)
+{
+	short gx = (short)(W - 8 - 36), gy = 8 + 6, tx, ty = 62 + 30;
+	long lines, per = (W - 8) / 80, nl = (130 + per - 1) / per;
+	int sv = saved_;
+	char want[48];
+	check("the Gallery button drawn", shows("|Gallery"));
+	L->click(gx, gy, 1, 0);
+	settle();
+	check("the Artists tab a gallery, kept", acct.views == 1 && saved_ == sv + 1);
+	check("its lines on the slider: 130 artists, seven to a line", per == 7 && sl_total == nl && sl_top == 0 &&
+	      sl_shown >= 1);
+	lines = sl_shown;
+	check("the tiles' titles drawn", shows("|MusicArtist"));
+	tx = (short)(8 + 2 * 80 + 40);
+	L->click(tx, ty, 1, 0);
+	L->click(tx, ty, 2, 0);
+	settle();
+	check("the third tile opened by a double click", shows("Artists  \xAF  MusicArtist 002  \xAF  all"));
+	key(27, 1);
+	settle();
+	check("Esc: back to the gallery", shows("Artists  \xAF  all 130") && acct.views == 1);
+	L->click(tx, ty, 1, 0);
+	key(0, 0x4d);			/* Right: the next tile */
+	key(13, 0x1c);
+	settle();
+	check("Right, then Return: the fourth", shows("MusicArtist 003  \xAF  all"));
+	key(27, 1);
+	settle();
+	L->click(tx, ty, 1, 0);
+	key(0, 0x50);			/* Down: a line on */
+	key(13, 0x1c);
+	settle();
+	sprintf(want, "MusicArtist %03ld  \xAF  all", 2 + per);
+	check("Down, then Return: a line on", shows(want));
+	key(27, 1);
+	settle();
+	L->scroll(LS_PAGEDOWN, 0);
+	settle();
+	check("a page: a screenful of lines", sl_top == lines && sl_total == nl);
+	L->scroll(LS_TO, 0);
+	settle();
+	L->click(gx, gy, 1, 0);
+	settle();
+	check("the list again: 130 rows", acct.views == 0 && sl_total == 130);
+	key(0, 0x4b);
+	check("Left in the list is left to EPlay", L->key(0, 0x4b, 0) == 0);
+	ok("the gallery: the button, tiles, clicks, keys, a page, the list again");
 }
 
 /* a double click as the host hands it over: the press (a row picked),
@@ -653,6 +709,7 @@ int main(void)
 {
 	t_basics();
 	t_paging();
+	t_gallery();
 	t_open_play();
 	t_tabs_find();
 	t_refusals();

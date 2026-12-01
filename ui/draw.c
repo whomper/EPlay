@@ -142,7 +142,7 @@ void text_at(short x, short y, const char *s, long n, short cols, short flags)
 	/* plain or bold, black on the white ground: common's fast ways,
 	   where they go into the screen (TOS's VDI: text_plain_state 0
 	   before the first check, 1 after), in MD_REPLACE as they want it */
-	if (!(flags & (TX_INVERSE | TX_DIM)) && text_plain_state() >= 0 &&
+	if (!(flags & (TX_INVERSE | TX_DIM | TX_SMALL)) && text_plain_state() >= 0 &&
 	    (!(flags & TX_BOLD) || text_fx_fast(1, 1))) {
 		short fx;
 		mode(1);
@@ -166,7 +166,14 @@ void text_at(short x, short y, const char *s, long n, short cols, short flags)
 	   names in the 8 x 8 font (7 Nov 2026), the height as something else
 	   left it, which neither EmuTOS nor his TOS and NVDI in Hatari do */
 	mode(2);
-	if (cur_h != ch) {
+	if (flags & TX_SMALL) {
+		/* (the small size, height 4, as common's badges have it; the
+		   next text sets the window's own again) */
+		short a, b;
+		if (cur_h != 4)
+			vst_height(vdi_h, 4, &a, &b);
+		cur_h = 4;
+	} else if (cur_h != ch) {
 		short a, b;
 		vst_height(vdi_h, ch >= 16 ? 13 : 6, &a, &b);
 		cur_h = ch;
