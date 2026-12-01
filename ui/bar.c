@@ -428,7 +428,8 @@ static inline __attribute__((always_inline)) void text_e(short x, short y, const
 		n = cols;
 	if (n <= 0)
 		return;
-	cfont_select(0);
+	if (cf_id != 1)
+		cfont_select(0);	/* (a GDOS font chosen: the system font for this text) */
 	if (!(cw & 7))
 		x = (x + 3) & ~7;
 	if (cur_tcol != pen) {
@@ -447,16 +448,21 @@ static void text(short x, short y, const char *s, short cols, short pen)
 	text_e(x, y, s, cols, pen, 0);
 }
 
-/* text in the content font (Options > Font...), cut to the characters of
-   its cell that px pixels hold; fx as text_e's. The system font set again
-   by the next text_e, and at the end of each part that draws in it */
-static void text_c(short x, short y, const char *s, short px, short pen, short fx)
+/* text in the content font (Options > Font...), cut to the place cols
+   characters of the system font's take, in the content font's cells; fx
+   as text_e's. With the system font, text_e as before: nothing more a
+   text (the STE's start 85 ms slower with a division and a strlen more a
+   row's text). The system font set again by the next text_e, and at the
+   end of each part that draws in it */
+static void text_c(short x, short y, const char *s, short cols, short pen, short fx)
 {
-	long n = (long)strlen(s), most = cf_w > 0 ? px / cf_w : 0;
+	long n, most;
 	if (cf_id == 1) {
-		text_e(x, y, s, (short)most, pen, fx);
+		text_e(x, y, s, cols, pen, fx);
 		return;
 	}
+	n = (long)strlen(s);
+	most = (long)cols * cw / cf_w;
 	if (n > most)
 		n = most;
 	if (n <= 0)
@@ -764,9 +770,10 @@ static void draw_lines(void)
 	title = scr_line(0, title, cols);
 	artist = scr_line(1, artist, cols);
 	scr_cols = cols;
-	text_c(x, w_txt.y, title, w_txt.w, p_txt, 0);
-	text_c(x, w_txt.y + fh + 2, artist, w_txt.w, p_dim, 0);
-	cfont_select(0);
+	text_c(x, w_txt.y, title, (short)(w_txt.w / cw), p_txt, 0);
+	text_c(x, w_txt.y + fh + 2, artist, (short)(w_txt.w / cw), p_dim, 0);
+	if (cf_id != 1)
+		cfont_select(0);
 }
 
 static void draw_text(void)
@@ -990,21 +997,22 @@ static void draw_row(int i)
 	}
 	snprintf(t, sizeof(t), "%d", i + 1);
 	/* (right-aligned in its column, a cell clear of the title) */
-	text_c(x + num_w() - (short)(strlen(t) + 1) * cf_w, ry + 2, t, num_w(), fg, 0);
+	text_c(cf_id == 1 ? x + (i + 1 < 10 ? cw : 0) : x + num_w() - (short)(strlen(t) + 1) * cf_w, ry + 2, t, 3, fg, 0);
 	/* a row it can't play (an MP3 without a DSP, a file it couldn't read):
 	   in the dim pen where there is one, else light, as GEM shows what
 	   can't be chosen (four colours have no grey; mono, no pen at all) */
 	if (e->bad && i != list_cur && (mono || p_dim == 0))
-		text_c(c_title, ry + 2, list_name(e), (short)(tw * cw), fg, 2);
+		text_c(c_title, ry + 2, list_name(e), tw, fg, 2);
 	else
-		text_c(c_title, ry + 2, list_name(e), (short)(tw * cw), e->bad && i != list_cur ? p_dim : fg, 0);
-	text_c(c_artist, ry + 2, e->artist, (short)(11 * cw), fg, 0);
-	text_c(c_album, ry + 2, e->album, (short)(12 * cw), fg, 0);
+		text_c(c_title, ry + 2, list_name(e), tw, e->bad && i != list_cur ? p_dim : fg, 0);
+	text_c(c_artist, ry + 2, e->artist, 11, fg, 0);
+	text_c(c_album, ry + 2, e->album, 12, fg, 0);
 	if (e->len_ms > 0) {
 		fmt_time(t, sizeof(t), e->len_ms);
-		text_c(w_list.x + w_list.w - cw - (short)strlen(t) * cf_w, ry + 2, t, (short)(6 * cw), fg, 0);
+		text_c(w_list.x + w_list.w - cw - (short)strlen(t) * cf_w, ry + 2, t, 6, fg, 0);
 	}
-	cfont_select(0);
+	if (cf_id != 1)
+		cfont_select(0);
 }
 
 static void draw_list(void)
