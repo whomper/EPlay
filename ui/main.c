@@ -48,6 +48,7 @@
 #include "art.h"
 #include "sart.h"
 #include "xalloc.h"
+#include "fontsel.h"
 
 extern const char app_version[];
 
@@ -55,7 +56,7 @@ short vdi_h, cw, ch, scr_w, scr_h, desk_x, desk_y, desk_w, desk_h, planes;
 short gl_wchar, gl_hchar, ap_id;
 
 enum { C_ABOUT = 1, C_OPEN, C_QUIT, C_PLAY, C_STOP, C_SETTINGS, C_SHUFFLE, C_REPEAT, C_CLEAR, C_PREV, C_NEXT,
-       C_REMOVE, C_MINI, C_SAVE, C_GUIDE, C_URL, C_DIRECT, C_GATEWAY, C_KEYS, C_FIND, C_SELALL, C_LOG, C_LIBRARY };
+       C_REMOVE, C_MINI, C_SAVE, C_GUIDE, C_URL, C_DIRECT, C_GATEWAY, C_KEYS, C_FIND, C_SELALL, C_LOG, C_LIBRARY, C_FONT };
 
 static const MBAR_ITEM m_desk[] = {
 	{ "About EPlay...", 0, C_ABOUT },
@@ -96,6 +97,7 @@ static const MBAR_ITEM m_play[] = {
    ticks a pair (D9) */
 static const MBAR_ITEM m_options[] = {
 	{ "Settings...", "^,", C_SETTINGS },
+	{ "Font...", 0, C_FONT },	/* (after Settings, no key: the guidelines' Options; Erez, 1 Dec 2026) */
 	{ "-", 0, 0 },
 	{ "Direct connection", 0, C_DIRECT },	/* (how a station is reached: Erez, 8 Nov 2026) */
 	{ "Through the Gateway", 0, C_GATEWAY },
@@ -1718,6 +1720,72 @@ static void remember_place(void)
 		settings_set_window(x, y, w, h);
 }
 
+/* ---- the content font (Options > Font...; Erez, 1 Dec 2026: fonts as
+   in the other AERA programs): the lists' rows and the bar's title lines
+   in it (draw.c's cf_*), kept in EPLAY.INF's FONT=. The GDOS fonts are
+   loaded the first time they are wanted: at the start only when FONT=
+   names one, else when the Font dialog first opens ---- */
+static short gdos_fonts = FS_UNLOADED;
+
+/* the font id: one of the loaded fonts', else the system font's */
+static short font_listed(short id)
+{
+	short i, n = gdos_fonts > 0 ? gdos_fonts : 0;
+	char name[34];
+	if (id == 1)
+		return 1;
+	for (i = 1; i <= n + 1; i++)
+		if (vqt_name(vdi_h, i, name) == id)
+			return id;
+	return 1;
+}
+
+static void font_start(void)
+{
+	short id, pt;
+	settings_font(&id, &pt);
+	if (id != 1 && vq_gdos()) {
+		gdos_fonts = vst_load_fonts(vdi_h, 0);
+		id = font_listed(id);
+	} else
+		id = 1;
+	cfont_set(id, pt);
+	if (cf_id != 1) {
+		elog("the lists' font: a GDOS font");
+		elog("  its id %d at %d points, a cell of %d x %d", cf_id, cf_pt, cf_w, cf_h);
+	}
+}
+
+static void window_again(void);
+
+static void font_take(fontsel *f)
+{
+	cfont_reset();			/* (the dialog's samples' font off the VDI) */
+	cfont_set(f->id, f->pt);
+	settings_set_font(cf_id, cf_pt);
+	elog("the lists' font: %s (%d at %d points, a cell of %d x %d)", cf_id == 1 ? "the system font" : f->font,
+	     cf_id, cf_pt, cf_w, cf_h);
+	window_again();
+	libh_font_changed();
+}
+
+static void font_dialog(void)
+{
+	static char fnt[160];
+	fontsel f;
+	memset(&f, 0, sizeof(f));
+	snprintf(fnt, sizeof(fnt), "%sEPLAY.FNT", app_dir());
+	f.app = "EPlay";
+	f.fnt = fnt;
+	f.id = cf_id;
+	f.pt = cf_pt;
+	f.gdos = gdos_fonts;
+	f.apply = font_take;
+	fontsel_run(&f);
+	cfont_reset();			/* (its samples drew in other fonts) */
+	gdos_fonts = f.gdos;
+}
+
 /* View > Mini player: the window again, the bar alone or with the list,
    its top left corner where it was */
 static void mini_switch(void)
@@ -1735,17 +1803,42 @@ static void mini_switch(void)
 	}
 	bar_mini = !bar_mini;
 	settings_set_mini(bar_mini);
-	menu_icheck(mb.tree, mbar_object(&mb, C_MINI), bar_mini);
-	open_window();
-	if (!bar_mini) {
-		scroll_to(list_top);
-		show_row(list_cur);
-		sliders();
-	}
+	window_again();
 	{
 		char line[40];
 		snprintf(line, sizeof(line), "EPLAY mini %d\n", bar_mini);
 		nf_debug(line);			/* (the rigs) */
+	}
+}
+
+/* the window closed and opened again where it was (the mini player's
+   switch, a new font): its height the bar's, or whole rows of the list */
+static void window_again(void)
+{
+	short keep_w = 0, keep_h = 0;
+	if (wh > 0) {
+		short x, y, w, h;
+		remember_place();
+		wind_get(wh, WF_CURRXYWH, &x, &y, &w, &h);
+		at_x = x;
+		at_y = y;
+		if (!bar_mini) {
+			keep_w = w;		/* (a new font: the full window's height kept) */
+			keep_h = h;
+		}
+		av_window(wh, 0);
+		wind_close(wh);
+		wind_delete(wh);
+		wh = -1;
+	}
+	menu_icheck(mb.tree, mbar_object(&mb, C_MINI), bar_mini);
+	open_window();
+	if (!bar_mini) {
+		if (keep_h)
+			sized(keep_w, keep_h);	/* (in whole rows of the new height) */
+		scroll_to(list_top);
+		show_row(list_cur);
+		sliders();
 	}
 }
 
@@ -1897,6 +1990,9 @@ static void command(int c)
 	case C_LOG:
 		settings_set_log(!settings_log());
 		conn_menu_shown();
+		break;
+	case C_FONT:
+		font_dialog();
 		break;
 	case C_SETTINGS:
 		prefs_dialog();
@@ -2765,6 +2861,7 @@ int app_main(void)
 	menu_icheck(mb.tree, mbar_object(&mb, C_MINI), bar_mini);
 	menu_bar(mb.tree, 1);
 	graf_mouse(ARROW, 0);
+	font_start();			/* (before the window's layout: its rows' height) */
 	open_window();
 	art_init(bar_art_side());
 	{

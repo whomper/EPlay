@@ -315,7 +315,7 @@ static void h_text(short x, short y, const char *s, short most, int style)
 {
 	long n = (long)strlen(s);
 	short f = (short)(((style & LT_BOLD) ? TX_BOLD : 0) | ((style & LT_INVERSE) ? TX_INVERSE : 0) |
-			  ((style & LT_GREY) ? TX_DIM : 0) | ((style & LT_SMALL) ? TX_SMALL : 0));
+			  ((style & LT_GREY) ? TX_DIM : 0) | ((style & LT_SMALL) ? TX_SMALL : 0) | ((style & LT_CONTENT) ? TX_CONTENT : 0));
 	text_at((short)(work.x + x), (short)(work.y + y), s, n, most > 0 ? most : (short)n, f);
 }
 
@@ -809,7 +809,7 @@ static void h_busy(int on)
 
 static LIBHOST host = { LIBOVL_MAJOR, sizeof(LIBHOST), 0, 0, 0, h_alloc, h_release, h_platform, h_account,
 			h_saved, h_http, h_title, h_slider, h_redraw, h_fill, h_frame, h_line, h_text, h_picture,
-			h_list_set, h_shut, h_load, h_save, h_fetch, h_alert, h_busy };
+			h_list_set, h_shut, h_load, h_save, h_fetch, h_alert, h_busy, 0, 0, 1 };
 
 /* ---- LIBRARY.OVL ---- */
 
@@ -832,6 +832,9 @@ static int load(char *err, int en)
 	ovl_flush();
 	host.cw = cw;
 	host.ch = ch;
+	host.fcw = cf_w;
+	host.fch = cf_h;
+	host.fsys = cf_id == 1;
 	host.version = app_version;
 	if (!o->init(&host)) {
 		ovl_free((void *)o);
@@ -993,6 +996,7 @@ static void redraw(const GRECT *area)
 			clip_on(&c);
 			lp_clip = c;
 			L->draw((short)(c.x - work.x), (short)(c.y - work.y), c.w, c.h);
+			cfont_select(0);	/* (the system font again: the AES's and EPlay's other text) */
 		}
 		wind_get(lw, WF_NEXTXYWH, &r.x, &r.y, &r.w, &r.h);
 	}
@@ -1116,4 +1120,17 @@ void libh_step(void)
 {
 	if (lw > 0 && L && !L->step())
 		lp_step();		/* (the rows first, then their pictures) */
+}
+
+/* Options > Font...: the rows' new cell, the window laid out and drawn
+   again (its rows' height changes) */
+void libh_font_changed(void)
+{
+	host.fcw = cf_w;
+	host.fch = cf_h;
+	host.fsys = cf_id == 1;
+	if (L && lw > 0) {
+		wind_get(lw, WF_WORKXYWH, &work.x, &work.y, &work.w, &work.h);
+		L->sized(work.w, work.h);
+	}
 }

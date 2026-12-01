@@ -17,6 +17,15 @@ typedef struct { short x, y, w, h; } GRECT;
 #define TX_LTR     4
 #define TX_DIM     8
 #define TX_SMALL   16	/* the system font's small size (6 x 6): the library's gallery titles */
+#define TX_CONTENT 32	/* the content font (Options > Font...): the lists' rows, the bar's title lines */
+
+/* the content font (draw.c; Erez, 1 Dec 2026): its VDI id (1 the system
+   font) and points, and its cell; cfont_select(1) sets it for the VDI's
+   text, cfont_select(0) the system font again, each only when it changes */
+extern short cf_id, cf_pt, cf_w, cf_h;
+void cfont_set(short id, short pt);	/* taken and measured (id 1: the system font) */
+void cfont_select(int content);
+void cfont_reset(void);			/* (the system font again, whatever is set: after the Font dialog) */
 
 #define KEY_SCAN(k)  (((k) >> 8) & 0xff)
 #define KEY_ASCII(k) ((k) & 0xff)

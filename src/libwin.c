@@ -125,11 +125,17 @@ static int buts(void) { return tab == TAB_POD ? NBUTS : NBUTS - 1; }
 static int but_of(int i) { return buts() == NBUTS || i < B_PLAYED ? i : i + 1; }
 
 static short gap(void) { return H->cw; }
+/* the content font's cell (the rows' text), the system font's where the
+   host gives none */
+static short fcw(void) { return H->fcw > 0 ? H->fcw : H->cw; }
+static short fch(void) { return H->fch > 0 ? H->fch : H->ch; }
+static short fline(void) { return fch() > H->ch ? fch() : H->ch; }	/* a row's line */
+static int fsys(void) { return H->fcw <= 0 || H->fsys; }
 static short bar_h(void) { return (short)(H->ch + 6); }
 static short tabs_y(void) { return (short)(H->ch / 2); }
 static short path_y(void) { return (short)(tabs_y() + bar_h() + H->ch / 2); }
 static short rows_y(void) { return (short)(path_y() + bar_h() + 2); }
-static short row_h(void) { return (short)(2 * H->ch + 4); }
+static short row_h(void) { return (short)(2 * fline() + 4); }
 static short buts_y(void) { return (short)(wh - bar_h() - H->ch / 2); }
 
 /* ---- the gallery (Erez, 1 Dec 2026): the rows as tiles, a 64-pixel
@@ -140,7 +146,11 @@ static short buts_y(void) { return (short)(wh - bar_h() - H->ch / 2); }
 #define TILE 64
 static int gal(void) { return (H->account()->views >> index_of(tab)) & 1; }
 static short tile_w(void) { return (short)(TILE + 2 * H->cw); }
-static short tile_h(void) { return (short)(TILE + LT_SMALL_H + 8); }
+/* a title in the small system font, or in the content font where one is
+   chosen (Options > Font...) */
+static short title_h(void) { return fsys() ? LT_SMALL_H : fch(); }
+static short title_w(void) { return fsys() ? LT_SMALL_W : fcw(); }
+static short tile_h(void) { return (short)(TILE + title_h() + 8); }
 static short line_h(void) { return gal() ? tile_h() : row_h(); }
 
 static int per(void)
@@ -930,23 +940,23 @@ static void draw_path(void)
 static void draw_row(long i, short y)
 {
 	LIB_ITEM *it = row(i);
-	short px = (short)(2 * H->ch), x = gap(), tx, most;
+	short px = (short)(2 * fline()), x = gap(), tx, most;
 	int on = i == cur()->pick;
 	char sub[160];
 	H->fill(0, y, ww, row_h(), on);
 	if (!it)
 		return;
 	tx = (short)(x + px + H->cw);
-	most = (short)((ww - tx - gap()) / H->cw);
+	most = (short)((ww - tx - gap()) / fcw());
 	{
 		char url[400];
 		if (!it->pic[0] || plat()->picture(H->account(), it->pic, px, url, sizeof(url)) < 0 ||
 		    !H->picture(url, x, (short)(y + 2), px))
 			H->frame(x, (short)(y + 2), px, px);
 	}
-	H->text(tx, (short)(y + 2), it->name, most, on ? LT_INVERSE : 0);
+	H->text(tx, (short)(y + 2), it->name, most, LT_CONTENT | (on ? LT_INVERSE : 0));
 	sub_line(it, sub, sizeof(sub));
-	H->text(tx, (short)(y + 2 + H->ch), sub, most, on ? LT_INVERSE : 0);
+	H->text(tx, (short)(y + 2 + fline()), sub, most, LT_CONTENT | (on ? LT_INVERSE : 0));
 }
 
 /* (whether a part meets the area asked to be drawn) */
@@ -963,7 +973,7 @@ static void draw_tile(long i, short x, short y)
 {
 	LIB_ITEM *it = row(i);
 	short w = tile_w(), h = tile_h(), px = (short)(x + H->cw), ty = (short)(y + TILE + 4);
-	int on = i == cur()->pick, most = (w - 4) / LT_SMALL_W, n;
+	int on = i == cur()->pick, most = (w - 4) / title_w(), n;
 	H->fill(x, y, w, h, 0);
 	if (!it)
 		return;
@@ -981,9 +991,9 @@ static void draw_tile(long i, short x, short y)
 	if (n > most)
 		n = most;
 	if (on)
-		H->fill((short)(x + 1), (short)(ty - 1), (short)(w - 2), (short)(LT_SMALL_H + 1), 1);
-	H->text((short)(x + (w - n * LT_SMALL_W) / 2), ty, it->name, (short)most,
-		LT_SMALL | (on ? LT_INVERSE : 0));
+		H->fill((short)(x + 1), (short)(ty - 1), (short)(w - 2), (short)(title_h() + 1), 1);
+	H->text((short)(x + (w - n * title_w()) / 2), ty, it->name, (short)most,
+		(fsys() ? LT_SMALL : LT_CONTENT) | (on ? LT_INVERSE : 0));
 }
 
 /* the gallery's tiles, and the ground right of and below them */

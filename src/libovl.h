@@ -31,6 +31,7 @@
 #define LT_SMALL 8			/* the system font's small size: a gallery tile's title */
 #define LT_SMALL_W 6			/* (its cell: 6 wide, 8 high with its line's room) */
 #define LT_SMALL_H 8
+#define LT_CONTENT 16			/* the content font (Options > Font...): the rows' text */
 
 typedef struct {
 	short major;			/* LIBOVL_MAJOR */
@@ -87,6 +88,10 @@ typedef struct {
 		     char *why, int wn);
 	void (*alert)(const char *text);	/* a one-button alert, [1][text][ OK ] */
 	void (*busy)(int on);			/* the busy bee while a request is out */
+	/* the content font's cell (Options > Font...: the rows' and the
+	   gallery's titles; Erez, 1 Dec 2026), and 1 when it is the system
+	   font; 0 0: cw and ch. Set again before sized() when it changes */
+	short fcw, fch, fsys;
 } LIBHOST;
 
 typedef struct {

@@ -17,6 +17,65 @@
 
 static short cur_mode = -1, cur_fill = -1, cur_line = -1, cur_tcol = -1, cur_fx = -1, cur_h = -1, fill_set;
 
+/* ---- the content font (Erez, 1 Dec 2026: fonts as in the other AERA
+   programs; the guidelines' 5.3): the lists' rows and the bar's title
+   and artist lines in it, all else in the system font. cur_font: which
+   is set on vdi_h now (-1 not known) ---- */
+short cf_id = 1, cf_pt, cf_w, cf_h;
+static short cur_font = -1;
+
+void cfont_select(int content)
+{
+	int want = content && cf_id != 1;
+	/* (the system font alone, as nearly always: nothing ever sets another,
+	   so nothing to set; the badges' draw_forget comes many times a draw,
+	   and vst_font and vst_height again after each were 80 ms more for a
+	   play's start on the STE) */
+	if (cf_id == 1 && cur_font != 1)
+		return;
+	if (cur_font == want)
+		return;
+	if (want) {
+		short a, b;
+		vst_font(vdi_h, cf_id);
+		vst_point(vdi_h, cf_pt, &a, &b);
+		cur_h = -1;
+	} else {
+		/* (the system font at its own height: the bar's text, the
+		   badges and common's dialogs take it as set) */
+		short a, b;
+		vst_font(vdi_h, 1);
+		vst_height(vdi_h, ch >= 16 ? 13 : 6, &a, &b);
+		cur_h = ch;
+	}
+	cur_font = (short)want;
+}
+
+void cfont_set(short id, short pt)
+{
+	short a, h;
+	cfont_select(0);		/* (the old one's off the VDI first) */
+	cf_id = id > 1 ? id : 1;
+	cf_pt = pt;
+	cf_w = cw;
+	cf_h = ch;
+	if (cf_id == 1)
+		return;
+	vst_font(vdi_h, cf_id);
+	vst_point(vdi_h, cf_pt, &a, &h);
+	cur_font = 1;			/* (it is set now: measured) */
+	cf_w = vqt_width(vdi_h, 'M');
+	cf_h = h;
+	if (cf_w < 4 || cf_h < 6) {		/* (not a font that draws: the system font's) */
+		cfont_select(0);
+		cf_id = 1;
+		cf_w = cw;
+		cf_h = ch;
+		return;
+	}
+	cfont_select(0);
+}
+
 static void mode(short m)
 {
 	if (cur_mode != m) {
@@ -28,7 +87,7 @@ static void mode(short m)
 /* the attributes as they are not known (another's drawing: the About box) */
 void draw_forget(void)
 {
-	cur_mode = cur_fill = cur_line = cur_tcol = cur_fx = cur_h = -1;
+	cur_mode = cur_fill = cur_line = cur_tcol = cur_fx = cur_h = -1;	/* (not cur_font: only cfont_* change it) */
 	fill_set = 0;
 }
 
@@ -142,7 +201,9 @@ void text_at(short x, short y, const char *s, long n, short cols, short flags)
 	/* plain or bold, black on the white ground: common's fast ways,
 	   where they go into the screen (TOS's VDI: text_plain_state 0
 	   before the first check, 1 after), in MD_REPLACE as they want it */
-	if (!(flags & (TX_INVERSE | TX_DIM | TX_SMALL)) && text_plain_state() >= 0 &&
+	if ((flags & TX_CONTENT) && cf_id == 1)
+		flags &= ~TX_CONTENT;	/* (the system font: its fast ways) */
+	if (!(flags & (TX_INVERSE | TX_DIM | TX_SMALL | TX_CONTENT)) && text_plain_state() >= 0 &&
 	    (!(flags & TX_BOLD) || text_fx_fast(1, 1))) {
 		short fx;
 		mode(1);
@@ -166,7 +227,10 @@ void text_at(short x, short y, const char *s, long n, short cols, short flags)
 	   names in the 8 x 8 font (7 Nov 2026), the height as something else
 	   left it, which neither EmuTOS nor his TOS and NVDI in Hatari do */
 	mode(2);
-	if (flags & TX_SMALL) {
+	cfont_select((flags & TX_CONTENT) != 0);
+	if (flags & TX_CONTENT)
+		;			/* (its points set with it) */
+	else if (flags & TX_SMALL) {
 		/* (the small size, height 4, as common's badges have it; the
 		   next text sets the window's own again) */
 		short a, b;
@@ -194,10 +258,22 @@ void text_at(short x, short y, const char *s, long n, short cols, short flags)
 
 void font_sys_push(void)
 {
+	cfont_select(0);	/* (a dialog's: the system font, as common's take it) */
 }
 
 void font_sys_pop(void)
 {
+}
+
+/* the system font set again whatever is set, and known to be (after the
+   Font dialog, which draws its samples in other fonts) */
+void cfont_reset(void)
+{
+	short a, b;
+	vst_font(vdi_h, 1);
+	vst_height(vdi_h, ch >= 16 ? 13 : 6, &a, &b);
+	cur_font = 0;
+	cur_h = ch;
 }
 
 int rc_intersect(const GRECT *a, GRECT *b)

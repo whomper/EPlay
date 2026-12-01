@@ -25,6 +25,7 @@ void libh_quitting(void);	/* (EPlay quits: the window's place kept, open) */
 int libh_button(const AEVENT *ev, void (*idle)(void), void (*msg)(short *m));
 /* a turn's background work: the rows it waits for fetched */
 void libh_step(void);
+void libh_font_changed(void);	/* (Options > Font...: the rows' new cell) */
 /* a library song's address to play from (at_ms on): 1 with it in url,
    0 with err (LIBRARY.OVL loaded for it if it wasn't) */
 int libh_url(const char *line, long at_ms, char *url, int n, char *err, int en);

@@ -75,6 +75,9 @@ void settings_set_miniwindow(short x, short y);
    (LIBWINDOW=x,y,w,h,open: Erez, 30 Nov 2026), saved by settings_flush:
    1 with a place, 0 with none kept */
 int settings_libwindow(short *x, short *y, short *w, short *h);
+/* the content font: FONT=id,points (1 the system font) */
+void settings_font(short *id, short *pt);
+void settings_set_font(short id, short pt);
 int settings_libwindow_open(void);
 void settings_set_libwindow(short x, short y, short w, short h, int open);
 void settings_set_mini(int on);

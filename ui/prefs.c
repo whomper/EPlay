@@ -36,6 +36,7 @@ static char add_dir[FP_PATH], recent[FP_RECENT][FP_PATH];	/* the Add files dialo
 static int recent_dirty;
 static int mini, mini_saved;		/* the mini player (View > Mini player), saved at the end */
 static short win[4], win_saved[4];	/* the window's place (WINDOW=x,y,w,h; D43): 0 wide, none */
+static short font_[2] = { 1, 0 }, font_saved[2] = { 1, 0 };	/* FONT=id,points (Options > Font...; 1 the system font) */
 static short lwin[5], lwin_saved[5];	/* the library window's (LIBWINDOW=x,y,w,h,open; Erez, 30 Nov 2026): [2] 0 none */
 static short mwin[3], mwin_saved[3];	/* the mini player's own (MINIWINDOW=x,y; Erez, 21 Nov 2026): [2] 1 when kept */
 static int log_on;			/* LOG=: Options > Write a log (guidelines 6.5): off until ticked */
@@ -213,6 +214,14 @@ void settings_load(void)
 		if (k == 5 && a[2] > 0 && a[3] > 0)
 			for (i = 0; i < 5; i++)
 				lwin[i] = lwin_saved[i] = (short)a[i];
+	}
+	if (inf_get(inf, inf_n, "FONT", v, sizeof(v))) {
+		char *e;
+		long id = strtol(v, &e, 10), pt = *e == ',' ? strtol(e + 1, 0, 10) : 0;
+		if (id >= 1 && id < 32767 && pt >= 0 && pt < 200) {
+			font_[0] = font_saved[0] = (short)id;
+			font_[1] = font_saved[1] = (short)pt;
+		}
 	}
 	if (inf_get(inf, inf_n, "MINIWINDOW", v, sizeof(v))) {
 		char *e;
@@ -424,6 +433,15 @@ static void save_in(void)
 			return;
 		memcpy(inf3, inf2, (size_t)n);
 	}
+	if (font_[0] != 1 || font_saved[0] != 1) {
+		static const char fnote[] = "; The lists' and the title's font (Options > Font...): its VDI id (1 the system font), its points\r\n";
+		char fs[16];
+		snprintf(fs, sizeof(fs), "%d,%d", font_[0], font_[1]);
+		n = inf_set(inf3, n, "FONT", fs, fnote, inf2, INF_MAX);
+		if (n < 0)
+			return;
+		memcpy(inf3, inf2, (size_t)n);
+	}
 	if (lwin[2] > 0) {
 		static const char lwnote[] = "; The library window's place: x,y,width,height, and 1 if it was open at the end\r\n";
 		char ws[40];
@@ -570,6 +588,7 @@ static void save_in(void)
 	memcpy(win_saved, win, sizeof(win));
 	memcpy(mwin_saved, mwin, sizeof(mwin));
 	memcpy(lwin_saved, lwin, sizeof(lwin));
+	memcpy(font_saved, font_, sizeof(font_));
 	shuffle_saved = shuffle;
 	repeat_saved = repeat;
 	gateway_saved = gateway;
@@ -851,7 +870,7 @@ void settings_set_volume(int v)
 void settings_flush(void)
 {
 	if (volume != volume_saved || mini != mini_saved || memcmp(win, win_saved, sizeof(win)) || memcmp(mwin, mwin_saved, sizeof(mwin)) || recent_dirty ||
-	    memcmp(lwin, lwin_saved, sizeof(lwin)) ||
+	    memcmp(lwin, lwin_saved, sizeof(lwin)) || memcmp(font_, font_saved, sizeof(font_)) ||
 	    shuffle != shuffle_saved ||
 	    repeat != repeat_saved || gateway != gateway_saved || urls_dirty || gate_dirty)
 		save();
@@ -908,6 +927,19 @@ int settings_libwindow(short *x, short *y, short *w, short *h)
 	*w = lwin[2];
 	*h = lwin[3];
 	return 1;
+}
+
+void settings_font(short *id, short *pt)
+{
+	*id = font_[0];
+	*pt = font_[1];
+}
+
+void settings_set_font(short id, short pt)
+{
+	font_[0] = id;
+	font_[1] = pt;
+	save();			/* (at once, as Settings' OK: the guidelines' 5.3) */
 }
 
 int settings_libwindow_open(void)

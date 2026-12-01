@@ -234,7 +234,9 @@ int bar_mini;			/* the mini player: the bar alone */
 
 void bar_size(short *w, short *h)
 {
-	short bh = 4 * ch + 4, rh = ch + 4;
+	/* (the title and artist lines in the content font, the badges' line
+	   and the times in the system font's: as before with the system's) */
+	short fh = cf_h > ch ? cf_h : ch, bh = 2 * fh + 2 * ch + 4, rh = fh + 4;
 	*w = 56 * cw;		/* (Erez, 3 Nov 2026: 56 columns, one row) */
 	*h = bar_mini ? bh : bh + (1 + LIST_ROWS) * rh;
 }
@@ -252,8 +254,11 @@ void bar_layout(const GRECT *work)
 {
 	short x, y, art, mid, bw, gap, sw;
 	w_all = *work;
-	bar_h = 4 * ch + 4;
-	row_h = ch + 4;
+	{
+		short fh = cf_h > ch ? cf_h : ch;
+		bar_h = 2 * fh + 2 * ch + 4;	/* (4 ch + 4 in the system font) */
+		row_h = fh + 4;
+	}
 	rect(&w_bar, work->x, work->y, work->w, bar_h);
 	art = bar_h - 12;
 	rect(&w_art, work->x + 6, work->y + 6, art, art);
@@ -423,6 +428,7 @@ static inline __attribute__((always_inline)) void text_e(short x, short y, const
 		n = cols;
 	if (n <= 0)
 		return;
+	cfont_select(0);
 	if (!(cw & 7))
 		x = (x + 3) & ~7;
 	if (cur_tcol != pen) {
@@ -439,6 +445,32 @@ static inline __attribute__((always_inline)) void text_e(short x, short y, const
 static void text(short x, short y, const char *s, short cols, short pen)
 {
 	text_e(x, y, s, cols, pen, 0);
+}
+
+/* text in the content font (Options > Font...), cut to the characters of
+   its cell that px pixels hold; fx as text_e's. The system font set again
+   by the next text_e, and at the end of each part that draws in it */
+static void text_c(short x, short y, const char *s, short px, short pen, short fx)
+{
+	long n = (long)strlen(s), most = cf_w > 0 ? px / cf_w : 0;
+	if (cf_id == 1) {
+		text_e(x, y, s, (short)most, pen, fx);
+		return;
+	}
+	if (n > most)
+		n = most;
+	if (n <= 0)
+		return;
+	cfont_select(1);
+	if (cur_tcol != pen) {
+		vst_color(vdi_h, pen);
+		cur_tcol = pen;
+	}
+	if (cur_fx != fx) {
+		vst_effects(vdi_h, fx);
+		cur_fx = fx;
+	}
+	text_n(vdi_h, x, y, s, n);
 }
 
 /* ---- the masks ---- */
@@ -727,13 +759,14 @@ long bar_scroll_wait(void)
 static void draw_lines(void)
 {
 	const char *title, *artist;
-	short x = w_txt.x, cols = (short)(w_txt.w / cw);
+	short x = w_txt.x, cols = (short)(w_txt.w / cf_w), fh = cf_h > ch ? cf_h : ch;
 	bar_lines(&title, &artist);
 	title = scr_line(0, title, cols);
 	artist = scr_line(1, artist, cols);
 	scr_cols = cols;
-	text(x, w_txt.y, title, cols, p_txt);
-	text(x, w_txt.y + ch + 2, artist, cols, p_dim);
+	text_c(x, w_txt.y, title, w_txt.w, p_txt, 0);
+	text_c(x, w_txt.y + fh + 2, artist, w_txt.w, p_dim, 0);
+	cfont_select(0);
 }
 
 static void draw_text(void)
@@ -742,7 +775,7 @@ static void draw_text(void)
 	short x = w_txt.x;
 	draw_lines();
 	if (play_name[0]) {
-		short y = w_txt.y + 2 * ch + 6;
+		short y = w_txt.y + 2 * (cf_h > ch ? cf_h : ch) + 6;
 		if (play_kbps > 0) {
 			snprintf(t, sizeof(t), "%ld KBPS", play_kbps);
 			x += badge(0, x, y, ch + 2, t, p_dim, 1) + 4;
@@ -922,12 +955,19 @@ static void draw_time(void)
 	box(w_track.x, w_track.y, (short)fillw, 4, p_acc, 0);
 }
 
+/* the row number's column: two digits and a cell after them, in the
+   content font's cells where they are wider than the system font's */
+static short num_w(void)
+{
+	return (short)(3 * (cf_w > cw ? cf_w : cw));
+}
+
 /* one row of the list: the file i, its ground the playing row's (the
    bar's colours), the selected one's, or every other one's */
 static void draw_row(int i)
 {
 	short x = w_list.x + cw, ry = w_list.y + (short)(i - list_top + 1) * row_h;
-	short c_title = x + 3 * cw, c_time = w_list.x + w_list.w - 6 * cw, c_album = c_time - 13 * cw,
+	short c_title = x + num_w(), c_time = w_list.x + w_list.w - 6 * cw, c_album = c_time - 13 * cw,
 	      c_artist = c_album - 12 * cw, tw = (short)((c_artist - c_title) / cw - 1);
 	short fg = 1;
 	ENTRY *e = list_at(i);
@@ -949,26 +989,28 @@ static void draw_row(int i)
 		box(w_list.x, ry + row_h - 1, w_list.w, 1, 1, 0);
 	}
 	snprintf(t, sizeof(t), "%d", i + 1);
-	text(x + (i + 1 < 10 ? cw : 0), ry + 2, t, 3, fg);
+	/* (right-aligned in its column, a cell clear of the title) */
+	text_c(x + num_w() - (short)(strlen(t) + 1) * cf_w, ry + 2, t, num_w(), fg, 0);
 	/* a row it can't play (an MP3 without a DSP, a file it couldn't read):
 	   in the dim pen where there is one, else light, as GEM shows what
 	   can't be chosen (four colours have no grey; mono, no pen at all) */
 	if (e->bad && i != list_cur && (mono || p_dim == 0))
-		text_e(c_title, ry + 2, list_name(e), tw, fg, 2);
+		text_c(c_title, ry + 2, list_name(e), (short)(tw * cw), fg, 2);
 	else
-		text(c_title, ry + 2, list_name(e), tw, e->bad && i != list_cur ? p_dim : fg);
-	text(c_artist, ry + 2, e->artist, 11, fg);
-	text(c_album, ry + 2, e->album, 12, fg);
+		text_c(c_title, ry + 2, list_name(e), (short)(tw * cw), e->bad && i != list_cur ? p_dim : fg, 0);
+	text_c(c_artist, ry + 2, e->artist, (short)(11 * cw), fg, 0);
+	text_c(c_album, ry + 2, e->album, (short)(12 * cw), fg, 0);
 	if (e->len_ms > 0) {
 		fmt_time(t, sizeof(t), e->len_ms);
-		text(w_list.x + w_list.w - cw - (short)strlen(t) * cw, ry + 2, t, 6, fg);
+		text_c(w_list.x + w_list.w - cw - (short)strlen(t) * cf_w, ry + 2, t, (short)(6 * cw), fg, 0);
 	}
+	cfont_select(0);
 }
 
 static void draw_list(void)
 {
 	short y = w_list.y, x = w_list.x + cw;
-	short c_title = x + 3 * cw, c_time = w_list.x + w_list.w - 6 * cw, c_album = c_time - 13 * cw,
+	short c_title = x + num_w(), c_time = w_list.x + w_list.w - 6 * cw, c_album = c_time - 13 * cw,
 	      c_artist = c_album - 12 * cw;
 	int r;
 	gbox(&w_list, 0);
@@ -1060,7 +1102,7 @@ void bar_draw(const GRECT *clip, int parts)
 	if (parts == BP_VOL)
 		draw_vol();
 	if (parts == BP_TITLE) {
-		box(w_txt.x, w_txt.y, w_txt.w, 2 * ch + 2, p_bar, 0);
+		box(w_txt.x, w_txt.y, w_txt.w, 2 * (cf_h > ch ? cf_h : ch) + 2, p_bar, 0);
 		draw_lines();
 	}
 	if (parts == BP_LEFT) {			/* (another file: a piece a turn) */

@@ -132,10 +132,13 @@ static void h_fill(short x, short y, short w, short h, int b)
 }
 static void h_frame(short x, short y, short w, short h) { (void)x, (void)y, (void)w, (void)h; }
 static void h_line(short a, short b, short c, short d) { (void)a, (void)b, (void)c, (void)d; }
+static int content_texts, small_texts;
 static void h_text(short x, short y, const char *s, short most, int style)
 {
 	int r = (y + 4) / 16, n = (int)strlen(s);
-	(void)style, (void)x;
+	(void)x;
+	content_texts += (style & LT_CONTENT) != 0;
+	small_texts += (style & LT_SMALL) != 0;
 	if (most && n > most)
 		n = most;
 	if (r >= 0 && r < 64 && strlen(screen[r]) + (size_t)n + 2 < sizeof(screen[r])) {
@@ -229,9 +232,9 @@ static int h_fetch(const char *url, long max, int (*piece)(void *, const char *,
 static void h_alert(const char *t) { alerts++; snprintf(alert_text, sizeof(alert_text), "%s", t); }
 static void h_busy(int on) { busy_ += on ? 1 : -1; }
 
-static const LIBHOST host = { LIBOVL_MAJOR, sizeof(LIBHOST), 8, 16, "1.62", h_alloc, h_release, h_platform,
-			      h_account, h_saved, h_http, h_title, h_slider, h_redraw, h_fill, h_frame, h_line,
-			      h_text, h_picture, h_list_set, h_shut, h_load, h_save, h_fetch, h_alert, h_busy };
+static LIBHOST host = { LIBOVL_MAJOR, sizeof(LIBHOST), 8, 16, "1.62", h_alloc, h_release, h_platform,
+			h_account, h_saved, h_http, h_title, h_slider, h_redraw, h_fill, h_frame, h_line,
+			h_text, h_picture, h_list_set, h_shut, h_load, h_save, h_fetch, h_alert, h_busy, 0, 0, 1 };
 
 static short W, Hh;
 
@@ -705,6 +708,42 @@ static void t_fresh(void)
 	ok("Podcasts: new episodes counted in the background, each open");
 }
 
+/* Options > Font... (Erez, 1 Dec 2026): a content font of a 10 x 24
+   cell makes the rows taller, so fewer show, their text in it; the
+   gallery's titles in it too, not the small system font; back to the
+   system font's */
+static void t_font(void)
+{
+	long shown;
+	key(27, 1);
+	key(27, 1);
+	L->click(16, 8 + 6, 1, 0);	/* the Artists tab */
+	settle();
+	shown = sl_shown;
+	check("on the Artists tab", shows("Artists  \xAF  all"));
+	content_texts = small_texts = 0;
+	paint();
+	check("the rows' text in the content font", content_texts > 0);
+	host.fcw = 10;
+	host.fch = 24;
+	host.fsys = 0;
+	L->sized(W, Hh);
+	settle();
+	check("taller rows: fewer shown", sl_shown < shown && sl_shown >= 1);
+	check("the rows still drawn", shows("MusicArtist"));
+	L->click((short)(W - 8 - 36), 8 + 6, 1, 0);	/* Gallery */
+	content_texts = small_texts = 0;
+	settle();
+	check("the gallery's titles in the content font", content_texts > 0 && small_texts == 0);
+	L->click((short)(W - 8 - 36), 8 + 6, 1, 0);
+	host.fcw = host.fch = 0;
+	host.fsys = 1;
+	L->sized(W, Hh);
+	settle();
+	check("the system font's rows again", sl_shown == shown);
+	ok("the content font: taller rows, the gallery's titles, the system font again");
+}
+
 int main(void)
 {
 	t_basics();
@@ -715,6 +754,7 @@ int main(void)
 	t_refusals();
 	t_podcasts();
 	t_fresh();
+	t_font();
 	t_rough();
 	return bad;
 }
