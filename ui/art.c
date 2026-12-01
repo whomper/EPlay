@@ -40,6 +40,8 @@
 #include "elog.h"
 #include "xalloc.h"
 #include "ui.h"
+#include "scrfmt.h"
+#include "gem.h"
 
 enum { A_NONE, A_READ, A_DECODE, A_DITHER, A_PENS, A_READY, A_FAILED };
 
@@ -111,6 +113,36 @@ long art_cpu_turns(void)
 	return cpu_turns;
 }
 
+/* a true colour screen's pixel format (scrfmt.h), asked of the VDI once;
+   0 with 8 planes or fewer, or a depth EPlay can't draw */
+static SCRFMT sf;
+static int sf_made, sf_ok;
+const SCRFMT *art_scrfmt(void)
+{
+	if (!sf_made) {
+		static short info[272];
+		int has = planes > 8 && vq_scrninfo(vdi_h, info);
+		sf_made = 1;
+		sf_ok = scrfmt_set(&sf, planes, has ? info : 0);
+		if (sf_ok)
+			elog("the screen: %d planes, true colour, %d bytes a pixel%s, as %s", planes, sf.bytes,
+			     sf.swap ? " (Intel's order)" : "", sf.from);
+		else if (planes > 8)
+			elog("the screen: %d planes, a true colour EPlay doesn't draw pictures in", planes);
+	}
+	return sf_ok ? &sf : 0;
+}
+
+/* a pixel's bits in the form art and the library's pictures are kept in */
+int art_form_bits(void)
+{
+	const SCRFMT *f;
+	if (planes <= 8)
+		return planes;
+	f = art_scrfmt();
+	return f ? f->bytes * 8 : 16;
+}
+
 void art_init(short size)
 {
 	long n;
@@ -126,7 +158,7 @@ void art_init(short size)
 	     FAST_TURNS, dspjpeg_present() ? "" : ", which this machine hasn't");
 	side = size > REC_SIDE ? REC_SIDE : size;
 	wpl = (short)((side + 15) / 16);
-	n = (long)wpl * 2 * side * (planes > 8 ? 16 : planes);
+	n = (long)wpl * 2 * side * art_form_bits();
 	if (!form) {
 		form = st_raster(n);	/* (at the start, before any queue: 0.13's lesson; draw.c: its guard) */
 	}
@@ -746,6 +778,7 @@ static void decode(void)
 			rc = 0;
 	}
 	pic_poll = 0;
+	pic_dsp = 0;		/* (not left to the library's pictures: the DSP may play by then) */
 	busy = 0;
 	if (abandon) {			/* (EPlay quits) */
 		abandon = 0;
@@ -826,10 +859,17 @@ int art_step(int (*turn)(void))
 			decode();
 			break;			/* (a step of its own) */
 		} else if (st == A_DITHER) {
-			if (planes == 16) {
+			if (planes > 8) {
+				/* (true colour: each pixel in the screen's own format) */
+				const SCRFMT *f = art_scrfmt();
 				short y;
+				if (!f) {
+					fail("not drawn in this screen's colours");
+					break;
+				}
 				for (y = 0; y < side; y++)
-					memcpy(form + (long)y * wpl * 16, rgb + y * side, (size_t)side * 2);
+					scrfmt_row(f, rgb + y * side, side,
+						   (unsigned char *)form + (long)y * wpl * 16 * f->bytes);
 				st = A_READY;
 				break;
 			}
@@ -906,7 +946,7 @@ void art_draw(short x, short y, const GRECT *clip)
 	src.fd_w = (short)(wpl * 16);
 	src.fd_h = side;
 	src.fd_wdwidth = wpl;
-	src.fd_nplanes = planes > 8 ? 16 : planes;
+	src.fd_nplanes = planes;
 	pxy[0] = r.x - x;
 	pxy[1] = r.y - y;
 	pxy[2] = pxy[0] + r.w - 1;

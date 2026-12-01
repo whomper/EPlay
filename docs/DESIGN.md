@@ -5,7 +5,7 @@ and follows the family's guidelines (AERA-Atari, `standards/ATARI-APP-GUIDELINES
 
 Decided 31 Oct 2026:
 - the name **EPlay**: `EPLAY.PRG`, `EPLAY.INF`, `EPLAY.HYP`, Desk menu entry `"  EPlay"`;
-- **a program only**, no accessory (the hub's advice: under plain TOS an accessory runs only while
+- **a program only**, no accessory (the AERA Orchestrator's advice: under plain TOS an accessory runs only while
   the program in front calls the AES, so any program holding the machine longer than the buffer
   would break the sound);
 - **MP3 on the Falcon only** (its DSP decodes it); **WAV and AIFF on the Falcon, TT and STE**;
@@ -170,7 +170,7 @@ Hatari's STE (EmuTOS, mono and medium) the 20 cases pass, a CD's 44.1 kHz at 50,
 and no underrun, the tick some 72 % of the 68000 (24.5 kHz: 55 %). A row EPlay can't play is drawn
 light (VDI effect 2) where there's no grey pen, as in mono and four colours, where the dim pen had
 been the ground. The machine is common's `STE` (`machines.py`: TOS 1.62 where the owner has it, else
-EmuTOS), sent to the hub as patch 5.
+EmuTOS), sent to the AERA Orchestrator as patch 5.
 
 **Not released yet (7 Nov 2026):** the window is far over the ST's times on Hatari's STE (mono):
 the About box 480 ms paused against 150, a button drawn pressed 105 against 50; and playing a CD's
@@ -200,9 +200,9 @@ turns in 0.33, 1,370 before the update, 1,183 after, the same code where only it
 the 68030's 256-byte caches meet TOS's trap code. Another: crt0.S leaves the stack's top 2 bytes
 off a longword (`_BasePage` 4 bytes, `_is_acc` 2, then the stack), so every long the stack takes
 is two bus cycles; aligned to 4 (tried here, not committed: common's) it gave 1,197 turns and
-840 ms, sent to the hub.
+840 ms, sent to the AERA Orchestrator.
 
-## The DSP rule (the hub writes it into the guidelines)
+## The DSP rule (the AERA Orchestrator writes it into the guidelines)
 
 - A program holds the DSP only while it uses it: EPlay locks it (`Dsp_Lock`) while an MP3 plays,
   or a WAV or AIFF it resamples, and unlocks it on pause and stop.
@@ -223,7 +223,7 @@ is two bus cycles; aligned to 4 (tried here, not committed: common's) it gave 1,
   let go elsewhere, nothing more; moved while held, a drag. Shift and Control change the
   selection on the press only. The speed rig times press-to-row apart from release-to-action.
   The window's own buttons (phase 1's Open, Play and Stop; later the transport) follow 5.8 too
-  (the hub, guidelines 914368f): drawn pressed on the press, their action on the release over
+  (the AERA Orchestrator, guidelines 914368f): drawn pressed on the press, their action on the release over
   them, nothing if let go elsewhere, as GEM's dialog buttons. The music is fed while one is held
   (a loop of EPlay's own until common's `click.c` is on main).
 - **The small player** (View > Small player, saved in the INF): the window shrinks to the
@@ -429,7 +429,7 @@ music with many short blocks at high bit rates only just or not.**
 
 ## Phase 1: the sound core in a minimal window (31 Oct 2026; releases 0.1 to 0.3)
 
-The phases are named by what they bring (the hub, 31 Oct 2026): 1 first sound; 2 every Falcon,
+The phases are named by what they bring (the AERA Orchestrator, 31 Oct 2026): 1 first sound; 2 every Falcon,
 with output and volume settings; 3 the player window; 4 playlists and folders; 5 the small player,
 keys and MiNT/MagiC; 6 the TT and STE; then 1.0. Release numbers count releases, not phases.
 
@@ -496,7 +496,7 @@ The owner's first try, an 8-minute MP3 with the FDI on:
 `EPLAY.LOG` (next to the program) says what EPlay measured and did: the machine, the FDI's driver,
 the clock as measured and as taken, each file's header, the output, how playing ended. It is
 written when a file ends or is stopped, when the DSP fails, and at the end. Since 1.12 it is
-common's conn.c log, as the family's (the hub, 9 Nov 2026: "just like the other
+common's conn.c log, as the family's (the AERA Orchestrator, 9 Nov 2026: "just like the other
 applications"): each run added to the file, each line with its time, held in memory (16 KB,
 `conn_log_hold`) between writes, a crash's report in it, and the connections' lines (once
 EPLAYNET.LOG) in the same file. A size cap and a line at each start will come from common, for
@@ -693,7 +693,7 @@ one the machine has.
 - **The order:** the FDI way first (the reference Falcon, and it removes 0.3's two faults: the clock
   and the DSP's output through the host port), then the DSP way with resampling, then WAV and
   AIFF through the DSP, the settings, and the 68030's decoder last (a new part).
-- **The 68030's decoder runs in slices from the timer's interrupt** (the hub asked: slices or
+- **The 68030's decoder runs in slices from the timer's interrupt** (the AERA Orchestrator asked: slices or
   interrupt-driven, and why). Not in GEM's steps: GEM stops in a menu held down, the file
   selector and a dialog, and nothing the music needs may wait on the AES. Not a frame in one
   handler either: a stock 68030 needs 20 to 50 ms for one, all other interrupts held. So the
@@ -1181,7 +1181,7 @@ it. A picture found there is shown at once, without the DSP.
 **As built (art.c):** the picture's bytes read in 32 KB pieces, then unpacked on the DSP by common's
 `pic.c` (TJpgDec with `dspjpeg`, at 1/4: `k = 2`, averaged down to the art's side), GEM given its
 turn at the decoder's next poll after 20 ms of work (with 40 the turns came 60 to 70 ms apart:
-the hub's polls every 8 MCUs and between the set-up's steps come every 15 to 25 ms). On
+the AERA Orchestrator's polls every 8 MCUs and between the set-up's steps come every 15 to 25 ms). On
 Falcon-4 a 500 x 500 cover of 48 KB: read by 95 ms, unpacked in 0.9 s, its turns 35 ms at most,
 shown after 2.0 s; from the cache the next time at once.
 
@@ -1287,7 +1287,7 @@ one pop-up button, and a selection with no check boxes.
   selection changed (the whole list was 50).
 - `src/dirlist.c` holds the folder's entries, the sorts, the types, the mask and the selection,
   tested on the host (`tests/dirlist`). Both are common's since 7 Nov 2026 (AERA-Atari 74daba8, the
-  family's file dialog: the hub, 5 Nov), the types given by the app as a table; the move changed
+  family's file dialog: the AERA Orchestrator, 5 Nov), the types given by the app as a table; the move changed
   no pixel (common's `tests/filepick` `--old`, on the owner's TOS 1.04 and 4.04 and under NVDI).
 
 ### Drawing whole (4 Nov 2026; the guidelines' Speed, 4fd0a96)
@@ -1312,7 +1312,7 @@ rigs' console is each picture's time from when it is due to its last piece.
 
 Whole, a picture is one stretch: the speed table's rows that hold one are over its 50 ms (a row
 played 75, Next 75, Return 85, Delete 70, Play after a pause 55; Add files opened 155 to 160 of
-150, a folder 70), reported to the hub as the rule asks, not sliced. The uncached cover's start
+150, a folder 70), reported to the AERA Orchestrator as the rule asks, not sliced. The uncached cover's start
 turns: 20 ms.
 
 ### The 24-bit tick on a stock Falcon (4 Nov 2026: the DFB1X off)
@@ -1412,7 +1412,7 @@ resampling (the FDI at 44.1 kHz) the same file takes 82 %.
   HF2 (a packet wanted) goes off with a packet's first word, in the interrupt: the routine that
   took the last word cleared it before, and with the interrupt taking it the 68030 saw HF2 still
   on and sent the next packet over the end of this one (play_test's first MP3: the DSP stopped).
-  Hatari 2.4.1 (the rigs', and the hub's) raises no host receive interrupt for a word the host
+  Hatari 2.4.1 (the rigs', and the AERA Orchestrator's) raises no host receive interrupt for a word the host
   writes into an empty port (its dsp_core.c sets HRDF there without the interrupt; later Hatari,
   and a DSP56001, raise it while HRDF and HRIE are both set). So `pkpoll`, in the waits, also
   takes a word the interrupt left, with the interrupts held off a moment: on a real Falcon the
@@ -1483,7 +1483,7 @@ waiting for 0.28 on the reference Falcon to say how much more is needed before t
   interleaved samples, with both accumulators, would save about 1 %, but the position kept in A
   would have to go elsewhere.
 
-### A dialog held open while it plays (the hub, 4 Nov 2026; 0.24)
+### A dialog held open while it plays (the AERA Orchestrator, 4 Nov 2026; 0.24)
 
 A modal dialog (Settings, About) waits in common's `dlg_evnt`, not in EPlay's loop, so 0.23 read
 nothing from the disk while one was open: the queue (about 4.4 s of CD's stereo) ran dry after
@@ -1718,7 +1718,7 @@ family does.
   fuzzed.
 
 **What is left:** the Gateway's own discovery (finding a Gateway without its address given) is a
-family question for the hub; AAC on the Falcon's DSP is phase 8's (item 5); an STE plays no
+family question for the AERA Orchestrator; AAC on the Falcon's DSP is phase 8's (item 5); an STE plays no
 stations (no MP3 there), as planned.
 
 **The next phase, as a proposal:** phase 8 as listed, in this order: gapless playback,
@@ -1949,7 +1949,7 @@ The YM2612's way: a model, the DSP's arithmetic, the program held to it bit for 
   through in what is there. On the FDI's 44.1 or 48 kHz the 18 channels are made at a third of
   it, 14,700 or 16,000 Hz (PLAY 3: each sample three times, the first two a third and two thirds
   of the way); nine at half, as the OPL2.
-- **What it costs the start (the hub, 14 Nov 2026: a start within a tick of 1.35's).** The OPL3
+- **What it costs the start (the AERA Orchestrator, 14 Nov 2026: a start within a tick of 1.35's).** The OPL3
   added 9 KB of program, and the speed rig's starts came 10 ms later. So the program carries less
   of the DSP's tables: the eight waveforms (32 KB as words) are made as they are sent from the
   sine's first quarter (256 words) and 32 factors of 2^(-k/32) in 40 bits (`src/oplexp.h`), the
@@ -1959,7 +1959,7 @@ The YM2612's way: a model, the DSP's arithmetic, the program held to it bit for 
   all (`atari/dspstub.c`, as the FireBee's): 178 KB less. The STE's nearest-sample loop that steps a
   whole frame (below) is the STE's alone, so the Falcon's tick code sits where 1.35's did.
   The start's paths are pinned after the ticks' too (`tools/pinobj.py`, the Falcon's and the TT's
-  build: the list's tags and lengths, common's inflate, the VGM chips' DSP loaders), as the hub
+  build: the list's tags and lengths, common's inflate, the VGM chips' DSP loaders), as the AERA Orchestrator
   asked. **What was left, accepted (14 Nov 2026, "Release EPlay"):** a few rows 10 to 30
   ms slower than 1.35's in both runs, from where the code sits against the 68030's 256-byte caches
   rather than from work (others came faster by as much): on Falcon-4:16 the mini player's start
@@ -2073,7 +2073,7 @@ stock Falcon with the file:
     (`VGMRUN.avail`, `starved`) and a seek unpacking further as it goes (`more`). The list reads
     only such a file's header (its length); its GD3, at the end, once it has unpacked (the row
     read again). Hatari's 32 MHz Falcon, a 10.5 MB test file: 53 s before it played, now 0.7 s.
-    Since 1.46 (the hub, 17 Nov 2026: the family's rule, EContact's "no slice runs in the turn a
+    Since 1.46 (the AERA Orchestrator, 17 Nov 2026: the family's rule, EContact's "no slice runs in the turn a
     message came in") a turn with a message, a key or a click, or one that has already taken
     30 ms (`play_busy_turn`), unpacks nothing unless the music is within 64 KB of what is
     unpacked (a quiet turn's slice grows to 45 ms within 256 KB, as before); a dialog held open
@@ -2100,7 +2100,7 @@ stock Falcon with the file:
   only for the files that need it and not on slow machines.** A file whose YM2149 writes come
   closer than 1 ms apart (sampled sound) has them played each at its own moment by a second MFP
   timer, from a queue the 1 ms tick fills; other files stay on the tick as now. The ST edition
-  (`EPLAYST.PRG`, the 68000 at 8 MHz) keeps the tick alone (A). After phase 10's step 7. **Accepted figures (12 Nov 2026, "Ok", through the hub).** The speed rig's vgm
+  (`EPLAYST.PRG`, the 68000 at 8 MHz) keeps the tick alone (A). After phase 10's step 7. **Accepted figures (12 Nov 2026, "Ok", through the AERA Orchestrator).** The speed rig's vgm
   kind with a 20 s cut (1.5 MB) of that file, fresh `make prof`/`profst` builds each side
   (before 13fb729, after fd9de69); neither machine keeps up with such a file in either, every
   row over its time. The rows that grew: Falcon-4:16 started 2575 → 2705, Pause let go 135 →
@@ -2118,7 +2118,7 @@ stock Falcon with the file:
 
 ## A FireBee edition (10 Nov 2026)
 
-Asked for: one "just like the EWeb plan". The hub's order (AERA-Atari's standards/PARKED.md):
+Asked for: one "just like the EWeb plan". The AERA Orchestrator's order (AERA-Atari's standards/PARKED.md):
 after the family rework and EWeb 1.0, EWeb first (it builds common's ColdFire layer: crt0, crash,
 inflate_fast, mont030, sting, nf, the FPU), then EPDF, then EPlay; nothing of the build before.
 What EPlay needs beyond common's layer:
@@ -2257,7 +2257,7 @@ scenario as I assume most 68060 configs will use this setup."
   gives the VDI now comes from `st_raster` (draw.c): 16 bytes of EPlay's own before and after it (the
   bar's masks, the album art's form, the small st_ram block). With it the same run plays to the end.
   Common's offdraw.c and aboutbox.c take their ST RAM rasters the same way, without the guard: to
-  the hub, for common.
+  the AERA Orchestrator, for common.
 - **The locks given back at a crash.** term.c's handler (etv_term, set with Setexc, which MiNT calls at
   a memory violation, an illegal instruction and a kill, not at SIGKILL) stopped the DMA and put the
   matrix back, but called no XBIOS, so Locksnd's and Dsp_Lock's flags stayed set: the next start found
@@ -2265,10 +2265,10 @@ scenario as I assume most 68060 configs will use this setup."
   EPlay holds it, and the handler the DSP (Dsp_Unlock) where EPlay's own note says it holds it
   (`atari/dsplock.h`: TOS keeps one flag with no owner, so only EPlay's note can tell it is EPlay's; the
   DSP modules take it through it). Common's dspec.c (album art on the DSP) takes the lock for itself,
-  inside one call; a crash in the middle of one would still leave it (to the hub). The FireBee's
+  inside one call; a crash in the middle of one would still leave it (to the AERA Orchestrator). The FireBee's
   edition gives its XBIOS sound back the same way.
-- **The rig: common's tests/xaaes** (FreeMiNT 1.17 and XaAES on an IDE image, EmuTOS; the hub's), with
-  two additions sent to the hub for common: `--machine ct60` and `--nvdi`. Hatari 2.4's 68060 has no
+- **The rig: common's tests/xaaes** (FreeMiNT 1.17 and XaAES on an IDE image, EmuTOS; the AERA Orchestrator's), with
+  two additions sent to the AERA Orchestrator for common: `--machine ct60` and `--nvdi`. Hatari 2.4's 68060 has no
   MMU (movec to ITT0 is an illegal instruction), so FreeMiNT turns its protection off there; the CT60
   is played by a 68040 with its MMU, which MiNT protects with the same code as a 68060's
   (mprot040.c), the MMU turned on with page tables first as a CT60's TOS does (0MMU040.PRG: MiNT
@@ -2390,7 +2390,7 @@ the DSP is there (Hatari's can't be taken away). The steps, each released when d
    drops are the emulator's, not EPlay's (EPlay's own crossbar path, on the 68030 and the 68060
    Falcons, has none). The rig moves its measuring window off them on the stand-in and says how many
    there were; on a Falcon one still fails the case.
-   **Pads, 1.42 (16 Nov 2026: "Approve your recommendations", the hub's reading):** the XBIOS
+   **Pads, 1.42 (16 Nov 2026: "Approve your recommendations", the AERA Orchestrator's reading):** the XBIOS
    path's tick (`feedxb.o`, never run on a Falcon) lost 700 bytes with Xbtimer, and every function
    sorting after it moved: a Falcon's start 610 -> 630 ms, and under NVDI 675 -> 705 (a WAV), 560 ->
    575 (the mini player), 2,555 -> 2,580 (a Mega Drive VGM), in every pair against 1.41, no work added.
@@ -2427,7 +2427,7 @@ NVDI none; a Mega Drive VGM's start on Falcon-4:16 faster (2,455 to 2,430). Buil
 1.39, step 4b brings both. No work of its own runs there (the first file a WAV, played at once; the rest
 constants on these machines): on the STE, whose 68000 has no cache, step 4b with either half of its UI
 changes taken out is back at 1,950 to 1,955, so the start crosses a 5 ms step of the 200 Hz clock as
-the code's size changes. One round of pads (the hub's rule, AERA-Atari 098183d) put every pinned
+the code's size changes. One round of pads (the AERA Orchestrator's rule, AERA-Atari 098183d) put every pinned
 function, the ticks' and the start's, at 1.39's place modulo 256: the row stayed at 660 and Volume +
 went from under 20 to 25 ms, so the pads were left out.
 
@@ -2446,7 +2446,7 @@ the whole picture 365, 370 (165); Next 405, 410 (185); Down 250, 235 (50); Retur
   including an interrupt routine of EPlay's (the sound tick, the DSP's host port), and wrote CRASH.LOG
   and EPLAY.LOG through GEMDOS. With the main program inside an Fread at that moment, GEMDOS was
   entered again mid-call and wrote out its half-done FAT and directory buffers. Common's crash.c, from
-  AERA-Atari cd4bc7a (the hub's fix, taken alone), now lands such a fault only at user mode's
+  AERA-Atari cd4bc7a (the AERA Orchestrator's fix, taken alone), now lands such a fault only at user mode's
   interrupt level and from a Supexec of the program's own. At interrupt time the fault goes on to TOS:
   its bombs, no file written. term.c's handler still gives back the sound and the DSP, and says so
   on the emulator's console. The check (TOS 4.04, Falcon-4:16, an MP3 playing): `CRASHAT=1500` (the
@@ -2493,7 +2493,7 @@ before. `STALLAT=ms` (the rigs') takes it as stalled there: the play rig's `stal
 
 Its Direct connection (https, TLS.OVL) to the same station: the handshake whole, the request sent,
 the connection closed 30 ms later with no answer, twice; the same request from a computer gets the
-station's 302. Common's TLS, the hub's (14 Nov 2026).
+station's 302. Common's TLS, the AERA Orchestrator's (14 Nov 2026).
 
 ## Next, to propose: a Jellyfin library (10 Nov 2026)
 
@@ -2657,13 +2657,13 @@ it in 1.44".
   twice with 1.43 (once a file), once with 1.44. The CT60's crash: `CRASHAT=1500` writes CRASH.LOG
   and gives the sound and the DSP back; `CRASHAT=-1500` (interrupt time) writes none and gives
   them back (TOS 4.04, Falcon-4:16, an MP3 playing).
-- **The data pad (hub, AERA-Atari e472722).** `tools/mkpad.py` pads the constants, the data and the
+- **The data pad (the AERA Orchestrator, AERA-Atari e472722).** `tools/mkpad.py` pads the constants, the data and the
   BSS as it pads the code, each section at its base's place mod 256, the 68030's data cache's; the
   code at 1.42's map's places (1.41's). With the data at 1.42's places too, 1.43's Falcon-4:16
   start with a WAV, 635, went back to 610, but with 1.44's code no layout of the constants, data
   and BSS (each at 1.42's or 1.43's, `--rodata`, `--data`, `--bss`) suited both Falcon-4:16 and
   the reference Falcon-4:256 with NVDI: 323 kept Falcon-4:16 clean (610) and cost NVDI's Mega Drive VGM
-  start +100 ms; 332 kept NVDI within a tick of 1.43 and the WAV start at 1.43's 635. The hub:
+  start +100 ms; 332 kept NVDI within a tick of 1.43 and the WAV start at 1.43's 635. The AERA Orchestrator:
   the owner's configuration decides; 1.44 ships 332 (decided 17 Nov 2026). The 610
   waits for a layout that suits both.
 
@@ -2679,7 +2679,7 @@ it in 1.44".
   it through `att_q15()` on the DSP and the CPU, and the Falcon's YM2149 past 15 through its own
   attenuation. EPLAY.INF writes `VOLUME=n/24`; an old `VOLUME=n` (0 to 16) is taken to the step with
   the nearest level. + and - move one step.
-- **The log kept open** (common b51644b, the hub's merge of EPlay's patch; decided: other AERA apps
+- **The log kept open** (common b51644b, the AERA Orchestrator's merge of EPlay's patch; decided: other AERA apps
   that behave the same change too). Opening and closing EPLAY.LOG for each
   line took some 143 ms on a DFB1's IDE disk; kept open, 1.4 ms. Common's conn.c now keeps the file
   open and closes it after 1 s without a line (`conn_log_idle()`, from gem.c's event calls, never in
@@ -2689,12 +2689,12 @@ it in 1.44".
   taking no word of its program). A failure with `what == 3` and no frame sent yet takes the same
   once-in-20-s restart as a stall mid-play (`what == 4`): the DSP's program loaded again, the station
   connected again. Rig: `STALLAT=-1` (`dspmp3_start_fail_test()`), `stream_test.py startfail`.
-- **A station's refill before drawing** (the hub, 17 Nov 2026). `play_net_low()` is true while a
+- **A station's refill before drawing** (the AERA Orchestrator, 17 Nov 2026). `play_net_low()` is true while a
   station's DSP MP3 queue holds less than 2 s; main.c's turn then reads even where it drew, with
   20 ms at least. The owner's slow DFB1X session starved at 14.3 KB/s. `stream_test.py rough` (a 302, the
   head 1.5 s late, jitter, a 1.5 s stall at 8 s, a 40 s tone) passes on 1.41, 1.45 and 1.46: the
   stutter heard came from that session, not from a change between those releases.
-- **Busy turns** (the hub's rule): a turn with a message, a key or a click, or one that has used
+- **Busy turns** (the AERA Orchestrator's rule): a turn with a message, a key or a click, or one that has used
   30 ms, sets `play_busy_turn`, and a big VGZ then unpacks only within 64 KB of the playhead. The
   least margin is logged.
 - **Thing on the FireBee**: `av_init("EPLAY|EPLAYST|EPLAYFB")`, so Thing's `appl_find` finds
@@ -2749,7 +2749,7 @@ it in 1.44".
 
 ## 1.49: no Line-A on a FireBee; a 68080 on the XBIOS by itself (19 Nov 2026)
 
-- **No Line-A on a ColdFire** (the hub, 19 Nov 2026: EWEBFB.PRG killed by FreeMiNT at its first
+- **No Line-A on a ColdFire** (the AERA Orchestrator, 19 Nov 2026: EWEBFB.PRG killed by FreeMiNT at its first
   scroll). On a ColdFire 0xa000 is the EMAC's macw: it swallows the next instruction's first word
   and leaves a0 garbage. 1.48's EPLAYFB.PRG ran it in badge_draw, box_run, off_begin, sys_form and
   text_font; EPLAY.PRG and EPLAYST.PRG run it on a FireBee too. Common c0fa029: none under
@@ -2764,7 +2764,7 @@ it in 1.44".
 
 ## 1.50: dragging a dialog leaves no copies behind (20 Nov 2026)
 
-- **A dialog in a window lets the screen go while it moves** (common 72e4e66, the hub; a V4SA
+- **A dialog in a window lets the screen go while it moves** (common 72e4e66, the AERA Orchestrator; a V4SA
   tester's video, 19 Nov 2026: dragging Add files left copies of its right edge and scroll bar, the
   desktop under it not given back). dialog.c held wind_update(BEG_UPDATE) through WM_MOVED's
   wind_set, so an AES that gives the uncovered area back through its own process couldn't;
@@ -2778,7 +2778,7 @@ it in 1.44".
 
 ## 1.51: the window's first height, the mini player's own place (21 Nov 2026)
 
-- **A tester, through the hub (21 Nov 2026):** the list opened over the desk's whole
+- **A tester, through the AERA Orchestrator (21 Nov 2026):** the list opened over the desk's whole
   height; they preferred the height the mini player's switch gives, and the place and size kept
   across runs. Decided (21 Nov 2026): the first start (no `WINDOW=` kept) opens at the bar's
   own height, six rows of the list, centred as the mini player's switch gives it, in place of
@@ -2930,7 +2930,7 @@ it in 1.44".
     named;
   - on the old recordings all six pass, as do this branch's three.
 - **The Release workflow** makes the release a draft, checks its two zips' order in GitHub's
-  own listing, and only then publishes it (EHypView's way; the hub, 22 Nov 2026).
+  own listing, and only then publishes it (EHypView's way; the AERA Orchestrator, 22 Nov 2026).
 - **The FireBee's decoder: more of it on the EMAC** (22 Nov 2026: "Firebee optimization
   MP3 decoding"). Until 1.52 only the synthesis filter (the DCT32's matrices and the window)
   was there. From 1.53 these are too, each sum of a few products, made exactly as `d_mpy`'s
@@ -2964,7 +2964,7 @@ it in 1.44".
 
 - **Common at ac70637** (TLS.OVL 1.18, ovl.c's ColdFire cache push, av.c's av_startprog,
   print.c), the pads remade against 1.47's map.
-- **Two packages** (22 Nov 2026, through the hub: "Shall we just create two packages, one
+- **Two packages** (22 Nov 2026, through the AERA Orchestrator: "Shall we just create two packages, one
   for FireBee and the other for standard ST? ... EUpdate can then download the right package
   based on the running platform", and "Same names"; the guidelines 7.4, AERA-Atari cc13e75):
   - `eplay-x.y.zip`, the standard package: EPLAY.PRG (68030), EPLAYST.PRG (68000), MP3FPU.OVL,
@@ -2999,7 +2999,7 @@ it in 1.44".
   - The 1.51 note on the stand-in's 15.5 ms DMA stretch stays as history: no EPlay plays there
     now.
 
-## F3: VGM on the FireBee (21 Nov 2026, through the hub)
+## F3: VGM on the FireBee (21 Nov 2026, through the AERA Orchestrator)
 
 - **EPLAYFB.PRG makes a VGM's chips on its ColdFire**, as a 68060 with no Falcon DSP does
   (phase 11): the SN76489, the YM2612, the YM3812 and YMF262, and the AY (the FireBee has no
@@ -3016,7 +3016,7 @@ it in 1.44".
   What only the tester's FireBee can show: the ColdFire's time for each chip, in EPLAY.LOG's VGM
   lines.
 
-## MP3 on the FireBee's EMAC (21 Nov 2026, through the hub)
+## MP3 on the FireBee's EMAC (21 Nov 2026, through the AERA Orchestrator)
 
 - **Two decoders in EPLAYFB.PRG, and the FireBee chooses.** minimp3 on the V4e's FPU as before,
   and EPlay's own decoder in integers (`src/mp3/mp3dsp.c`, the DSP's C model, ISO 11172-4 full
@@ -3156,7 +3156,7 @@ shows there from the same `alert()`. Under MyAES 0.99's 68020 build in common's 
 draws no stop icon at all, which is its way, not a fault. The ColdFire build's `alert.prg` is
 another program (159 KB against 12 KB). Waiting on the tester: their MyAES build, and whether
 another program's one-button [3] alert dies too (then it is MyAES's, and what the family does
-meanwhile is the owner's choice through the hub).
+meanwhile is the owner's choice through the AERA Orchestrator).
 
 ## MIDI files through the MIDI port (decided 25 Nov 2026)
 
@@ -3171,7 +3171,7 @@ A tester asked for MIDI files played out of the MIDI port to a synth or module. 
   sounds into the next.
 - Made alongside #100 (the 68060 and 68080 work), whichever is ready first released first.
 
-The port is shared, so MIDI.OVL keeps to the family's rules for it (the hub, 25 Nov 2026; the
+The port is shared, so MIDI.OVL keeps to the family's rules for it (the AERA Orchestrator, 25 Nov 2026; the
 family has no MIDI code in common, so the overlay is EPlay's own, and its sending part moves to
 common only if a second app needs MIDI):
 - Bytes go out through the OS (`Midiws`, `Bconout(3, ...)`), or to the MIDI ACIA directly with its
@@ -3662,8 +3662,8 @@ line; it goes out with 1.64. EPlay's side: an answer with a Content-Length, no i
 icy-name and not chunked (ns_whole) is a track, not a station. Its length is #EXTINF's, else the
 size over the bit rate; play_net_song makes it seekable with web_from, which asks the address again
 from the place's byte (Range), as an episode's (byte_at; a 200 to a Range plays the whole, as
-there). #EXTIMG is the family's own line (no other convention, the hub, 29 Nov 2026): EWeb 1.32
-writes it before #EXTINF, the hub's example had it after; either order is the next address's, and
+there). #EXTIMG is the family's own line (no other convention, the AERA Orchestrator, 29 Nov 2026): EWeb 1.32
+writes it before #EXTINF, the AERA Orchestrator's example had it after; either order is the next address's, and
 an M3U without it (EWeb 1.31's) reads as before. Its name stays the playlist's (play_tags from
 "Artist - Title"), and a seek's reopen keeps
 the name and tags (a library song's too, which the reopen had set to the host). m3u.c reads
@@ -3739,3 +3739,38 @@ sox's decoding bit for bit. play_test's cases:
 there it falls behind and steps down to a lower rate, as any file the 68000 can't keep up
 with does. A hand-written 68000 loop might double that; it is not done.
 
+
+## The library's pictures beside a station; pictures in true colour (1 Dec 2026)
+
+**A station stuttered as the library window's pictures came in** (reported 1 Dec 2026). 1.65's
+`lp_step` did a row's picture in one go: the fetch with only `busy_idle` in its waits, then
+`pic_decode` with no poll, then a pass over the whole picture for each of its pens (up to 256
+passes of side x side pixels). A station's queue is only ever as far ahead as the network has
+sent, about 3 s, and with a picture done every turn the station had one turn's reading between
+them. Now:
+- the fetch's waits, the unpacking (`pic_poll`, every row) and the pens' blits each top up a
+  station's queue every 30 ms (`play_feed`), as sart.c's fetch does;
+- the pixels are sorted by pen once, and a pen's mask is made from its own pixels;
+- the 68030 unpacks them: `pic_dsp` is set to 0 for the library's pictures and put back, and
+  art.c sets it to 0 after an album art, which before left it set for the next picture, the
+  library's too, while the DSP played.
+
+lib_test's `picplay`: the stand-in's `/live.mp3` sent at the music's own pace after a 3 s burst,
+the library window opened on twelve artists with a colourful 400 x 400 JPEG each. On the reference
+Falcon 1.65 had 1,050 gaps in 49 s of the recording; this change none.
+
+**Pictures in the screen's colours at every depth** (Erez, 1 Dec 2026: pictures decoded in the
+screen's colours, 16, 256 or true colour). With 16 or 256 colours the album art and the library's
+pictures were already dithered to the palette as it is (`vq_color`, never pens of EPlay's own).
+In true colour only the Falcon's 5-6-5 was right: a screen of 24 or 32 planes was dithered to 256
+pens into a form sized for 16 planes, too small for the pens' blits. `src/scrfmt.c` now puts each
+pixel in the screen's own format:
+- from NVDI's `vq_scrninfo` where it answers (packed pixels, each colour's bit numbers, word 14's
+  bit 7 for Intel's byte order): three tables of a channel's value to its bits in the pixel;
+- else the machine's own: 16 planes 5-6-5, 15 x-5-5-5, 24 R G B, 32 x R G B;
+- the Falcon's 5-6-5 (big-endian, no swap) is a copy of the picture's rows, as before.
+The forms are sized by the pixel's bytes, drawn with the screen's planes. `tests/scrfmt` checks
+the defaults and NVDI's layouts (5-6-5 both byte orders, 15 in 16, 24 and 32 bits in other
+orders, an answer out of range) against each format worked out bit by bit. Hatari's screens stop
+at 16 planes, so 24 and 32 are tested there alone; EPLAY.LOG names the format taken
+("the screen: 32 planes, true colour, 4 bytes a pixel, as the VDI's").

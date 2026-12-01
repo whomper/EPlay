@@ -59,7 +59,7 @@ LDFLAGS := $(MCPU) -nostdlib -static -no-pie -Wl,--emit-relocs -Wl,-T,common/ata
            -Wl,--sort-section=name \
            -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,noexecstack -Wl,--no-warn-rwx-segments
 
-OWN     := main bar art sart draw about play cmp3 prefs libhost snd feed hostirq term div64 stsearch finddlg vgm vgmfile vgmplay midiplay ym dspsn dspgms sncmd sncpu vgmcpu opncpu oplcpu aycpu sndxb feedxb dspopn opnd egmath dspopl opld dspmp3 elog pcm mp3frame inf tags rgain probe list order m3u netsrc urldlg \
+OWN     := main bar art scrfmt sart draw about play cmp3 prefs libhost snd feed hostirq term div64 stsearch finddlg vgm vgmfile vgmplay midiplay ym dspsn dspgms sncmd sncpu vgmcpu opncpu oplcpu aycpu sndxb feedxb dspopn opnd egmath dspopl opld dspmp3 elog pcm mp3frame inf tags rgain probe list order m3u netsrc urldlg \
            stream plat_tos
 # (util, conn, net_tos, sting: phase 7's streams; ovl and tls_ovl: https on a
 # Direct connection through TLS.OVL, beside the program with CACERT.PEM)
@@ -331,6 +331,8 @@ $(B)/test_smf: tests/smf/test_smf.c src/smf.c src/smf.h
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/smf/test_smf.c src/smf.c
 $(B)/test_m3u: tests/m3u/test_m3u.c src/m3u.c src/m3u.h
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/m3u/test_m3u.c src/m3u.c
+$(B)/test_scrfmt: tests/scrfmt/test_scrfmt.c src/scrfmt.c src/scrfmt.h
+	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/scrfmt/test_scrfmt.c src/scrfmt.c
 $(B)/test_order: tests/m3u/test_order.c src/order.c src/order.h
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/m3u/test_order.c src/order.c
 $(B)/test_pcm: tests/pcm/test_pcm.c src/pcm.c src/pcm.h
@@ -386,7 +388,7 @@ $(B)/hmad_%.o: third_party/libmad/%.c $(wildcard third_party/libmad/*.h third_pa
 $(B)/test_mp3int: tests/mp3/test_mp3int.c mp3ovl/madhead.c $(HMADO)
 	$(HOSTCC) $(HMADF) -Wall -Wextra -Wno-unused-function -o $@ tests/mp3/test_mp3int.c $(HMADO) -lm
 test: $(B)/test_mp3 $(B)/mp3files/.made $(B)/test_mp3int $(B)/test_pcm $(B)/test_info $(B)/test_inf $(B)/test_tags $(B)/test_gain \
-		$(B)/test_probe $(B)/test_m3u $(B)/test_order $(B)/test_stream $(B)/test_stsearch $(B)/test_lib $(B)/test_libwin $(B)/test_rss $(B)/test_pod $(B)/test_vgm $(B)/fuzz_replay $(B)/test_smf \
+		$(B)/test_probe $(B)/test_m3u $(B)/test_order $(B)/test_stream $(B)/test_stsearch $(B)/test_lib $(B)/test_libwin $(B)/test_scrfmt $(B)/test_rss $(B)/test_pod $(B)/test_vgm $(B)/fuzz_replay $(B)/test_smf \
 		$(B)/test_gmset $(B)/gm8.dat $(B)/gm16.dat $(B)/test_gmsynth $(B)/test_gmsdsp
 	./$(B)/test_inf
 	mkdir -p $(B)/vgmfiles && ./$(B)/test_vgm $(B)/vgmfiles
@@ -394,6 +396,7 @@ test: $(B)/test_mp3 $(B)/mp3files/.made $(B)/test_mp3int $(B)/test_pcm $(B)/test
 	./$(B)/test_stsearch
 	./$(B)/test_lib
 	./$(B)/test_libwin
+	./$(B)/test_scrfmt
 	./$(B)/test_rss
 	./$(B)/test_pod
 	./$(B)/fuzz_replay tests/fuzz/seeds/* tests/fuzz/found/*

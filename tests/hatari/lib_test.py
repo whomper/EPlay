@@ -45,6 +45,12 @@ Cases:
           then Space again: from where it paused
   norange the same with a server that sends only the whole (200): Right
           plays it from its start, and the bar goes nowhere after
+  picplay a station plays (the stand-in's /live.mp3, sent at the music's
+          own pace after a 3 s burst, as a radio does), then File >
+          Library... by its keys on twelve artists, each with its own
+          colourful picture: the sound recorded while the rows' pictures
+          come has no gap (1.65 unpacked and made each in one go, the
+          station not fed meanwhile, and it stuttered: Erez, 1 Dec 2026)
   pictures File > Library... by its keys: the artists' row shows the
           stand-in's picture (red and blue), fetched once in the
           background after the rows (/Items/<id>/Images/Primary), made into
@@ -95,7 +101,7 @@ def key(fifo, code):
 
 PLAY_AT = ("432", "385")
 ROW1_AT = ("200", "122")               # (the window's first row, as it first opens)               # (the library window's Play button, as it first opens)
-CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "episode", "norange", "resume", "pictures", "web", "longhead"]
+CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "episode", "norange", "resume", "pictures", "picplay", "web", "longhead"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -122,6 +128,7 @@ class Jellyfin(threading.Thread):
         self.pictures = False           # (the items' pictures: a JPEG, left red and right blue)
         self.padhead = 0                # (the longhead case: each answer's head padded to this many bytes)
         self.jpeg = b""
+        self.artists = 1                # (the picplay case: twelve, each its own picture)
 
     def stop(self):
         """the listening socket shut (its accept woken) and its thread ended
@@ -169,7 +176,8 @@ class Jellyfin(threading.Thread):
         if ('Token="%s"' % KEY) not in head:
             return 401, "text/plain", b"no"
         if path.startswith("/Artists/AlbumArtists"):
-            items = [self.item("MusicArtist", ARTIST, "Test Card")]
+            items = [self.item("MusicArtist", ARTIST, "Test Card")] + [
+                self.item("MusicArtist", "ac%030d" % k, "Test Card %d" % k) for k in range(1, self.artists)]
         elif "AlbumArtistIds=" + ARTIST in path:
             items = [self.item("MusicAlbum", ALBUM, "Signals", AlbumArtist="Test Card", ProductionYear=2025,
                                ChildCount=2)]
@@ -204,6 +212,23 @@ class Jellyfin(threading.Thread):
             r = re.search(r"(?im)^range: (.*?)\s*$", head)
             self.log.append(line + (" [range %s]" % r.group(1) if r else ""))
             more = ""
+            if path.startswith("/live.mp3"):
+                # (a station: no length, the first 3 s at once, then the
+                # music's own bytes a second, round and round)
+                c.sendall(b"HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\nicy-name: Rig Radio\r\n\r\n")
+                rate = len(self.mp3) / SEEKSECS
+                t0, sent, k = time.time(), 0, 0
+                while True:
+                    piece = self.mp3[k:k + 4096]
+                    if not piece:
+                        k = 0
+                        continue
+                    c.sendall(piece)
+                    k += len(piece)
+                    sent += len(piece)
+                    ahead = sent / rate - 3 - (time.time() - t0)
+                    if ahead > 0:
+                        time.sleep(ahead)
             if path.startswith("/ep.mp3") or (path.startswith("/Audio/") and not self.ticks and
                                               ("ApiKey=" + KEY) in path):
                 status, kind, body, more = self.episode(head)
@@ -251,7 +276,7 @@ def run(work, case, spec):
     shutil.copy(os.path.join(bin_dir, "library.ovl"), os.path.join(hd, "library.ovl"))  # (the episodes' places too)
     shutil.copy(os.path.join(HERE, "build", "LAUNCH.PRG"), hd)
     wav, mp3 = os.path.join(w, "tone.wav"), os.path.join(w, "tone.mp3")
-    secs = SEEKSECS if case in ("seek", "whole", "episode", "norange", "resume", "web") else SECS
+    secs = SEEKSECS if case in ("seek", "whole", "episode", "norange", "resume", "web", "picplay") else SECS
     subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", wav, "synth", str(secs), "sine", "1000",
                     "sine", "1500", "remix", "1", "2", "gain", "-6"], check=True)
     subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "192", "--cbr", wav, mp3], check=True)
@@ -270,6 +295,24 @@ def run(work, case, spec):
         im.save(b, "JPEG", quality=90)
         jf.jpeg = b.getvalue()
         jf.pictures = True
+    if case == "picplay":
+        # (a cover's worth of colour: 400 x 400 of gradients and noise, so
+        # that it takes the 68030 a while and uses many of the pens)
+        from PIL import Image
+        import io
+        import random
+        rnd = random.Random(7)
+        im = Image.new("RGB", (400, 400))
+        px = im.load()
+        for yy in range(400):
+            for xx in range(400):
+                px[xx, yy] = ((xx * 255 // 399 + rnd.randrange(40)) % 256, (yy * 255 // 399 + rnd.randrange(40)) % 256,
+                              ((xx + yy) * 255 // 798 + rnd.randrange(40)) % 256)
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=92)
+        jf.jpeg = b.getvalue()
+        jf.pictures = True
+        jf.artists = 12
     jf.start()
     with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
         fh.write("LIBRARY=1\r\nLIBSERVER=http://127.0.0.1:%d\r\nLIBUSER=listener\r\nLIBUID=%s\r\nLIBKEY=%s\r\n"
@@ -289,6 +332,9 @@ def run(work, case, spec):
             fh.write("#EXTM3U\r\n#EXTIMG:http://127.0.0.1:%d/Items/%s/Images/Primary?format=Jpg\r\n"
                      "#EXTINF:%d,Test Card - Track 1\r\n"
                      "http://127.0.0.1:%d/ep.mp3\r\n" % (jf.port, ALBUM, secs, jf.port))
+    elif case == "picplay":
+        with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
+            fh.write("#EXTM3U\r\nhttp://127.0.0.1:%d/live.mp3\r\n" % jf.port)
     elif case in ("play", "seek", "whole"):
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
             fh.write("#EXTM3U\r\n")
@@ -311,7 +357,7 @@ def run(work, case, spec):
                                           "--statusbar", "no", "--auto", "C:\\LAUNCH.PRG"]
     env = m.env()
     x = None
-    if case in ("window", "dblclick", "pictures"):
+    if case in ("window", "dblclick", "pictures", "picplay"):
         disp = ":%d" % (60 + os.getpid() % 30)
         x = machines.xvfb(disp)
         env = m.env(dict(os.environ, DISPLAY=disp, SDL_VIDEODRIVER="x11"))
@@ -333,7 +379,12 @@ def run(work, case, spec):
             ok = opened.split()[3:7] == ["39", "64", "400", "300"] and kept == ["39,64,400,300,1"]
             return ok, m.describe(), "opened at start: %s; EPLAY.INF after the quit: LIBWINDOW=%s" % (
                 opened.strip() or "no library window", kept)
-        if case in ("window", "dblclick", "pictures"):
+        if case == "picplay":
+            played = wait_line(log, said, 120)
+            if not played or not played.startswith("EPLAY playing"):
+                return False, m.describe(), (played or "nothing played") + "; asked: " + " | ".join(jf.log[-4:])
+            time.sleep(3)
+        if case in ("window", "dblclick", "pictures", "picplay"):
             def xdo(*a):
                 return subprocess.run(["xdotool", *a], env=env, capture_output=True, text=True).stdout
             wait_line(log, lambda l: l.startswith("EPLAY window"), 60)
@@ -356,6 +407,26 @@ def run(work, case, spec):
                 if any("/Artists/AlbumArtists" in r for r in jf.log):
                     break
                 time.sleep(0.5)
+            if case == "picplay":
+                cmd(fifo, "hatari-shortcut", "recsound")
+                for _ in range(80):         # (the shown rows' pictures asked, one a turn)
+                    if len([r for r in jf.log if "/Images/Primary" in r]) >= 2:
+                        break
+                    time.sleep(0.5)
+                time.sleep(10)
+                cmd(fifo, "hatari-shortcut", "recsound")
+                time.sleep(1)
+                cmd(fifo, "hatari-shortcut", "screenshot")
+                ok, what, gaps = analyse(rec, 0, 60)
+                pics = [r for r in jf.log if "/Images/Primary" in r]
+                elog = ""
+                for name in ("EPLAY.LOG", "eplay.log"):
+                    if os.path.exists(os.path.join(hd, name)):
+                        elog = open(os.path.join(hd, name), errors="replace").read()
+                under = re.findall(r"(\d+) underruns", elog)
+                ok = ok and gaps == 0 and len(pics) >= 2
+                return ok, m.describe(), "%s; %d pictures asked; underruns in the log: %s" % (
+                    what, len(pics), under or "none said")
             time.sleep(2)
             cmd(fifo, "hatari-shortcut", "screenshot")
             if case == "pictures":

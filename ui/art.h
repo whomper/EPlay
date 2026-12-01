@@ -8,6 +8,7 @@
  */
 #ifndef EPLAY_ART_H
 #define EPLAY_ART_H
+#include "scrfmt.h"
 
 #include "ui.h"
 
@@ -37,5 +38,9 @@ void art_draw(short x, short y, const GRECT *clip);	/* (ready only) */
 /* the screen's pens for a picture's dither (made the first time), the
    album art's own: the library window's rows (libhost.c) */
 void *art_palette(void);
+/* a true colour screen's format (scrfmt.h), 0 with 8 planes or fewer;
+   and a pixel's bits in the pictures' forms */
+const SCRFMT *art_scrfmt(void);
+int art_form_bits(void);
 
 #endif

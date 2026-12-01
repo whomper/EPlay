@@ -27,6 +27,8 @@
 #include "art.h"
 #include "netsrc.h"
 #include "click.h"
+#include "play.h"
+#include "plat.h"
 
 extern const char app_version[];
 
@@ -405,44 +407,86 @@ static int lp_piece(void *ud, const char *p, long n)
 static int h_fetch(const char *url, long max, int (*piece)(void *ud, const char *p, long n), void *ud, char *why,
 		   int wn);
 
-/* the picture's pixels into its form, the screen's own (art.c's blit_pen) */
+/* (while a picture is fetched, unpacked and made: a station's queue topped
+   up every 30 ms, as sart.c's fetch does; the music otherwise waited for
+   the whole picture, and a station stuttered as the library's pictures
+   came in: Erez, 1 Dec 2026) */
+static unsigned long lp_fed;
+static int lp_feeding;
+static void lp_feed(void)
+{
+	if (lp_feeding || pf_ms() - lp_fed < 30)
+		return;
+	lp_feeding = 1;
+	play_feed();
+	lp_feeding = 0;
+	lp_fed = pf_ms();
+}
+
+static void lp_idle(void)
+{
+	lp_feed();
+	busy_idle();
+}
+
+static int lp_poll(void)
+{
+	lp_feed();
+	return 1;
+}
+
+/* the picture's pixels into its form, the screen's own: in true colour
+   each pixel in its format (scrfmt.h); else dithered to the screen's pens
+   (the palette as it is) and blitted a pen at a time (art.c's blit_pen),
+   each pen's mask made from its own pixels alone */
 static int lp_make(LPIC *e, const PIC *p)
 {
-	short side = e->side, wpl = e->wpl, pl = planes > 8 ? 16 : planes;
-	long n = (long)wpl * 2 * side * pl;
+	short side = e->side, wpl = e->wpl;
+	long n = (long)wpl * 2 * side * art_form_bits(), i;
+	if (planes > 8 && !art_scrfmt())
+		return 0;
 	if (!(e->form = calloc(1, (size_t)n)))
 		return 0;
-	if (pl == 16) {
+	if (planes > 8) {
+		const SCRFMT *f = art_scrfmt();
 		short y;
 		for (y = 0; y < side; y++)
-			memcpy((char *)e->form + (long)y * wpl * 32, p->px + (long)y * side, (size_t)side * 2);
+			scrfmt_row(f, p->px + (long)y * side, side,
+				   (unsigned char *)e->form + (long)y * wpl * 16 * f->bytes);
 		return 1;
 	}
 	{
-		unsigned char *pens = malloc((size_t)side * side), used[256];
-		unsigned short *m = calloc(1, (size_t)wpl * 2 * side);
-		int pen;
-		if (!pens || !m || !pic_dither(p, (PIC_PAL *)art_palette(), pens)) {
-			free(pens);
-			free(m);
-			return 0;
+		long total = (long)side * side;
+		unsigned char *pens = malloc((size_t)total);
+		unsigned short *m = calloc(1, (size_t)wpl * 2 * side), *at = malloc((size_t)total * 2);
+		long start[257];
+		int pen, ok = pens && m && at && pic_dither(p, (PIC_PAL *)art_palette(), pens);
+		if (ok) {
+			/* (the pixels sorted by pen once: a pen's mask from its own,
+			   not a pass over the whole picture for each of up to 256) */
+			memset(start, 0, sizeof(start));
+			for (i = 0; i < total; i++)
+				start[pens[i] + 1]++;
+			for (pen = 0; pen < 256; pen++)
+				start[pen + 1] += start[pen];
+			{
+				long fill[256];
+				memcpy(fill, start, sizeof(fill));
+				for (i = 0; i < total; i++)
+					at[fill[pens[i]]++] = (unsigned short)i;
+			}
 		}
-		memset(used, 0, sizeof(used));
-		{
-			long i;
-			for (i = 0; i < (long)side * side; i++)
-				used[pens[i]] = 1;
-		}
-		for (pen = 0; pen < 256; pen++) {
+		for (pen = 0; ok && pen < 256; pen++) {
 			MFDB src, dst;
-			short pxy[8], colors[2], y, x;
-			if (!used[pen])
+			short pxy[8], colors[2];
+			long k;
+			if (start[pen] == start[pen + 1])
 				continue;
 			memset(m, 0, (size_t)wpl * 2 * side);
-			for (y = 0; y < side; y++)
-				for (x = 0; x < side; x++)
-					if (pens[y * side + x] == pen)
-						m[y * wpl + (x >> 4)] |= (unsigned short)(0x8000 >> (x & 15));
+			for (k = start[pen]; k < start[pen + 1]; k++) {
+				short y = (short)(at[k] / side), x = (short)(at[k] % side);
+				m[y * wpl + (x >> 4)] |= (unsigned short)(0x8000 >> (x & 15));
+			}
 			memset(&src, 0, sizeof(src));
 			memset(&dst, 0, sizeof(dst));
 			src.fd_addr = m;
@@ -451,17 +495,19 @@ static int lp_make(LPIC *e, const PIC *p)
 			src.fd_wdwidth = dst.fd_wdwidth = wpl;
 			src.fd_nplanes = 1;
 			dst.fd_addr = e->form;
-			dst.fd_nplanes = pl;
+			dst.fd_nplanes = planes;
 			pxy[0] = pxy[1] = pxy[4] = pxy[5] = 0;
 			pxy[2] = pxy[3] = pxy[6] = pxy[7] = (short)(side - 1);
 			colors[0] = (short)pen;
 			colors[1] = 0;
 			vrt_cpyfm(vdi_h, 2, pxy, &src, &dst, colors);	/* (transparent: that pen's pixels) */
+			lp_feed();
 		}
 		free(pens);
 		free(m);
+		free(at);
+		return ok;
 	}
-	return 1;
 }
 
 /* the next picture wanted: fetched, unpacked to its size and made; its
@@ -484,15 +530,32 @@ static int lp_step(void)
 	if (!(r.b = malloc((size_t)LP_MAX)))
 		return 1;
 	r.n = 0;
-	busy_bee(1);
-	h_fetch(e->url, LP_MAX, lp_piece, &r, why, (int)sizeof(why));
-	busy_bee(0);
-	p = r.n > 0 ? pic_decode(r.b, r.n, e->side, e->side, 4000000L, &w) : 0;
-	free(r.b);
-	if (p) {
-		if (lp_make(e, p))
-			e->st = LP_READY;
-		pic_free(p);
+	{
+		/* (the station fed through the fetch's waits and the unpacking;
+		   the 68030 unpacks it, the DSP left to the music, whatever an
+		   album art's unpacking left set) */
+		void (*was_idle)(void) = pf_idle;
+		int (*was_poll)(void) = pic_poll, was_rows = pic_scale_poll_rows;
+		const PIC_DSP *was_dsp = pic_dsp;
+		lp_fed = pf_ms();
+		pf_idle = lp_idle;
+		busy_bee(1);
+		h_fetch(e->url, LP_MAX, lp_piece, &r, why, (int)sizeof(why));
+		busy_bee(0);
+		pf_idle = was_idle;
+		pic_poll = lp_poll;
+		pic_scale_poll_rows = 1;
+		pic_dsp = 0;
+		p = r.n > 0 ? pic_decode(r.b, r.n, e->side, e->side, 4000000L, &w) : 0;
+		free(r.b);
+		if (p) {
+			if (lp_make(e, p))
+				e->st = LP_READY;
+			pic_free(p);
+		}
+		pic_poll = was_poll;
+		pic_scale_poll_rows = was_rows;
+		pic_dsp = was_dsp;
 	}
 	if (e->st == LP_READY)
 		h_redraw(e->x, e->y, e->side, e->side);
@@ -535,7 +598,7 @@ static int h_picture(const char *url, short x, short y, short px)
 	src.fd_w = (short)(e->wpl * 16);
 	src.fd_h = px;
 	src.fd_wdwidth = e->wpl;
-	src.fd_nplanes = planes > 8 ? 16 : planes;
+	src.fd_nplanes = planes;
 	pxy[0] = (short)(a.x - work.x - x);
 	pxy[1] = (short)(a.y - work.y - y);
 	pxy[2] = (short)(pxy[0] + a.w - 1);
