@@ -731,8 +731,10 @@ static void play_now(const char *f)
 				snprintf(play_name, sizeof(play_name), "%s", e->title);
 			}
 			snprintf(lib_cur, sizeof(lib_cur), "%s", f);
-			if (strncmp(f, "podcast:", 8))
+			if (strncmp(f, "podcast:", 8)) {
 				play_net_song(e ? e->len_ms : 0, 0, lib_from);
+				play_net_by_bytes();
+			}
 			else {
 				/* an episode: gone into by its bytes, if its server
 				   said how many and the feed how long it is */

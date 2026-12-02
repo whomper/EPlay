@@ -296,7 +296,7 @@ static void t_basics(void)
 	check("the busy bee let go", busy_ == 0);
 	check("the buttons greyed with nothing picked", shows("|Open") && shows("|Close"));
 	check("a stream address", L->stream("jellyfin:03000000000000000000000000000007", 61000, url, sizeof(url)) > 0 &&
-				      strstr(url, "/Audio/03000000000000000000000000000007/stream.mp3?") &&
+				      strstr(url, "/Audio/03000000000000000000000000000007/universal?") &&
 				      strstr(url, "StartTimeTicks=610000000") && strstr(url, "ApiKey=f00dfeed"));
 	check("another line isn't the library's", L->stream("C:\\MUSIC\\A.MP3", 0, url, sizeof(url)) < 0);
 	check("a podcast's episode: its own address", L->stream("podcast:https://cdn.test/ep.mp3?x=1", 0, url,

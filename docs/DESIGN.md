@@ -3862,31 +3862,36 @@ Hatari's FireBee stand-in plays no EPlay (the two packages), so this is tested b
 (the filter, bit for bit, under qemu) and by the tester's next log. If the filter's own time turns
 out small beside the decoder's, the fallback will not be enough, and the log will say so.
 
-## A converted song's seek: its own play session, else its frames passed over (2 Dec 2026)
+## The library's songs through Jellyfin's universal audio (decided 2 Dec 2026)
 
 A fault reported on 2 Dec 2026 with 1.65: a Jellyfin answered a library song with no length (it
 converts the song to MP3 as it sends it), and a place asked (`StartTimeTicks`) came back from the
-song's start, so 1.65's "sent whole" test (by its length) never
-applied. Jellyfin names a progressive conversion's file by the song, the device and the play
-session, not the start: EPlay's requests had the same DeviceId and no PlaySessionId, so a seek found
-the conversion already running and was served it from its start (as read in Jellyfin's code; the next
-report says whether that holds).
+song's start. Jellyfin's code (master) says why: a progressive conversion's file is named by
+`MD5($"{MediaPath}-{UserAgent}-{deviceId}-{playSessionId}")` (`StreamingHelpers.GetOutputFilePath`),
+not by its start, and EPlay's `/Audio/<id>/stream.mp3` named one device and no play session, so a
+seek found the conversion already running and was served it from its start. Jellyfin's DLNA
+plugin had the same fault (its issue 253).
 
-- **A play session of its own each request** (`libjf.c`: `PlaySessionId=eplay<n>t<ms>`): a new
-  conversion, from the place asked.
-- **Else the frames passed over** (`play.c`): the first 1 KB of the song's first answer's frames is
-  kept (`net_sig`); an answer to a place, with no length, that begins with the same bytes was sent
-  from the start, and its frames are walked and dropped as they come (`net_skip_walk`, by their
-  headers, at the file's own rate) up to the place, before the queue; the prefill waits for them
-  (Esc stops it). It costs the network's time for the bytes passed over: at 100 KB/s some 40 s for
-  167 s of a 192 kbit/s song, so it is the fall-back, said in the log.
-- **A DSP that stalls** now says in the log what the picture's job was doing then (`art_state`):
-  a stall was reported as a song's picture was made. On this path the picture is
-  unpacked by the 68030 (`on_dsp` 0) and the stall counted from the DSP's own status words, so
-  the log is to show it.
+Erez's decision after the research: no fall-back that waits for the bytes before the place (40 s
+for 167 s of a 192 kbit/s song at 100 KB/s; one was built and removed), and MP3 originals played
+as they are. So a song is asked of `/Audio/<id>/universal` (`libjf.c`), which decides on the
+server, in one request:
+- **An MP3 original** (`Container=mp3`, `MaxStreamingBitrate=100000000`: no MP3 too fast; the DSP
+  plays any MP3) is its file as it is, with its length and Range taken
+  (`FileStreamResponseHelpers.GetStaticFileResult`: `PhysicalFileResult`, `EnableRangeProcessing`).
+  StartTimeTicks is passed over for it, so a place is asked by its bytes, as 1.65's test of the
+  answer's length does (the whole sent: asked again by Range, and by Range from then on). The
+  Settings' kbit/s no longer applies to MP3s.
+- **Anything else** is made MP3 at the Settings' kbit/s (`AudioBitRate`), each request a play
+  session of its own (`MediaInfoHelper`: `Guid.NewGuid()`), from StartTimeTicks: its ffmpeg's
+  `-ss` is in the input's options, before `-i` (`EncodingHelper.GetInputModifier`,
+  `GetFastSeekCommandLineParameter`), so it starts at the place at once.
 
-lib_test's `transcode` (the server as Erez's: no length, from the start whatever is asked; a
-64 kbit/s song for Hatari's slow network: 487 and 548 frames passed over, 91 and 102 KB in some
-8 s, the sound on with no gap) and `transcode2` (the server as Jellyfin names its conversions: a new
-PlaySessionId from the place asked, an old one from the start; EPlay's three requests three
-sessions, each from its place, nothing passed over).
+lib_test's stand-in answers as the universal endpoint does: an MP3 original (every case but
+`seek`) the file with its length, StartTimeTicks passed over, Range taken; a converted song
+(`seek`) no length, from StartTimeTicks.
+
+A DSP that stalls now also says in the log what the picture's job was doing then (`art_state`):
+a stall was reported as a song's picture was made. On this path the picture is unpacked by the
+68030 (`on_dsp` 0) and the stall counted from the DSP's own status words, so the log is to show
+it.

@@ -43,6 +43,7 @@ int play_is_live(void);		/* a station: no length, nothing to go to (a library's 
 const char *play_net_title(void);	/* its song now, "" before the first */
 const char *play_net_picture(int *changed);	/* its picture's address (StreamUrl), "" none */
 void play_feed(void);
+void play_net_by_bytes(void);	/* (a library's song sent as its file: seeks by Range at once) */
 /* gapless (phase 8a): play_wants_next is 1 once, as this file's last bytes
    go into the queue; play_chain(path) has the next follow on (1) when its
    sound is the same; play_chained is 1 once, when it is heard */

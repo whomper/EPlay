@@ -243,7 +243,15 @@ static int items(const char *text, long len, LIB_ITEM *it, int max, long *total)
 	return n;
 }
 
-static long sessions;			/* (the play sessions asked for: each request its own) */
+/* a song's address: Jellyfin's universal audio (Erez, 2 Dec 2026: MP3
+   originals played as they are). The server plays the original where it
+   is an MP3 (Container=mp3; no MP3 is too fast for it at 100 Mbit/s), sent
+   from its file with its length, its places then asked by their bytes
+   (Range); anything else it makes MP3 at the Settings' kbit/s, a play
+   session of its own each request, from StartTimeTicks (its ffmpeg's -ss
+   before the input: at once). The stream.mp3 address of 1.65 and before
+   named no play session, and a place asked of a song it made anew came
+   from that song's start (reported 2 Dec 2026) */
 static int stream(const LIB_ACCOUNT *a, const char *id, long at_ms, char *out, int n)
 {
 	int k;
@@ -252,7 +260,10 @@ static int stream(const LIB_ACCOUNT *a, const char *id, long at_ms, char *out, i
 	k = lt_s(out, 0, n, a->server);
 	k = lt_s(out, k, n, "/Audio/");
 	k = lt_s(out, k, n, id);
-	k = lt_s(out, k, n, "/stream.mp3?AudioCodec=mp3&MaxAudioChannels=2&AudioBitRate=");
+	k = lt_s(out, k, n, "/universal?UserId=");
+	k = lt_s(out, k, n, a->uid);
+	k = lt_s(out, k, n, "&Container=mp3&AudioCodec=mp3&TranscodingContainer=mp3&TranscodingProtocol=http"
+			   "&MaxStreamingBitrate=100000000&MaxAudioChannels=2&AudioBitRate=");
 	k = lt_n(out, k, n, (long)(a->kbps == 128 || a->kbps == 320 ? a->kbps : 192) * 1000);
 	if (at_ms > 0) {
 		k = lt_s(out, k, n, "&StartTimeTicks=");
@@ -261,14 +272,6 @@ static int stream(const LIB_ACCOUNT *a, const char *id, long at_ms, char *out, i
 	}
 	k = lt_s(out, k, n, "&DeviceId=");
 	k = lt_s(out, k, n, a->device);
-	/* (a play session of its own each time: Jellyfin names a converted
-	   stream's file by the song, the device and the play session, not
-	   the start, so a place asked with the same three got the conversion
-	   already running, from its start: reported 2 Dec 2026) */
-	k = lt_s(out, k, n, "&PlaySessionId=eplay");
-	k = lt_n(out, k, n, ++sessions);
-	k = lt_s(out, k, n, "t");
-	k = lt_n(out, k, n, at_ms);
 	k = lt_s(out, k, n, "&ApiKey=");
 	k = lt_s(out, k, n, a->token);
 	return k;
