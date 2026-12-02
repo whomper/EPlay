@@ -3918,3 +3918,22 @@ on each page in turn, so each is seen opened fresh; on Library each other page i
 list (Library chosen again between), and each looks as it did opened fresh over the whole dialog,
 0 pixels apart, on Falcon-4:256 (TOS 4.04) and on the STE (TOS 1.62); the count 0 at every
 opening.
+
+## 1.66's speed against 1.65, and the synth's damaged blocks (2 Dec 2026)
+
+- **The synth on the DSP: a damaged block's counts as the model's.** gms.a56 read a block's voice
+  count and a voice's points as signed words, the model (src/gmsdsp.c) unsigned. A block found where
+  none was (the DMA's words out of step), its voice count $8000 or more, went past "more than 32
+  voices: none" as negative, and the render went round some eight million voices: the DSP silent for
+  seconds from the play's start, the stop unanswered. Both are held now as the model holds them;
+  tests/dspgms renders seven damaged blocks, each within its time and bit for bit the model's. On a
+  Falcon where the synth's input comes out of step, the DSP now keeps running and its log gives the
+  first block as it came and the words passed over finding blocks: what is left to find there.
+- **Accepted by the owner (2 Dec 2026):** the STE's start with 8 files given, 1,960 ms in 1.65,
+  2,030 in 1.66 (over the guidelines' 2,000), every other row of the three configurations within a
+  tick of 1.65's. It came with the fonts commit (09b603a: 2,050; a17e195 2,035), and follows sizes
+  and not work: none of the fonts' code runs at that start on an STE (the system font chosen), that
+  commit with prefs.c's changes alone taken back (code that runs only at the quit) reads 1,965, code
+  or data padded by the same sizes 1,960, and 1.65's queue size alone given to 1.66 (946,488 bytes
+  against 935,112: free memory / 3) 2,015. The stretch that grew is the list's files read, a file a
+  turn (180 -> 240 ms, and a turn more).
