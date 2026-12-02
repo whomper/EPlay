@@ -532,6 +532,18 @@ int art_pending(void)
 	return st == A_READ || st == A_DECODE || st == A_DITHER || st == A_PENS;
 }
 
+/* (the log's, at a DSP's stall: what the picture's job was doing then;
+   a stall reported as a library song's picture was made, 2 Dec 2026) */
+const char *art_state(void)
+{
+	static const char *const name[] = { "none", "reading", "unpacking", "dithering", "making its pens", "ready",
+					     "failed" };
+	static char b[80];
+	snprintf(b, sizeof(b), "%s%s", st >= 0 && st <= A_FAILED ? name[st] : "?",
+		 st == A_DECODE ? (on_dsp ? " on the DSP" : " on the CPU") : "");
+	return b;
+}
+
 int art_needs_dsp(void)
 {
 	return on_dsp && !is_pcm && (st == A_READ || st == A_DECODE);

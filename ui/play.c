@@ -382,6 +382,22 @@ static int net_reopening;	/* (play_open called by net_reopen: net_url kept) */
 static long net_whole;
 static int net_bytes;
 static int net_reopen(long ms, char *err, int n);
+const char *art_state(void);		/* (art.c's, for the stall's log line) */
+/* a library's song its server makes anew as it sends it (no length) and
+   sends from its start whatever time is asked (a Jellyfin converting to
+   MP3, reported 2 Dec 2026): its first answer's first frames kept
+   (net_sig), and an answer to "from ms" that begins with the same bytes
+   has its frames passed over, unread by the decoder, as far as ms
+   (net_skip_*), before they go into the queue */
+#define NET_SIG 1024
+static unsigned char net_sig[NET_SIG];
+static int net_sig_n;
+static long net_reopen_ms;		/* (the place net_reopen asked for) */
+static long net_skip_frames, net_skip_need, net_skip_got;
+static unsigned char net_skip_hb[4];
+static int net_skip_hn;
+static long net_skip_rate;		/* (the file's own: rate may be the output's by then) */
+static unsigned long net_skip_t0;
 static unsigned char *fbuf;	/* the file's first bytes, fpos..fend */
 static long fpos, fend;
 static MP3PARSE parse;		/* the tick's */
@@ -1370,6 +1386,37 @@ static long q_lead_ms(void)
 	return bitrate ? ahead / bitrate * 8 : 0;
 }
 
+/* (net_skip_*) frames walked in b's n bytes and passed over while some
+   are left to pass: the bytes used (a frame's header split between two
+   pieces kept); a lost sync found again a byte at a time */
+static long net_skip_walk(const unsigned char *b, long n)
+{
+	long i = 0;
+	while (i < n && net_skip_frames > 0) {
+		MP3HDR hs;
+		if (net_skip_need > 0) {
+			long d = n - i < net_skip_need ? n - i : net_skip_need;
+			i += d;
+			net_skip_need -= d;
+			if (!net_skip_need)
+				net_skip_frames--;
+			continue;
+		}
+		while (net_skip_hn < 4 && i < n)
+			net_skip_hb[net_skip_hn++] = b[i++];
+		if (net_skip_hn < 4)
+			break;
+		if (mp3_header(net_skip_hb, &hs) && hs.rate == net_skip_rate && hs.length > 4) {
+			net_skip_need = hs.length - 4;
+			net_skip_hn = 0;
+		} else {
+			memmove(net_skip_hb, net_skip_hb + 1, 3);
+			net_skip_hn = 3;
+		}
+	}
+	return i;
+}
+
 /* the queue filled from the file for ms, a piece at a time. low (the lead
    short): a piece read whatever the turn has left, and pieces of half the
    size, so that a turn stays near its 50 ms (4 Nov 2026, a stock
@@ -1726,6 +1773,38 @@ static void fill(unsigned long t0, int ms, int low)
 			must = 0;
 			if (ms_now() - t0 >= (unsigned long)ms)
 				rd_forced++;	/* (the turn's time gone: read all the same) */
+		}
+		if (net && net_skip_frames > 0) {
+			/* (frames passed over: read, walked and dropped, the rest
+			   of the last piece the next pending bytes) */
+			long k;
+			if (net_pend_n > 0) {
+				memmove(fbuf, fbuf + net_pend_at, (size_t)net_pend_n);
+				net_pend_at = 0;
+				k = net_pend_n;
+				net_pend_n = 0;
+			} else {
+				k = ns_read(fbuf, 4096, 0);
+				if (k == 0)
+					break;
+				if (k < 0) {
+					play_net_lost = 1;
+					break;
+				}
+			}
+			{
+				long used = net_skip_walk(fbuf, k);
+				net_skip_got += used;
+				if (used < k) {
+					net_pend_at = used;
+					net_pend_n = k - used;
+				}
+			}
+			if (net_skip_frames <= 0)
+				elog("  passed over %ld KB in %lu ms", net_skip_got / 1024, ms_now() - net_skip_t0);
+			else if (ms_now() - t0 >= (unsigned long)ms)
+				break;	/* (the turn's time: GEM's turn, the rest at the next) */
+			continue;
 		}
 		if (net) {
 			if (net_pend_n > 0) {
@@ -2207,6 +2286,24 @@ int play_open(const char *path, char *err, int n)
 		if (net) {
 			net_pend_at = at;	/* (what the probe read goes first) */
 			net_pend_n = fend - at;
+			net_skip_frames = net_skip_need = 0;
+			net_skip_hn = 0;
+			if (!net_reopening) {
+				/* (the song's first answer: its first frames kept) */
+				net_sig_n = fend - at >= NET_SIG ? NET_SIG : 0;
+				if (net_sig_n)
+					memcpy(net_sig, fbuf + at, NET_SIG);
+			} else if (net_reopen_ms > 0 && net_sig_n && ns_total() <= 0 && fend - at >= net_sig_n &&
+				   !memcmp(fbuf + at, net_sig, (size_t)net_sig_n) && h.samples > 0) {
+				/* the place asked, the song sent from its start: its
+				   frames passed over to there as they come */
+				net_skip_frames = (long)((long long)net_reopen_ms * h.rate / 1000 / h.samples);
+				net_skip_rate = h.rate;
+				net_skip_got = 0;
+				net_skip_t0 = ms_now();
+				elog("the server sent the song from its start, not from %ld ms: %ld frames passed over to there",
+				     net_reopen_ms, net_skip_frames);
+			}
 		} else
 			Fseek(at, fh, 0);	/* the frames read from here into the queue */
 		{
@@ -2276,7 +2373,7 @@ int play_open(const char *path, char *err, int n)
 			unsigned long t0 = ms_now();
 			if (want > q_size / 2)
 				want = q_size / 2;
-			while (q_w < want && !conn_stop && ms_now() - t0 < 20000) {
+			while (q_w < want && !conn_stop && (ms_now() - t0 < 20000 || net_skip_frames > 0)) {
 				fill(ms_now(), 50, 0);
 				if (play_net_lost)
 					break;
@@ -2408,7 +2505,7 @@ made_ahead:
 				unsigned long t0 = ms_now();
 				if (want > q_size / 2)
 					want = q_size / 2;
-				while (q_w < want && !conn_stop && ms_now() - t0 < 20000) {
+				while (q_w < want && !conn_stop && (ms_now() - t0 < 20000 || net_skip_frames > 0)) {
 					fill(ms_now(), 50, 0);
 					if (play_net_lost)
 						break;
@@ -3299,6 +3396,7 @@ static int net_reopen(long ms, char *err, int n)
 	if (!net_bytes_url(f, ms, u, (int)sizeof(u), err, n))
 		return 0;
 	net_reopening = 1;
+	net_reopen_ms = ms;
 	ok = play_open(u, err, n);
 	net_reopening = 0;
 	memset(u, 0, sizeof(u));
@@ -3484,6 +3582,7 @@ int play_step(int ms)
 			if (what == 4) {
 				dspmp3_stall_note(note, sizeof(note));
 				elog("the stream then: %s", note);
+				elog("the picture's job then: %s", art_state());
 			}
 			/* (14 Nov 2026: a station through the FDI stalled twice
 			   in 5 minutes, the DSP waiting, its packets all taken) once in

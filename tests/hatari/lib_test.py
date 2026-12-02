@@ -45,6 +45,19 @@ Cases:
           then Space again: from where it paused
   norange the same with a server that sends only the whole (200): Right
           plays it from its start, and the bar goes nowhere after
+  transcode the whole case with a server that makes the song anew as it
+          sends it (a Jellyfin reported 2 Dec 2026): each answer 200, no
+          length, from the song's start whatever StartTimeTicks asks.
+          Right goes on 10 s, Space pauses, Space plays from there: three
+          answers, no Range asked, EPLAY.LOG saying the song came from its
+          start and its frames were passed over to the place (about 10 s
+          of frames, then more), the sound on with no gap
+  transcode2 the same server as Jellyfin names its conversions (by song,
+          device and PlaySessionId, not the start): a request with a new
+          PlaySessionId gets a new conversion from StartTimeTicks, one with
+          an old PlaySessionId the old one from its start. EPlay asks with a
+          new one each time: Right and Play after Pause go there, no
+          frames passed over
   picplay a station plays (the stand-in's /live.mp3, sent at the music's
           own pace after a 3 s burst, as a radio does), then File >
           Library... by its keys on twelve artists, each with its own
@@ -105,7 +118,7 @@ def key(fifo, code):
 
 PLAY_AT = ("432", "385")
 ROW1_AT = ("200", "122")               # (the window's first row, as it first opens)               # (the library window's Play button, as it first opens)
-CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "episode", "norange", "resume", "pictures", "gallery", "picplay", "web", "longhead"]
+CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "transcode", "transcode2", "episode", "norange", "resume", "pictures", "gallery", "picplay", "web", "longhead"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -129,6 +142,8 @@ class Jellyfin(threading.Thread):
         self.log = []
         self.ranges = True              # (False: Range passed over, the whole sent)
         self.ticks = True               # (False: a song's StartTimeTicks passed over, its Range taken)
+        self.nolength = False           # (True: a song sent from its start, no length, no Range: made anew)
+        self.jobs = None                # (a set: the play sessions converted, Jellyfin's way)
         self.pictures = False           # (the items' pictures: a JPEG, left red and right blue)
         self.padhead = 0                # (the longhead case: each answer's head padded to this many bytes)
         self.jpeg = b""
@@ -233,6 +248,23 @@ class Jellyfin(threading.Thread):
                     ahead = sent / rate - 3 - (time.time() - t0)
                     if ahead > 0:
                         time.sleep(ahead)
+            if path.startswith("/Audio/") and self.nolength and ("ApiKey=" + KEY) in path:
+                # (made anew as it is sent: no length, from the start,
+                # StartTimeTicks and Range passed over)
+                c.sendall(b"HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\nConnection: close\r\n\r\n")
+                start = 0
+                sid = re.search(r"PlaySessionId=([^&]+)", path)
+                t = re.search(r"StartTimeTicks=(\d+)", path)
+                if self.jobs is not None and sid and sid.group(1) not in self.jobs:
+                    # (a new conversion: from the place asked, at a frame)
+                    self.jobs.add(sid.group(1))
+                    if t:
+                        at = int(t.group(1)) // 10 ** 4 * (len(self.mp3) // SEEKSECS) // 1000
+                        k = self.mp3.find(b"\xff\xfb", at)
+                        start = k if k >= 0 else len(self.mp3)
+                for k in range(start, len(self.mp3), 4096):
+                    c.sendall(self.mp3[k:k + 4096])
+                return
             if path.startswith("/ep.mp3") or (path.startswith("/Audio/") and not self.ticks and
                                               ("ApiKey=" + KEY) in path):
                 status, kind, body, more = self.episode(head)
@@ -280,13 +312,18 @@ def run(work, case, spec):
     shutil.copy(os.path.join(bin_dir, "library.ovl"), os.path.join(hd, "library.ovl"))  # (the episodes' places too)
     shutil.copy(os.path.join(HERE, "build", "LAUNCH.PRG"), hd)
     wav, mp3 = os.path.join(w, "tone.wav"), os.path.join(w, "tone.mp3")
-    secs = SEEKSECS if case in ("seek", "whole", "episode", "norange", "resume", "web", "picplay") else SECS
+    secs = SEEKSECS if case in ("seek", "whole", "transcode", "transcode2", "episode", "norange", "resume", "web", "picplay") else SECS
     subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", wav, "synth", str(secs), "sine", "1000",
                     "sine", "1500", "remix", "1", "2", "gain", "-6"], check=True)
-    subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "192", "--cbr", wav, mp3], check=True)
+    # (the transcode case at 64 kbit/s: the frames it passes over come
+    # through Hatari's network, slower than the music at 192)
+    subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "64" if case.startswith("transcode") else "192", "--cbr", wav, mp3],
+                   check=True)
     jf = Jellyfin(open(mp3, "rb").read())
     jf.ranges = case != "norange"
-    jf.ticks = case != "whole"
+    jf.ticks = case not in ("whole", "transcode", "transcode2")
+    jf.nolength = case in ("transcode", "transcode2")
+    jf.jobs = set() if case == "transcode2" else None
     jf.padhead = 3900 if longhead else 0
     if case in ("pictures", "gallery", "window", "dblclick", "web"):
         # (the window case too: the song played from it shows its album's
@@ -342,10 +379,10 @@ def run(work, case, spec):
     elif case == "picplay":
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
             fh.write("#EXTM3U\r\nhttp://127.0.0.1:%d/live.mp3\r\n" % jf.port)
-    elif case in ("play", "seek", "whole"):
+    elif case in ("play", "seek", "whole", "transcode", "transcode2"):
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
             fh.write("#EXTM3U\r\n")
-            for k, s in enumerate(SONGS[:1] if case in ("seek", "whole") else SONGS):
+            for k, s in enumerate(SONGS[:1] if case in ("seek", "whole", "transcode", "transcode2") else SONGS):
                 fh.write("#EXTINF:%d,Test Card - Song %d\r\njellyfin:%s\r\n" % (secs, k + 1, s))
     with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
         fh.write(("C:\\LIB.M3U" if case not in ("window", "dblclick", "keep", "pictures", "gallery") else "") + "\r\n")
@@ -521,7 +558,7 @@ def run(work, case, spec):
                 xdo("mousemove", "--window", win[0], *PLAY_AT)
                 time.sleep(0.5)
                 xdo("click", "1")
-        moves = case in ("seek", "whole", "episode", "norange", "web")
+        moves = case in ("seek", "whole", "transcode", "transcode2", "episode", "norange", "web")
         if not moves and case != "resume":
             cmd(fifo, "hatari-shortcut", "recsound")
         played = wait_line(log, said, 120)
@@ -594,7 +631,7 @@ def run(work, case, spec):
             got_ms = int(line[0].split("\t")[1]) if line else -1
             ok = ok and len(streams) == 1 and asked and abs(asked[0] - rate * 12) <= rate // 10 and \
                 p_ms >= 14000 and abs(got_ms - p_ms) <= 1
-        elif case in ("whole", "episode", "norange", "web"):
+        elif case in ("whole", "transcode", "transcode2", "episode", "norange", "web"):
             asked = [int(b) for r in streams for b in re.findall(r"\[range bytes=(\d+)-\]", r)]
             w_ms = int(went.split()[3]) if went else -1
             p_ms = int(paused.split()[3]) if paused else -1
@@ -608,6 +645,28 @@ def run(work, case, spec):
                     abs(asked[0] - rate * w_ms // 1000) <= rate // 10 and \
                     abs(asked[1] - rate * p_ms // 1000) <= rate // 10 and p_ms >= w_ms + 500 and \
                     plays and "Test Card - Track 1" in plays[0] and bool(pic) and "a whole file at a web address" in elog
+            elif case == "transcode2":
+                skips = re.findall(r"frames passed over", elog)
+                sessions = [re.search(r"PlaySessionId=([^& ]+)", r) for r in streams]
+                sessions = [m_.group(1) for m_ in sessions if m_]
+                note += "; play sessions %s; %d skips" % (sessions, len(skips))
+                ok = ok and len(streams) == 3 and not asked and 10000 <= w_ms <= 16000 and p_ms >= w_ms + 500 \
+                    and len(set(sessions)) == 3 and not skips
+            elif case == "transcode":
+                # (three answers, none a Range; frames passed over twice:
+                # to the place Right went to, then to where it paused)
+                skips = [int(k) for k in re.findall(r"not from \d+ ms: (\d+) frames passed over", elog)]
+                sessions = [re.search(r"PlaySessionId=([^& ]+)", r) for r in streams]
+                sessions = [m_.group(1) for m_ in sessions if m_]
+                note += "; frames passed over: %s; play sessions %s" % (skips, sessions)
+                # (the frames a second as EPlay found the MP3: LAME makes the
+                # 64 kbit/s one MPEG-2 at 24 kHz, 576 samples a frame)
+                hz = re.search(r"MP3 at \d+: MPEG-(\S+), \d+ kbit/s first frame, (\d+) Hz", elog)
+                fps = int(hz.group(2)) / (1152 if hz and hz.group(1).rstrip(",") == "1" else 576) if hz else 0
+                ok = ok and len(streams) == 3 and not asked and 10000 <= w_ms <= 16000 and p_ms >= w_ms + 500 \
+                    and len(sessions) == 3 and len(set(sessions)) == 3 \
+                    and len(skips) == 2 and abs(skips[0] - w_ms * fps / 1000) <= 2 and \
+                    abs(skips[1] - p_ms * fps / 1000) <= 2
             elif case == "whole":
                 # (the first answer whole, from its start; Right: the place
                 # asked by its time, the whole again, then by its bytes; Play

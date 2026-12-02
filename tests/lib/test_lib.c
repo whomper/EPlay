@@ -140,12 +140,12 @@ static void t_requests(void)
 	jf->stream(&a, "abcdefabcdefabcdefabcdefabcdef01", 0, url, sizeof(url));
 	same("stream", url,
 	     "http://192.168.1.x:8096/Audio/abcdefabcdefabcdefabcdefabcdef01/stream.mp3?AudioCodec=mp3"
-	     "&MaxAudioChannels=2&AudioBitRate=192000&DeviceId=e1a2&ApiKey=" TOK);
+	     "&MaxAudioChannels=2&AudioBitRate=192000&DeviceId=e1a2&PlaySessionId=eplay1t0&ApiKey=" TOK);
 	a.kbps = 320;
 	jf->stream(&a, "abcdefabcdefabcdefabcdefabcdef01", 61500, url, sizeof(url));
 	same("stream from 1:01.5", url,
 	     "http://192.168.1.x:8096/Audio/abcdefabcdefabcdefabcdefabcdef01/stream.mp3?AudioCodec=mp3"
-	     "&MaxAudioChannels=2&AudioBitRate=320000&StartTimeTicks=615000000&DeviceId=e1a2&ApiKey=" TOK);
+	     "&MaxAudioChannels=2&AudioBitRate=320000&StartTimeTicks=615000000&DeviceId=e1a2&PlaySessionId=eplay2t61500&ApiKey=" TOK);
 	same_n("stream too long", jf->stream(&a, "abcdefabcdefabcdefabcdefabcdef01", 0, url, 60), -1);
 	same_n("stream of no id", jf->stream(&a, "x/../y", 0, url, sizeof(url)), -1);
 	jf->picture(&a, ALB, 96, url, sizeof(url));

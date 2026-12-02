@@ -243,6 +243,7 @@ static int items(const char *text, long len, LIB_ITEM *it, int max, long *total)
 	return n;
 }
 
+static long sessions;			/* (the play sessions asked for: each request its own) */
 static int stream(const LIB_ACCOUNT *a, const char *id, long at_ms, char *out, int n)
 {
 	int k;
@@ -260,6 +261,14 @@ static int stream(const LIB_ACCOUNT *a, const char *id, long at_ms, char *out, i
 	}
 	k = lt_s(out, k, n, "&DeviceId=");
 	k = lt_s(out, k, n, a->device);
+	/* (a play session of its own each time: Jellyfin names a converted
+	   stream's file by the song, the device and the play session, not
+	   the start, so a place asked with the same three got the conversion
+	   already running, from its start: reported 2 Dec 2026) */
+	k = lt_s(out, k, n, "&PlaySessionId=eplay");
+	k = lt_n(out, k, n, ++sessions);
+	k = lt_s(out, k, n, "t");
+	k = lt_n(out, k, n, at_ms);
 	k = lt_s(out, k, n, "&ApiKey=");
 	k = lt_s(out, k, n, a->token);
 	return k;
