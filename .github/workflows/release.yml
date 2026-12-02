@@ -75,6 +75,14 @@ jobs:
           else
             printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
           fi
+          # (drafts for this tag left by a run that stopped before publishing,
+          # 2 Dec 2026: removed, so that one draft for the tag is the one made;
+          # never a published release)
+          for old in $(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
+            echo "a draft for $TAG left by an earlier run removed: $old"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$old"
+          done
           # (a draft first: published only once its files' order is checked,
           # EHypView's way, the hub 22 Nov 2026)
           url=$(gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" --title "${GITHUB_REPOSITORY#*/} $(cat VERSION)" \
@@ -90,15 +98,17 @@ jobs:
         # two zips, the standard one last, in GitHub's own order, unsorted;
         # the guidelines 7.4)
         run: |
-          # (the draft as the list gives it, waited for up to a minute: the
-          # list is what EUpdate reads; one draft for the tag, the one made)
+          # (the draft as the list gives it, waited for up to 15 minutes: the
+          # list is what EUpdate reads; one draft for the tag, the one made.
+          # 1.66's runs: the list showed a new draft some ten minutes after it
+          # was made, past the minute waited before)
           id=
-          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+          for i in $(seq 90); do
             id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$TAG\" and .html_url == \"$DRAFT_URL\") | .id")
             [ -n "$id" ] && break
-            sleep 5
+            sleep 10
           done
-          [ -n "$id" ] || { echo "::error::the draft $DRAFT_URL is not in the releases list: left as a draft"; exit 1; }
+          [ -n "$id" ] || { echo "::error::the draft $DRAFT_URL is not in the releases list after 15 minutes: left as a draft"; exit 1; }
           names=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq '.assets[].name')
           printf '%s\n' "$names"
           want=$(printf 'eplay-%s-firebee.zip\neplay-%s.zip' "$(cat VERSION)" "$(cat VERSION)")
