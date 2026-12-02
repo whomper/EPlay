@@ -3970,3 +3970,14 @@ the 68030), could run that queue dry. Now:
 lib_test's vbrhead and vbrnohead: a 256 kbit/s song whose first frame is a 64 kbit/s Xing frame, or a
 silent frame of sound at 64; 1.66 buffers 23 KB and keeps 64 in both, this buffers 94 KB for the
 first and finds 256 within a second for the second.
+
+## 1.67's speed against 1.66 (2 Dec 2026)
+
+The paired run (speed.py, two boots each, 1.67 against 1.66 at the shipped layout): Falcon-4:256
+with NVDI 77 rows and Falcon-4:16 76 rows, none slower beyond a tick. The STE was slower at one
+row: the start with a CD-quality WAV playing, 1,835 / 1,885 ms against 1,805 / 1,805. Bisected:
+01d11a1 (the synth's lead) 1,805; 8ec9567 (a stream's bit rate as its frames come) 1,885. Nothing
+of 8ec9567 runs at that start (net_rate returned at its first test, and an STE has no DSP), so it
+was the layout. net_rate is now built for the DSP's editions alone (6e2e665), and the STE reads
+1,805 / 1,805, its 53 rows within a tick of 1.66's (the 8 files' start 2,030 in both, as accepted
+for 1.66). EPLAY.PRG and EPLAYFB.PRG are byte for byte the gated candidate's.
