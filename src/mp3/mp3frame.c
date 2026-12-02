@@ -325,6 +325,20 @@ long mp3_info_frames(const unsigned char *f, const MP3HDR *h, int *vbr)
 	return 0;
 }
 
+int mp3_info_is(const unsigned char *f, const MP3HDR *h)
+{
+	int side = h->version == 1 ? (h->channels == 2 ? 32 : 17) : (h->channels == 2 ? 17 : 9);
+	int k;
+	for (k = 0; k < 2; k++) {
+		const unsigned char *x = f + 4 + side + (k && h->crc ? 2 : 0);
+		if (k && !h->crc)
+			break;
+		if (h->length >= (x - f) + 8 && (!memcmp(x, "Xing", 4) || !memcmp(x, "Info", 4)))
+			return 1;
+	}
+	return h->length >= 36 + 18 && !memcmp(f + 36, "VBRI", 4);
+}
+
 int mp3_info_lame(const unsigned char *f, const MP3HDR *h, MP3LAME *l)
 {
 	int side = h->version == 1 ? (h->channels == 2 ? 32 : 17) : (h->channels == 2 ? 17 : 9);

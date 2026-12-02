@@ -86,6 +86,8 @@ void mp3_reset(MP3PARSE *ps);
  * Xing's "Xing" (VBR) or "Info" (CBR), Fraunhofer's "VBRI"; 0 when it has
  * none. *vbr 1 for Xing and VBRI. The frame itself holds no sound. */
 long mp3_info_frames(const unsigned char *f, const MP3HDR *h, int *vbr);
+/* 1 when the frame is a Xing, Info or VBRI frame (no sound), whatever fields it has */
+int mp3_info_is(const unsigned char *f, const MP3HDR *h);
 
 /* a Xing frame's table (VBR): toc[i] is where i % of the time begins, in
    256ths of the file's frames' bytes; 1, or 0 when it has none */

@@ -3952,3 +3952,21 @@ that the judge's count leaves those out (1.66's build fails it: its count 25461 
 before the first block). Hatari's DSP still falls behind with the synth itself (its blocks late),
 so whether it is kept there is not the rig's question; a stream with a lead on the DSP is
 tests/dspgms's (8192 leading words, every block found, bit for bit).
+
+## A stream's bit rate: its frames', not its first frame's (2 Dec 2026, after 1.66)
+
+A library song's MP3 (Jellyfin's universal audio, its file as it is) often starts with a Xing or Info
+frame written at a low rate (a 256 kbit/s VBR file's at 64), or, VBR without one, with a quiet frame
+at a low rate. EPlay took a stream's rate from its first frame and never read the header frame there
+(a station has none), so the queue's lead was taken at four times what it held: the start's 3 s
+buffered as 23 KB, under one second of the music; the turns stopped reading a stream at "4 s" ahead,
+some 1 s; and the info line said 64 kbit/s. A slow network, or a long turn (a large cover decoded on
+the 68030), could run that queue dry. Now:
+- at the start, a stream whose first frame is a Xing, Info or VBRI frame (mp3_info_is) takes the
+  next frame's rate;
+- as it plays, net_rate takes the rate from the last 32 frames sent (where each was in the stream)
+  once a second, and where that differs from the one taken by a quarter, takes it (a VBR file with
+  no header frame, a station's change), the log and the info line ("VBR") with it.
+lib_test's vbrhead and vbrnohead: a 256 kbit/s song whose first frame is a 64 kbit/s Xing frame, or a
+silent frame of sound at 64; 1.66 buffers 23 KB and keeps 64 in both, this buffers 94 KB for the
+first and finds 256 within a second for the second.

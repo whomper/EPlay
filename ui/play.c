@@ -413,7 +413,8 @@ static long fr_at[FR_RING];	/* MP3: the last frames sent, where each is in the f
 static long fr_sent;		/* (and how many: their index) */
 static int paused;		/* Pause: stopped where it was, Play goes on from there */
 static long pause_ms, pause_byte;
-static long bitrate;		/* MP3: the first frame's, kbit/s */
+static long bitrate;		/* MP3: the first frame's, kbit/s (a stream's: as its frames come, net_rate) */
+static unsigned long rate_at;	/* (net_rate's last look, 200 Hz) */
 static unsigned char xtoc[100];	/* MP3: its Xing frame's table (VBR), if has_toc */
 static int has_toc;
 static long xing_at;		/* MP3: where its frames begin (the Xing frame's, where it has one) */
@@ -1374,6 +1375,42 @@ static long q_lead_ms(void)
 	return bitrate ? ahead / bitrate * 8 : 0;
 }
 
+/* a stream's MP3 on the DSP (a station, a library song): its bit rate from
+   the last FR_RING frames sent, once a second, where it differs by a
+   quarter from the one taken (a VBR file's first frame, 2 Dec 2026: the
+   queue's lead taken at a quarter of the rate, four times what it held);
+   the info line with it */
+static void net_rate(void)
+{
+	long k, j, bytes, ms, kb;
+	if (!net || !dsp || kind || cmp_mp3() || state != PS_PLAYING || tos_hz200() - rate_at < 200)
+		return;
+	rate_at = tos_hz200();
+	k = fr_sent - 1;
+	j = k - (FR_RING - 1);
+	if (j < 0 || pk_samples <= 0 || rate <= 0)
+		return;
+	bytes = fr_at[k % FR_RING] - fr_at[j % FR_RING];
+	ms = (k - j) * (long)pk_samples * 1000 / rate;
+	if (bytes <= 0 || ms <= 0)
+		return;
+	kb = bytes * 8 / ms;
+	if (kb < 8 || kb > 640 || (kb * 4 > bitrate * 3 && kb * 4 < bitrate * 5))
+		return;
+	elog("the stream's bit rate as its frames come: %ld kbit/s (taken as %ld)", kb, bitrate);
+	bitrate = kb;
+	play_kbps = kb;
+	{
+		char *p = strstr(play_info, " kbit/s");
+		if (!strncmp(play_info, "MP3  ", 5) && p) {
+			char rest[80];
+			snprintf(rest, sizeof(rest), "%s", p);
+			snprintf(play_info, sizeof(play_info), "MP3  VBR %ld%s", kb, rest);
+			play_note_new = 1;
+		}
+	}
+}
+
 /* the queue filled from the file for ms, a piece at a time. low (the lead
    short): a piece read whatever the turn has left, and pieces of half the
    size, so that a turn stays near its 50 ms (4 Nov 2026, a stock
@@ -2146,6 +2183,17 @@ int play_open(const char *path, char *err, int n)
 				xing_at = at;
 				len_ms = h.bitrate && !net ? bytes * 8 / h.bitrate : 0;	/* (a station: Live) */
 			}
+			if (net && first_at + h.length + 4 <= fend && mp3_info_is(fbuf + first_at, &h)) {
+				/* (a library song's file from its start: its Xing or
+				   Info frame's rate is no guide, often 64 kbit/s for a
+				   256 kbit/s file (2 Dec 2026); the next frame's, the
+				   queue's lead and the start's 3 s taken by it, and
+				   net_rate's as they come) */
+				MP3HDR h2;
+				if (mp3_header(fbuf + first_at + h.length, &h2) && h2.bitrate > 0)
+					bitrate = h2.bitrate;
+			}
+			rate_at = tos_hz200();
 			khz(kr, sizeof(kr), rate);
 			play_hz = rate;
 			play_kbps = bitrate;
@@ -3528,6 +3576,7 @@ int play_step(int ms)
 		snprintf(play_out, sizeof(play_out), "The DSP stopped answering.");
 		return 1;
 	}
+	net_rate();
 	fill(t0, ms, !src_done && q_lead_ms() < 3000);
 #ifndef EPLAY_ST
 	if (gsd) {	/* (the DSP watched the whole play; its speed judged until gsd_judged is 2) */

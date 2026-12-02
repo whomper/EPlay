@@ -108,7 +108,7 @@ def key(fifo, code):
 
 PLAY_AT = ("432", "385")
 ROW1_AT = ("200", "122")               # (the window's first row, as it first opens)               # (the library window's Play button, as it first opens)
-CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "episode", "norange", "resume", "pictures", "gallery", "picplay", "web", "longhead"]
+CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "episode", "norange", "resume", "pictures", "gallery", "picplay", "web", "longhead", "vbrhead", "vbrnohead"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -265,6 +265,26 @@ class Jellyfin(threading.Thread):
             c.close()
 
 
+def first_frame_64(mp3, xing):
+    """the song's first frame (LAME's Info frame) made a 64 kbit/s one, as
+    a VBR file's often is (2 Dec 2026: a library song's 256 kbit/s file
+    taken at 64, its queue's lead at four times what it held): with
+    xing, a Xing frame (no sound, no fields); else a silent frame of sound,
+    as a VBR file with no header frame starts"""
+    at = 0
+    if mp3[:3] == b"ID3":
+        at = 10 + ((mp3[6] & 127) << 21 | (mp3[7] & 127) << 14 | (mp3[8] & 127) << 7 | (mp3[9] & 127))
+    h = mp3[at:at + 4]
+    brs = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
+    length = 144000 * brs[h[2] >> 4] // 44100 + ((h[2] >> 1) & 1)
+    f = bytearray(208)                  # (64 kbit/s at 44.1 kHz, no padding)
+    f[0:4] = bytes([0xFF, 0xFB, 0x50, h[3]])
+    if xing:
+        side = 4 + (32 if (h[3] >> 6) != 3 else 17)
+        f[side:side + 8] = b"Xing\0\0\0\0"
+    return mp3[:at] + bytes(f) + mp3[at + length:]
+
+
 def fnv(s):
     """pod.c's pod_hash: FNV-1a, 32 bits"""
     h = 2166136261
@@ -289,8 +309,12 @@ def run(work, case, spec):
     secs = SEEKSECS if case in ("seek", "whole", "episode", "norange", "resume", "web", "picplay") else SECS
     subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", wav, "synth", str(secs), "sine", "1000",
                     "sine", "1500", "remix", "1", "2", "gain", "-6"], check=True)
-    subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "192", "--cbr", wav, mp3], check=True)
-    jf = Jellyfin(open(mp3, "rb").read())
+    subprocess.run(["lame", "--quiet", "--noreplaygain", "-b", "256" if case.startswith("vbr") else "192", "--cbr",
+                    wav, mp3], check=True)
+    song = open(mp3, "rb").read()
+    if case.startswith("vbr"):
+        song = first_frame_64(song, case == "vbrhead")
+    jf = Jellyfin(song)
     jf.ranges = case != "norange"
     jf.ticks = case == "seek"
     jf.padhead = 3900 if longhead else 0
@@ -348,10 +372,10 @@ def run(work, case, spec):
     elif case == "picplay":
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
             fh.write("#EXTM3U\r\nhttp://127.0.0.1:%d/live.mp3\r\n" % jf.port)
-    elif case in ("play", "seek", "whole"):
+    elif case in ("play", "seek", "whole", "vbrhead", "vbrnohead"):
         with open(os.path.join(hd, "LIB.M3U"), "w", newline="") as fh:
             fh.write("#EXTM3U\r\n")
-            for k, s in enumerate(SONGS[:1] if case in ("seek", "whole") else SONGS):
+            for k, s in enumerate(SONGS[:1] if case in ("seek", "whole", "vbrhead", "vbrnohead") else SONGS):
                 fh.write("#EXTINF:%d,Test Card - Song %d\r\njellyfin:%s\r\n" % (secs, k + 1, s))
     with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
         fh.write(("C:\\LIB.M3U" if case not in ("window", "dblclick", "keep", "pictures", "gallery") else "") + "\r\n")
@@ -586,6 +610,19 @@ def run(work, case, spec):
             # its buttons bright: not a station's "Live" (Erez, 29 Nov 2026))
             ok, note = False, note + "; the bar: %s" % " / ".join(
                 l[len("EPLAY bar: "):] for l in text.split("\n") if l.startswith("EPLAY bar: "))
+        if case.startswith("vbr"):
+            # (a 256 kbit/s song whose first frame says 64: the rate taken
+            # from the frame after its Xing frame, or from its frames as
+            # they come; the start's 3 s in the queue at 256)
+            pre = re.findall(r"the station: (\d+) KB in the queue before it plays", elog)
+            came = re.findall(r"the stream's bit rate as its frames come: (\d+) kbit/s \(taken as (\d+)\)", elog)
+            first = re.findall(r"MP3 at \d+: MPEG-1, (\d+) kbit/s first frame", elog)
+            note += "; first frame %s kbit/s; %s KB before it plays; as its frames came: %s" % (
+                first, pre, came or "not changed")
+            if case == "vbrhead":
+                ok = ok and first[:1] == ["64"] and pre and int(pre[0]) >= 64 and not came
+            else:
+                ok = ok and first[:1] == ["64"] and any(240 <= int(k) <= 272 and t == "64" for k, t in came)
         if case == "resume":
             asked = [int(b) for r in streams for b in re.findall(r"\[range bytes=(\d+)-\]", r)]
             p_ms = int(paused.split()[3]) if paused else -1
@@ -645,6 +682,8 @@ def run(work, case, spec):
             # in the episode case)
             ok = ok and len(streams) == 3 and len(ticks) == 2 and 10000 <= w_ms <= 16000 and \
                 abs(ticks[0] - w_ms) <= 100 and abs(ticks[1] - p_ms) <= 1 and p_ms >= w_ms + 500
+        elif case.startswith("vbr"):
+            ok = ok and len(plays) >= 1 and "Song 1" in plays[0]	# (its rate's checks above)
         elif case == "play":
             ok = ok and len(plays) >= 2 and "Song 1" in plays[0] and "Song 2" in plays[1] and \
                 "the song's stream ended" in elog
