@@ -1379,7 +1379,8 @@ static long q_lead_ms(void)
    the last FR_RING frames sent, once a second, where it differs by a
    quarter from the one taken (a VBR file's first frame, 2 Dec 2026: the
    queue's lead taken at a quarter of the rate, four times what it held);
-   the info line with it */
+   the info line with it (not in the STE's edition: no DSP there) */
+#ifndef EPLAY_ST
 static void net_rate(void)
 {
 	long k, j, bytes, ms, kb;
@@ -1410,6 +1411,7 @@ static void net_rate(void)
 		}
 	}
 }
+#endif
 
 /* the queue filled from the file for ms, a piece at a time. low (the lead
    short): a piece read whatever the turn has left, and pieces of half the
@@ -3576,7 +3578,9 @@ int play_step(int ms)
 		snprintf(play_out, sizeof(play_out), "The DSP stopped answering.");
 		return 1;
 	}
+#ifndef EPLAY_ST
 	net_rate();
+#endif
 	fill(t0, ms, !src_done && q_lead_ms() < 3000);
 #ifndef EPLAY_ST
 	if (gsd) {	/* (the DSP watched the whole play; its speed judged until gsd_judged is 2) */
