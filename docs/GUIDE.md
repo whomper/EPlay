@@ -6,13 +6,23 @@ after another, and the music goes on while you work in other dialogs and menus.
 
 ## Getting started
 
+Both packages hold the same names; the FireBee's are built for its ColdFire.
+
 | File | What it is |
 |---|---|
-| `eplay.prg` | the program, for the Falcon |
+| `eplay.prg` | the program: for the Falcon and the TT (and a 68060 or 68080 machine), or in the FireBee's package for the FireBee |
+| `eplayst.prg` | the program for an STE or Mega STE (the standard package only) |
 | `eplay.hyp`, `eplay.ref` | this guide, for EHypView or ST-Guide |
-| `tls.ovl`, `CACERT.PEM` | the family's secure connections and the root certificates, for web radio stations at https addresses |
+| `tls.ovl`, `cacert.pem` | the family's secure connections and the root certificates, for https stations, Jellyfin and podcasts |
+| `midi.ovl` | MIDI files, loaded only when one plays |
+| `synth.ovl`, `synth.dat` | EPlay's own General MIDI synth and its sounds (the Sonivox set) |
+| `library.ovl` | the library window, loaded only when it opens |
+| `mp3fpu.ovl`, `mp3int.ovl` | MP3 decoded by a 68060 or a 68080 where there's no DSP free, with an FPU or without (the standard package only: the FireBee's program decodes MP3 itself) |
+| `fbprobe.prg` | for FireBee testers: says what the machine's sound can do, in `FBPROBE.TXT` (the FireBee's package only) |
 | `notices.txt` | the licences of the parts EPlay is made with |
 | `icons/` | the desktop icons: `eplay.rsc` (`eplaynv.rsc` under NVDI with its own palette), or `eplay.icn` and `eplaymk.icn` for desktops that take them |
+
+Each package's `eplay.prg` names the other package on the wrong machine.
 
 - **Install:** copy `eplay.prg` into a folder of its own, such as `C:\EPLAY\`. It keeps its
   settings (`EPLAY.INF`), its log (`EPLAY.LOG`, with Options > Write a log ticked), the album art it has unpacked (`cache\`) and any
@@ -28,14 +38,18 @@ after another, and the music goes on while you work in other dialogs and menus.
 MP3 needs the Falcon's DSP; WAV and AIFF play on the Falcon's sound DMA, or on the TT's 8-bit DMA
 sound (interpolated up to 50 kHz and dithered to 8 bits by the 68030). On a TT MP3 files show dim
 in the list and are passed over. On an STE (or a Mega STE), start `eplayst.prg`, the 68000's
-edition: WAV and AIFF on its 8-bit DMA sound (a CD's 44.1 kHz at 50 kHz, the nearest sample), its
-volume on the STE's own volume control; MP3 files show light and are passed over. While a CD-rate
+edition: WAV and AIFF (IMA ADPCM WAVs too) on its 8-bit DMA sound (a CD's 44.1 kHz at 50 kHz, the
+nearest sample), its volume on the STE's own volume control; VGM files for the YM2149 on its own
+chip; MIDI files out of its MIDI port. MP3 files and stations show light and are passed over (without a 68060 or 68080 board). While a CD-rate
 file plays, the music takes about half of the 68000, so windows and menus answer slowly then
 (EPlay is being made faster there); paused, they answer as usual. On a FireBee, install
 EPlay's FireBee package (`eplay-x.y-firebee.zip`) and start its `eplay.prg`, the ColdFire's edition (a
 first one, for testing): MP3, web radio, WAV, AIFF and VGM
 through FireTOS's sound at 49.2 kHz, the ColdFire decoding and resampling them and making a VGM's
-chips (a YM2149's music too: the FireBee has none). A Falcon with TT RAM (a DFB1 and the like) has room for very long
+chips (a YM2149's music too: the FireBee has none); MIDI files on the synth or the MIDI port; the
+library. A Falcon with a 68060 plays as any Falcon; where there's no DSP free (a Milan, a Vampire,
+a CT60 whose DSP another program holds), a 68060 or a 68080 decodes MP3 and web radio itself, with
+`mp3fpu.ovl` or `mp3int.ovl` (so far tested in Hatari, not yet on a real 68060 or 68080). A Falcon with TT RAM (a DFB1 and the like) has room for very long
 lists; a stock Falcon plays as well.
 
 **What it plays:** MP3 (MPEG-1, 2 and 2.5 layer III, every bit rate, constant or variable); WAV
@@ -86,10 +100,10 @@ own pitch.
   plays on EPlay's own synth, or out of the computer's MIDI port to the synth or sound module you
   have connected there (**Settings, MIDI files**).
   - **The synth** plays the General MIDI instruments and drums from the Sonivox sound set in
-    `synth.dat`, with `synth.ovl`, beside `eplay.prg` (both are in both packages). It needs a fast CPU: a 68060, a
-    68080 or the FireBee's. On a 68030 EPlay times the CPU at the first MIDI file and uses the
-    synth only if it can play four notes at once or more; a Falcon with a 16 or 32 MHz 68030
-    can't, so its MIDI files go to the MIDI port, and the log says why. When a song asks for more
+    `synth.dat`, with `synth.ovl`, beside `eplay.prg` (both are in both packages). It runs on the Falcon's DSP, or
+    on a 68060, a 68080 or the FireBee's ColdFire. On the DSP EPlay watches its first seconds: where
+    the 68030 can't keep it fed (a stock Falcon, often), it goes on the slower way (the 68030's own
+    synth where it is fast enough, else the MIDI port), the log saying why, and the next file goes there at once. When a song asks for more
     notes than the CPU can make in time, the oldest notes give way to the new ones.
   - **The MIDI port** is on the ST, STE, Mega STE, TT, Falcon and FireBee; elsewhere EPlay says
     "This machine has no MIDI port." Each file starts with a General MIDI reset, and Stop, Pause
@@ -217,7 +231,8 @@ The **Options** menu chooses how a station is reached:
 
 Web radio needs a network: STinG or MiNTnet with a network card. With STinG, set the **Delay** in
 `STING.CPX` to 10 on a Falcon or TT; it polls the card that often. Web radio needs the Falcon's
-DSP: on a TT or an STE a station's row shows dim and is passed over.
+DSP, or a 68060 or a 68080: on a TT or an STE without one, a station's row shows dim and is passed
+over.
 
 ## The library
 
@@ -326,7 +341,8 @@ it is open.
 
 **Gateway** is the same page as in the other AERA programs. **Direct connection** (ticked, the
 start) is the Options menu's Direct connection, the two kept in step: EPlay reaches stations by
-itself (with TLS for an https station on a 68020 or better; the STE's edition plays http stations).
+itself (with TLS for an https station on a 68020 or better; the STE's edition has no TLS, so it reaches http stations only, and plays them only with a 68060
+or a 68080: see [Web radio](#web-radio)).
 Unticked, stations go **Through the Gateway**, whose **Address** and **Port** are under it: the AERA
 Gateway's. The port is a number from 1 to 65535 (the Gateway's radio service: 8580); left empty it
 is 8580.
