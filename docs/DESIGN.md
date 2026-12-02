@@ -3611,7 +3611,7 @@ the window closes. Until it comes, or when it can't be had, the frame.
 Hatari: one asked, 512 red and 512 blue pixels of the stand-in's 32-pixel
 square, on Falcon-4:256 with NVDI and on Falcon-4:16.
 
-Settings, Library (between Stations and Files): Platform (None, the
+Settings, Library (between Playing and Files): Platform (None, the
 default, or Jellyfin), Server, User, Password and Sign in, and the MP3's
 bit rate for the Falcon (128, 192 or 320 kbit/s; 192 the default). Sign
 in works on a copy of the account, taken on OK, so Cancel leaves the
@@ -3895,3 +3895,26 @@ A DSP that stalls now also says in the log what the picture's job was doing then
 a stall was reported as a song's picture was made. On this path the picture is unpacked by the
 68030 (`on_dsp` 0) and the stall counted from the DSP's own status words, so the log is to show
 it.
+
+## Settings: the Gateway page, a row of air above the buttons (decided 2 Dec 2026)
+
+The family's Settings standard changed (the guidelines' Settings, AERA-Atari 3e296d3; common
+b13dbef): the page that was "Secure" is **Gateway** in every app, with the Direct connection tick
+(the Options menu's, the two in step) and under it "Through the Gateway:" with Address and Port; an
+app whose Gateway settings sat inside another page moves them there. EPlay's sat on Stations, the
+page's only settings, so Stations goes and the pages are Playing, Library, Files, Gateway (put to
+the AERA Orchestrator with the candidate). The tick reads "Direct connection: TLS on this Atari"
+and "(68020 or better)" under it, the family's words; the STE's edition, which has no TLS and plays
+http stations directly, says "Direct connection" alone. The tick changes FALCON= as the menu does
+and is shown in the menu at once.
+
+common's settings.c now keeps the pages' area a row short of Cancel and OK and counts, after each
+build, the objects of a page in that row or outside the area (`settings_crowded`, 0 is right).
+Library, the fullest page, reaches row 8: the dialog is 20 rows (19 before). EPLAY.LOG says the
+count at each opening.
+
+Tested by `tests/hatari/settings_test.py`: EPLAY.INF's RIGSET=0 (the rigs' alone) opens Settings
+on each page in turn, so each is seen opened fresh; on Library each other page is chosen in the
+list (Library chosen again between), and each looks as it did opened fresh over the whole dialog,
+0 pixels apart, on Falcon-4:256 (TOS 4.04) and on the STE (TOS 1.62); the count 0 at every
+opening.

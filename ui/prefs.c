@@ -50,6 +50,7 @@ static int mp3cpu;			/* MP3CPU=: the rigs' (read, never written). 1: on a 68060 
 static int dma8low = 1;		/* DMA8LOW=: the rigs' (read, never written): the TT's or STE's underruns at which a WAV goes on at a lower rate (0: at once) */
 static int vgmlow = 256;		/* VGMLOW=: the rigs' (read, never written): the DSP's ring's least lead (words) under which a VGM goes on at a lower rate */
 static long diskkbs;			/* DISKKBS=: the rigs' (read, never written). KB/s: a file read no faster than a real disk (Hatari's is at once) */
+static int rigset = -1;			/* RIGSET=: the rigs' (read, never written). The page Settings opens on, then the next at each opening (settings_test.py) */
 static int qlate = 1;			/* QLATE=: the rigs' (read, never written). 1: Normal at the first granule late past the start (3 let a heavy file crackle six times first: Erez, 5 Nov 2026) */
 static int shuffle, shuffle_saved, repeat, repeat_saved;	/* the Play menu's, saved at the end */
 static const char *const rnames[3] = { "OFF", "ALL", "ONE" };
@@ -238,6 +239,8 @@ void settings_load(void)
 	}
 	if (inf_get(inf, inf_n, "QLATE", v, sizeof(v)) && v[0] >= '0' && v[0] <= '9')
 		qlate = atoi(v);
+	if (inf_get(inf, inf_n, "RIGSET", v, sizeof(v)) && v[0] >= '0' && v[0] <= '9')
+		rigset = atoi(v);
 	if (inf_get(inf, inf_n, "DISKKBS", v, sizeof(v)) && v[0] >= '0' && v[0] <= '9')
 		diskkbs = atoi(v);
 	if (inf_get(inf, inf_n, "VGMLOW", v, sizeof(v)) && v[0] >= '0' && v[0] <= '9')
@@ -606,12 +609,14 @@ const char *settings_output_name(int out)
 }
 
 /* ---- the dialog: the family's Settings (common's settings.c, the
-   guidelines' 6.1; D24, D25), three pages: Playing (Output and
-   ReplayGain, radio buttons, a choice the machine hasn't greyed),
-   Stations (the Gateway's address and port), Files (the system's file
-   selector or EPlay's own) ---- */
+   guidelines' 6.1; D24, D25): Playing (Output, ReplayGain and MIDI files,
+   radio buttons, a choice the machine hasn't greyed), Library, Files (the
+   system's file selector or EPlay's own, the log) and Gateway (the
+   family's page, 2 Dec 2026: the Direct connection tick, in step with the
+   Options menu's, and the Gateway's address and port, which were on a
+   page of their own, Stations) ---- */
 
-static short d_out, d_rg, d_fsel, d_log, d_mid;
+static short d_out, d_rg, d_fsel, d_log, d_mid, d_direct;
 
 /* the machine has it: the synth in every edition but the STE's, the port
    where the MIDI ACIA is */
@@ -665,15 +670,24 @@ static void page_playing(SETTINGS *s, short x, short y, void *user)
 			set_radio_enable(s, r, (short)i, 0);
 }
 
-static void page_stations(SETTINGS *s, short x, short y, void *user)
+/* the family's words (the guidelines' Settings, 2 Dec 2026); the STE's
+   edition has no TLS (its Direct connection: http stations alone), so
+   the tick alone there */
+static void page_gateway(SETTINGS *s, short x, short y, void *user)
 {
 	(void)y;
 	(void)user;
-	set_text(s, x, set_y(s, 0), "Through the Gateway:");
-	set_text(s, x, set_y(s, 1), "Address:");
-	set_long(s, (short)(x + 10), set_y(s, 1), d_gate, 30, (short)(sizeof(d_gate) - 1), 0);
-	set_text(s, x, set_y(s, 2), "Port:");
-	f_port = set_field(s, (short)(x + 10), set_y(s, 2), d_port, 5, '9');
+#ifdef EPLAY_ST
+	set_tick(s, x, set_y(s, 0), "Direct connection", &d_direct);
+#else
+	set_tick(s, x, set_y(s, 0), "Direct connection: TLS on this Atari", &d_direct);
+	set_text(s, (short)(x + 3), set_y(s, 1), "(68020 or better)");
+#endif
+	set_text(s, x, set_y(s, 3), "Through the Gateway:");
+	set_text(s, x, set_y(s, 4), "Address:");
+	set_long(s, (short)(x + 10), set_y(s, 4), d_gate, 30, (short)(sizeof(d_gate) - 1), 0);
+	set_text(s, x, set_y(s, 5), "Port:");
+	f_port = set_field(s, (short)(x + 10), set_y(s, 5), d_port, 5, '9');
 }
 
 static void lib_state(void)
@@ -732,6 +746,18 @@ static void page_files(SETTINGS *s, short x, short y, void *user)
 	set_tick(s, x, set_y(s, 2), "Write a log (EPLAY.LOG)", &d_log);
 }
 
+enum { P_PLAYING, P_LIBRARY, P_FILES, P_GATEWAY, P_N };
+
+/* (the rigs' clicks on the list of pages go by where the dialog is) */
+static void drawn(OBJECT *tree, short band)
+{
+	char l[60];
+	(void)band;
+	snprintf(l, sizeof(l), "EPLAY settings %d %d %d %d\n", tree[0].ob_x, tree[0].ob_y, tree[0].ob_width,
+		 tree[0].ob_height);
+	nf_debug(l);
+}
+
 /* an out-of-range port refused, saying what to type (D30, C21); left
    empty: the radio service's port */
 static int check(SETTINGS *s, void *user)
@@ -741,15 +767,15 @@ static int check(SETTINGS *s, void *user)
 	if (!d_port[0] || (pv > 0 && pv <= 65535))
 		return 1;
 	alert(1, "[1][The port is a number from 1 to 65535.|The Gateway's radio service listens|on 8580.][ OK ]");
-	set_show(s, 1);
+	set_show(s, P_GATEWAY);
 	set_focus(s, f_port);
 	return 0;
 }
 
 void prefs_dialog(void)
 {
-	static const SET_PAGE pages[] = { { "Playing", page_playing }, { "Stations", page_stations },
-					   { "Library", page_library }, { "Files", page_files } };
+	static const SET_PAGE pages[P_N] = { { "Playing", page_playing }, { "Library", page_library },
+					      { "Files", page_files }, { "Gateway", page_gateway } };
 	SET_DEF d;
 	long pv;
 	int eff = settings_output();
@@ -758,6 +784,7 @@ void prefs_dialog(void)
 	d_mid = (short)settings_midi();
 	d_fsel = filepick_system;
 	d_log = (short)log_on;
+	d_direct = (short)!gateway;
 	snprintf(d_gate, sizeof(d_gate), "%s", gate);
 	snprintf(d_port, sizeof(d_port), "%ld", gateport > 0 ? gateport : 8580L);
 	d_lplat = (short)(libplat >= 0 && libplat <= 1 ? libplat : 0);
@@ -768,14 +795,30 @@ void prefs_dialog(void)
 	memset(&d, 0, sizeof(d));
 	d.title = "Settings";
 	d.pages = pages;
-	d.npages = 4;
-	d.height = 19;
+	d.npages = P_N;
+	/* (the fullest page, Library's, to its row 8, and a row of air above
+	   Cancel and OK: the guidelines' Settings, 2 Dec 2026) */
+	d.height = 20;
 	d.check = check;
-	if (!settings_dialog(&d)) {
-		memset(d_lpass, 0, sizeof(d_lpass));
-		return;
+	if (rigset >= 0) {
+		d.first = (short)(rigset % P_N);
+		rigset++;
+		settings_drawn = drawn;
+	}
+	{
+		int r = settings_dialog(&d);
+		elog("Settings: %d of the pages' objects in the row above the buttons or outside the pages' area",
+		     settings_crowded);
+		if (!r) {
+			memset(d_lpass, 0, sizeof(d_lpass));
+			return;
+		}
 	}
 	memset(d_lpass, 0, sizeof(d_lpass));
+	if (d_direct == gateway) {
+		gateway = !d_direct;
+		elog("Settings: stations %s", gateway ? "through the Gateway" : "by a Direct connection");
+	}
 	{
 		/* the library: a key kept only for the server and user it was
 		   given for */

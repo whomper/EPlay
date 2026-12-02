@@ -305,10 +305,6 @@ list and Up or Down):
 has it), or **MIDI port**. A choice the machine hasn't is greyed: the synth in the STE's edition,
 the port on a machine without one.
 
-**Stations: Through the Gateway, Address and Port** are the AERA Gateway's, for stations reached through it
-(the Options menu). The port is a number from 1 to 65535 (the Gateway's radio service: 8580);
-left empty it is 8580.
-
 **ReplayGain** (on the Playing page too) evens out the loudness of the files from the gain their tags give (ReplayGain's
 values, or LAME's own): **Off**; **Track**, each file evened out on its own; **Album**, an album's
 own quiet and loud songs kept; **Auto** (the start), the album's gain while the list plays in
@@ -327,6 +323,13 @@ sent as it is.
 system's own file selector (TOS's, or Selectric, FreeMiNT's, MagiC's) instead of EPlay's file
 dialog. It gives one file at a time and shows every file in the folder, and the music pauses while
 it is open.
+
+**Gateway** is the same page as in the other AERA programs. **Direct connection** (ticked, the
+start) is the Options menu's Direct connection, the two kept in step: EPlay reaches stations by
+itself (with TLS for an https station on a 68020 or better; the STE's edition plays http stations).
+Unticked, stations go **Through the Gateway**, whose **Address** and **Port** are under it: the AERA
+Gateway's. The port is a number from 1 to 65535 (the Gateway's radio service: 8580); left empty it
+is 8580.
 
 A change of Output or of MIDI files takes effect at the next Play. `EPLAY.INF`, beside the program, keeps it with the volume,
 the window's place, the mini player, Shuffle, Repeat, the Add files dialog's folders, the way stations are reached and

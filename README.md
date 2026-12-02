@@ -37,7 +37,7 @@ VGM game music, MIDI files on its own synth or through the MIDI port, and web ra
   decoded by the ColdFire and its FPU, WAV and AIFF, and VGM, its chips (the YM2149's music too)
   made by the ColdFire, through FireTOS's sound.
 
-![EPlay's Settings on a Falcon in 256 colours (Hatari): its pages Playing, Stations and Files at the left; Playing shows the Output (Auto, FDI, DSP) and ReplayGain (Off, Track, Album, Auto) as buttons](docs/settings.png)
+![EPlay's Settings on a Falcon in 256 colours (Hatari): its pages Playing, Library, Files and Gateway at the left; Playing shows the Output (Auto, FDI, DSP), ReplayGain (Off, Track, Album, Auto) and MIDI files (Synth, MIDI port) as buttons](docs/settings.png)
 
 ## Getting started
 

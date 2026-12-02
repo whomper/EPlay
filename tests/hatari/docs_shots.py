@@ -167,7 +167,7 @@ def run(work, mini):
             cmd(fifo, "hatari-event", "keyup", "0x1d")
             time.sleep(3)
             out["settings.png"] = shot(fifo, shots, 1)
-            # its other pages (Stations, Files): Down in the list of pages,
+            # its next pages (Library, Files): Down in the list of pages,
             # where the dialog opens on a page without a text field
             for k, name in enumerate(("settings2.png", "settings3.png")):
                 cmd(fifo, "hatari-event", "keypress", "0x50")
