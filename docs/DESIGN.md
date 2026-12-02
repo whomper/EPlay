@@ -3902,8 +3902,8 @@ The family's Settings standard changed (the guidelines' Settings, AERA-Atari 3e2
 b13dbef): the page that was "Secure" is **Gateway** in every app, with the Direct connection tick
 (the Options menu's, the two in step) and under it "Through the Gateway:" with Address and Port; an
 app whose Gateway settings sat inside another page moves them there. EPlay's sat on Stations, the
-page's only settings, so Stations goes and the pages are Playing, Library, Files, Gateway (put to
-the AERA Orchestrator with the candidate). The tick reads "Direct connection: TLS on this Atari"
+page's only settings, so Stations goes and the pages are Playing, Library, Files, Gateway (agreed
+by the AERA Orchestrator, 2 Dec 2026, as is the STE's tick below). The tick reads "Direct connection: TLS on this Atari"
 and "(68020 or better)" under it, the family's words; the STE's edition, which has no TLS and plays
 http stations directly, says "Direct connection" alone. The tick changes FALCON= as the menu does
 and is shown in the menu at once.
