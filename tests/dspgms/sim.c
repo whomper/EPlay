@@ -69,6 +69,49 @@ static void one(void)
 	blocks++;
 }
 
+/* a damaged block (its words out of step on the DMA: a block's start found
+   where none was): its voice count or a voice's points with the top bit
+   set, as the model takes them (unsigned: more than GMSD_VOICES voices
+   none, more than GMSD_PTS points held at GMSD_PTS); the DSP within its
+   time, then on with the next (it read them signed: a count of -32768
+   voices held it some seconds, the stop unanswered) */
+static int damaged(unsigned short nv, unsigned short np)
+{
+	static unsigned short w[GMSD_WORDS];
+	static unsigned long w24[GMSD_WORDS];
+	long lr[2 * GMSD_N];
+	int k, b = 0;
+	unsigned long long t;
+	for (k = 0; k < GMSD_WORDS; k++)
+		w[k] = (unsigned short)(k * 40503u);
+	w[0] = GMSD_MAGIC;
+	w[1] = nv;
+	w[2] = 3;			/* (a voice: number 3, at the first point, no step) */
+	w[3] = w[4] = w[5] = 0;
+	w[6] = w[7] = 0x2000;		/* (its gains as a block's, Q15: the rest the damage) */
+	w[8] = np;
+	for (k = 0; k < GMSD_WORDS; k++)
+		w24[k] = (unsigned long)w[k] << 8;
+	gmsd_dsp(&model, w, lr);
+	load(1, BLKX, w24, GMSD_WORDS);
+	put(7);
+	put(BLKX);
+	t = sim_job();
+	if (dead) {
+		printf("a damaged block (%04x voices, %04x points): the DSP never finished it\n", nv, np);
+		return 1;
+	}
+	for (k = 0; k < 2 * GMSD_N; k++) {
+		long got = get();
+		if (got != lr[k] && b++ < 4)
+			printf("a damaged block (%04x voices, %04x points) word %d: DSP %06lx, model %06lx\n", nv, np, k,
+			       got & 0xffffff, lr[k] & 0xffffff);
+	}
+	if (t > worst_cyc)
+		printf("a damaged block (%04x voices, %04x points): %llu cycles, more than the longest piece's\n", nv, np, t);
+	return b || t > worst_cyc;
+}
+
 /* the stream: NSB blocks of a piece as the DMA plays them, off by off
    words; the frames sent against the model's */
 static unsigned short sblk[NSB][GMSD_WORDS];
@@ -211,6 +254,13 @@ int main(int argc, char **argv)
 	printf("%ld blocks, %ld samples differing; the most voices in a block %ld; the longest render %llu cycles "
 	       "(%llu voices: %.1f %% of a 32 MHz DSP at %d Hz)\n", blocks, bad, most_v, worst_cyc, worst_v_cyc,
 	       100.0 * worst_cyc / (32000000.0 * GMSD_N / RATE), RATE);
+	{
+		int db = damaged(0x8000, 2) | damaged(0xffff, 2) | damaged(33, 2) | damaged(1, 0x8000) |
+			 damaged(1, 0xffff) | damaged(1, 0) | damaged(1, 129);
+		printf("damaged blocks: %s\n", db ? "FAILED" : "each within its time, as the model");
+		if (db)
+			bad++;
+	}
 	{
 		int sb = stream(0) | stream(3) | stream(1021);
 		if (sim_done())

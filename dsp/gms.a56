@@ -243,11 +243,13 @@ rc1
 	move	a,x:(r1)+
 rc2
 	jsr	w16			; its first word: GMSD_MAGIC (the stream found it)
-	jsr	w16			; the voices (more than NV: none, as the model)
+	jsr	w16			; the voices (more than NV: none, as the model;
+	tst	a			; $8000 up, negative as w16's, more too: as
+	jlt	rnz			; signed, a damaged block's held it for seconds)
 	move	#>NV,x1
 	cmp	x1,a
 	jle	rn0
-	clr	a
+rnz	clr	a
 rn0	move	a1,x:V_NV
 	tst	a
 	jeq	rnfin
@@ -267,11 +269,13 @@ vlp	jsr	w16			; its number
 	move	x0,x:V_TL
 	move	x:(r0)+,x0
 	move	x0,x:V_TR
-	jsr	w16			; the points: 2 to 128 (a damaged block's held there, as the model)
-	move	#>128,x1
+	jsr	w16			; the points: 2 to 128 (a damaged block's held there, as the model:
+	move	#>128,x1		; $8000 up more than 128)
+	tst	a
+	jlt	rnm
 	cmp	x1,a
 	jle	rn1
-	move	x1,a
+rnm	move	x1,a
 rn1	move	#>2,x1
 	cmp	x1,a
 	jge	rn2
