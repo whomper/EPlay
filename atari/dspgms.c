@@ -103,6 +103,11 @@ static long stop(void)
    2 waiting for a block, 3 rendering), its late count and the words it
    passed over finding blocks, and when it last sent one (200 Hz) */
 static volatile long late_now, skip_now;
+/* the words passed over before the first block, as its first count of
+   them said (-1: not said yet): on a real Falcon the matrix gives the
+   SSI zeros from PLAY until the DMA plays, some 50,000 words (2 Dec 2026);
+   none of them the input out of step */
+static volatile long skip_lead;
 static volatile int step_now;
 /* while it waits for its first block: the receive's place in its ring,
    how often that moved, and the SSI's status, as its words last said */
@@ -121,8 +126,11 @@ void dspgms_poll(void)
 	heard_at = HZ200;
 	if (w & 0x800000L) {
 		step_now = 3;
-		if (w & 0x400000L)
+		if (w & 0x400000L) {
 			skip_now = (long)(w & 0x3fffffL);
+			if (skip_lead < 0)
+				skip_lead = skip_now;
+		}
 		else
 			late_now = (long)(w & 0x3fffffL);
 	} else if (w & 0x400000L) {
@@ -147,6 +155,16 @@ long dspgms_skipped(void)
 	return skip_now;
 }
 
+long dspgms_skipped_lead(void)
+{
+	return skip_lead < 0 ? 0 : skip_lead;
+}
+
+long dspgms_skipped_since(void)
+{
+	return skip_lead < 0 ? 0 : skip_now - skip_lead;
+}
+
 int dspgms_step(void)
 {
 	return step_now;
@@ -169,6 +187,7 @@ int dspgms_open(const char **why)
 	unsigned long t;
 	gms_failed = gms_playing = 0;
 	late_now = skip_now = 0;
+	skip_lead = -1;
 	step_now = 0;
 	ring_now = ssi_now = 0;
 	ring_moves = 0;

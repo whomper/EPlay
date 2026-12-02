@@ -42,7 +42,7 @@ static short mwin[3], mwin_saved[3];	/* the mini player's own (MINIWINDOW=x,y; E
 static int log_on;			/* LOG=: Options > Write a log (guidelines 6.5): off until ticked */
 static char gsdslow[12];		/* GSDSLOW=: the version whose synth on the DSP this 68030 couldn't keep up with */
 static long gsdbusy = -1;
-static int gsdtest;		/* GSDTEST=1: the rigs' (read, never written): the synth's PLAY not sent, the DSP silent */		/* GSDBUSY=: the rigs' (read, never written): the synth on the DSP's limit, % */
+static int gsdtest;		/* GSDTEST=: the rigs' (read, never written). 1: the synth's PLAY not sent, the DSP silent; 2: 32 empty blocks (no GMSD_MAGIC) before its first, as a real Falcon's matrix gives the DSP zeros before the DMA plays */		/* GSDBUSY=: the rigs' (read, never written): the synth on the DSP's limit, % */
 static long stallat;			/* STALLAT=: the rigs' (read, never written). ms: an MP3 on the DSP taken as stalled there, once */
 static long crashat;			/* CRASHAT=: the rigs' (read, never written). ms: EPlay ends there by an illegal instruction, playing, to try term.c; -ms: at interrupt time (a VBL routine of its), as TOS ends it */
 static int vgmcpu;			/* VGMCPU=: the rigs' (read, never written). 1: on a 68060, a VGM's chips made on the CPU though the DSP is there (phase 11) */

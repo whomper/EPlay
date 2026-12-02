@@ -1125,6 +1125,7 @@ static void tick_body(void);
    made in time, an empty block (silence, an underrun), never the ring's
    old blocks again; after the end, frames of zeros (no block in them) */
 static long gsd_lead;
+static int gsd_zeros;	/* (EPLAY.INF's GSDTEST=2, the rigs': empty blocks without GMSD_MAGIC first) */
 
 static void gsd_zero(short *p)
 {
@@ -1146,7 +1147,9 @@ static void tick_gms(void)
 		p = snd_ptr(&n);
 		if (n < GMSD_FRAMES)
 			return;		/* (the ring a whole number of blocks: never) */
-		if (t_end) {
+		if (t_end || gsd_zeros > 0) {
+			if (gsd_zeros > 0)
+				gsd_zeros--;
 			gsd_zero(p);
 			snd_wrote(GMSD_FRAMES);
 			continue;
@@ -2890,6 +2893,7 @@ void play_start(void)
 #ifndef EPLAY_ST
 		if (gsd) {
 			dspgms_noplay = settings_gsdtest() == 1;
+			gsd_zeros = settings_gsdtest() == 2 ? 32 : 0;
 			dspgms_play();	/* (it hunts for the first block; the DMA starts once some are written) */
 		}
 #endif
@@ -2928,10 +2932,10 @@ void play_stop(void)
 	hostirq_off();
 #ifndef EPLAY_ST
 	if (gsd) {
-		long nb, late, skip;
+		long nb, late, skip, lead = dspgms_skipped_lead();
 		dspgms_close(&nb, &late, &skip);
-		elog("the synth on the DSP: %ld blocks rendered, %ld late, %ld words passed over finding them; %s", nb,
-		     late, skip, mp_synth_log());
+		elog("the synth on the DSP: %ld blocks rendered, %ld late, %ld words passed over finding them (%ld before "
+		     "the first); %s", nb, late, skip, lead, mp_synth_log());
 		gsd = 0;
 	}
 #endif
@@ -3535,7 +3539,7 @@ int play_step(int ms)
 		unsigned long all = tos_hz200() - gsd_from;
 		long pc = play_tick_share() + (all ? (long)(gsd_busy * 100 / all) : 0), late = dspgms_late();
 		int step = dspgms_step();
-		long skip = dspgms_skipped(), quiet = dspgms_quiet_ms();
+		long skip = dspgms_skipped_since(), quiet = dspgms_quiet_ms();	/* (not those before its first block) */
 		const char *fault = 0;
 		int slow;
 		/* first the DSP itself (29 Nov 2026: on a real Falcon it sent
@@ -3559,9 +3563,9 @@ int play_step(int ms)
 			char err[160];
 			long at = play_ms(), moves;
 			int ring, ssisr;
-			elog("the synth on the DSP %s: step %d, %ld words passed over, %ld blocks late, %ld ms since "
-			     "its last word, %ld ms played; the port from %ld ms for this play", fault, step, skip, late,
-			     quiet, in, at);
+			elog("the synth on the DSP %s: step %d, %ld words passed over (and %ld before its first block), "
+			     "%ld blocks late, %ld ms since its last word, %ld ms played; the port from %ld ms for this play",
+			     fault, step, skip, dspgms_skipped_lead(), late, quiet, in, at);
 			dspgms_waiting(&ring, &moves, &ssisr);
 			/* (where it waited for its first block: whether the DMA's
 			   words reached its receive, and the SSI's flags then:
@@ -3601,7 +3605,8 @@ int play_step(int ms)
 		} else if (!gsd_judged && in >= GSD_JUDGE_MS) {
 			gsd_judged = 1;
 			elog("the synth on the DSP: the 68030 busy %ld%% with it over %ld ms, %ld underruns, %ld blocks late "
-			     "on the DSP, %ld words passed over: kept", pc, in, (long)snd_underruns, late, skip);
+			     "on the DSP, %ld words passed over (and %ld before its first block): kept", pc, in,
+			     (long)snd_underruns, late, skip, dspgms_skipped_lead());
 		} else if (gsd_judged == 1 && in >= 30000L)
 			gsd_judged = 2;		/* (no underrun in its first 30 s: kept for good) */
 	}

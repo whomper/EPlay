@@ -836,6 +836,28 @@ def run(work, case, spec):
             ok = bool(fault) and "sent nothing after PLAY" in fault and bool(again) and "GSDSLOW=" not in inf
             return ok, m.describe(), "%s | %s | EPLAY.INF %s GSDSLOW" % (
                 (fault or "no fault found")[4:200], (again or "not opened again")[4:], "keeps" if "GSDSLOW=" in inf else "lacks")
+        if case == "midsyn" and "GSDTEST=2" in os.environ.get("EPLAY_RIG_INF", ""):
+            # (EPLAY_RIG_INF=GSDTEST=2: 32 empty blocks, no block's first
+            # word, before the first, as a real Falcon's matrix gives the
+            # DSP zeros from PLAY until the DMA plays (2 Dec 2026: some
+            # 50,000 words, which 1.66 counted as its input out of step, the
+            # port from 1 s though every block came in step). The words
+            # before its first block are named apart and the judge leaves
+            # them out: its count, kept or not, is the close's total less
+            # them. (Hatari's DSP falls behind with the synth anyway, its
+            # blocks late: what a stream with a lead does on the DSP itself
+            # is tests/dspgms's, bit for bit)
+            said = wait_line(log, lambda l: "words passed over finding them (" in l, 40)
+            lines = open(log, errors="replace").read()
+            judged = re.findall(r"(\d+) words passed over \(and (\d+) before its first block\)", lines)
+            g = re.search(r"(\d+) words passed over finding them \((\d+) before the first\)", said or "")
+            if not g or not judged:
+                return False, m.describe(), "no counts: %s" % ((said or "nothing said")[4:200])
+            total, lead = int(g.group(1)), int(g.group(2))
+            n = int(judged[-1][0])
+            ok = lead >= 16384 and n <= total - lead
+            return ok, m.describe(), "%d words passed over in all, %d before its first block; the judge's %d" % (
+                total, lead, n)
         if case == "midsyn" and "GSDBUSY=0" in os.environ.get("EPLAY_RIG_INF", ""):
             # (EPLAY_RIG_INF=GSDBUSY=0, the rigs' limit for the synth on the
             # DSP at nothing: measured too slow 2 s in, it goes on from there

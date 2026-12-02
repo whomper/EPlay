@@ -3937,3 +3937,18 @@ opening.
   or data padded by the same sizes 1,960, and 1.65's queue size alone given to 1.66 (946,488 bytes
   against 935,112: free memory / 3) 2,015. The stretch that grew is the list's files read, a file a
   turn (180 -> 240 ms, and a turn more).
+
+## The synth on the DSP: the words before its first block (2 Dec 2026, after 1.66)
+
+On a real Falcon the matrix gives the DSP's SSI words (zeros) from PLAY until the sound DMA plays:
+some 50,000 at 49170 Hz, a quarter of a second. The DSP passes over them hunting its first block, and
+its count of words passed over included them, so 1.66's judge ("more than 2048 a second: its input
+out of step") sent the synth to the port a second in, though every block after came in step and in
+time (none late). Hatari's crossbar gives the SSI nothing before the DMA plays, so the rigs never
+had such a lead. dspgms.c keeps the count as the DSP's first report of it gave it (the words before
+its first block, logged apart) and the judge takes only those after. EPLAY.INF's GSDTEST=2 (the
+rigs') writes 32 empty blocks, no GMSD_MAGIC, before the first: play_test's midsyn with it checks
+that the judge's count leaves those out (1.66's build fails it: its count 25461 with 17018 of them
+before the first block). Hatari's DSP still falls behind with the synth itself (its blocks late),
+so whether it is kept there is not the rig's question; a stream with a lead on the DSP is
+tests/dspgms's (8192 leading words, every block found, bit for bit).

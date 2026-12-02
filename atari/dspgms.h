@@ -26,6 +26,8 @@ long dspgms_late(void);
 /* the words it passed over finding blocks so far: its input out of step
    (a block's start not where the last ended) */
 long dspgms_skipped(void);
+long dspgms_skipped_lead(void);	/* those before its first block (the matrix's zeros before the DMA plays) */
+long dspgms_skipped_since(void);	/* those since: its input out of step */
 /* how far it got (0 nothing heard since PLAY, 1 its sound output set
    going and its first frame waited for, 2 waiting for its first block, 3
    rendering), and the ms since it last sent a word */
