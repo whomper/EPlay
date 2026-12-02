@@ -141,9 +141,12 @@ place (it stays as small as it is).
   **Shuffle** plays the list in a random order, each file once a round, the list itself left as
   it is; **Repeat** goes round Off, All (the list again from its start) and One (the file again).
   `EPLAY.INF` keeps both.
-- **Options:** Settings... (^,); Direct connection or Through the Gateway, how a station is
-  reached (see **Web radio**); Write a log, `EPLAY.LOG` kept beside EPlay (off until you tick it;
-  Settings' Files page has the same tick).
+- **Options:** Settings... (^,); Font..., the font of the list's rows, the library window's rows
+  and gallery titles, and the bar's title and artist lines (the family's Font dialog: the system
+  font and the fixed-width fonts NVDI or SpeedoGDOS has; menus, dialogs and everything else stay
+  in the system font; `EPLAY.INF` keeps it); Direct connection or Through the Gateway, how a
+  station is reached (see **Web radio**); Write a log, `EPLAY.LOG` kept beside EPlay (off until
+  you tick it; Settings' Files page has the same tick).
 - **Help:** EPlay help (Help), this guide; Keys..., EPlay's keys in a box.
 
 A command that can't act now is greyed, and its key does nothing: Save playlist and Clear the list
@@ -227,14 +230,20 @@ The tabs at its top are **Artists**, **Albums**, **Playlists**, **Songs** and **
 shows a picture (the server's, fetched while the window is open) and two lines. Type in **Find**
 and press Return to list only names with those words; Esc empties it, and Esc again goes back a
 level. A double click or Return opens an artist, an album, a playlist or a podcast, listing
-what is in it; on a song or an episode it adds it to the end of the list. **Play** at the bottom
+what is in it; on a song or an episode it plays it. **Play** at the bottom
 plays the row selected: an album or a playlist replaces EPlay's list with its songs and plays
 the first. **Open** and **Add** do as their names say for the row selected, and **Close**
 closes the window.
 
-A library's song plays as a stream from the server, as MP3 at the bit rate chosen in **Settings**,
-so the DSP plays any file the server holds. The position bar, Left and Right and the 10-second
-buttons go to a place in it, as in a file. A saved playlist keeps the library's songs: they play
+**Gallery**, beside Find, shows the tab as pictures, 64 pixels square, each with its title
+underneath; press it again for the list. Each tab keeps its own choice (`EPLAY.INF`), so Albums can
+stay a gallery while Songs stays a list. In the gallery Up and Down move a line and Left and Right
+a picture; a double click or Return opens or plays as in the list.
+
+A library's song plays as a stream from the server. An MP3 on the server is sent as it is; any
+other song the server makes MP3 at the bit rate chosen in **Settings**, so the DSP plays any file
+the server holds. The position bar, Left and Right and the 10-second buttons go to a place in it,
+as in a file. A saved playlist keeps the library's songs: they play
 from the server named in **Settings**, which also holds the key the sign-in gave; the password is
 never kept.
 
@@ -311,7 +320,8 @@ quieter. A file with no ReplayGain values plays as it is.
 address (`http://192.168.1.x:8096`), the **User** and the **Password**, then **Sign in**; the line
 beside it says whether EPlay is signed in. Only the key the sign-in gives is kept, never the
 password; changing the server or the user signs out. **Its MP3 for the Falcon** is the bit rate
-the server sends a song at: 128, 192 (the start) or 320 kbit/s.
+the server makes a song that isn't an MP3 into: 128, 192 (the start) or 320 kbit/s. An MP3 is
+sent as it is.
 
 **Files: Use the system file selector** (off at the start): Open... and Save playlist... open the
 system's own file selector (TOS's, or Selectric, FreeMiNT's, MagiC's) instead of EPlay's file

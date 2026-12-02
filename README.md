@@ -19,11 +19,14 @@ VGM game music, MIDI files on its own synth or through the MIDI port, and web ra
 - **MIDI files:** Standard MIDI Files (types 0, 1 and 2) played on EPlay's own General MIDI synth (the Sonivox sound set in SYNTH.DAT, on a 68060, a 68080 or the FireBee), or to the synth on the MIDI port of an ST, STE, TT, Falcon or FireBee, with a GM reset at each file and every note off at Stop and Pause (MIDI.OVL, loaded only when a MIDI file plays).
 - **Web radio:** Icecast and Shoutcast stations, http or https, with titles and pictures; Find station searches by genre, country and language.
 - **The library:** a window of its own (File > Library...) that browses a Jellyfin server's artists,
-  albums, playlists and songs, with their pictures, and plays them through EPlay's list; a song or
-  an episode can be gone into as a file can. Its Podcasts tab needs no server: podcasts found by
+  albums, playlists and songs, with their pictures, as a list or as a gallery of pictures, and plays
+  them through EPlay's list; an MP3 on the server plays as it is, and a song or an episode can be
+  gone into as a file can. Its Podcasts tab needs no server: podcasts found by
   name or address, their new episodes counted, each taken up where it was left (`library.ovl`,
   loaded only when the window opens).
 - **Playlists:** files, folders and `.M3U`; reorder by dragging; Shuffle and Repeat.
+- **Fonts:** Options > Font... sets the font of the lists and the title, from the fixed-width
+  fonts NVDI or SpeedoGDOS has.
 - **Mini player:** the bar alone, in a small window.
 - **Falcon, TT and STE:** WAV and AIFF on the TT's and STE's DMA sound too.
 - **68060 and 68080:** a Falcon with a 68060 plays as any Falcon; where there's no DSP free (a
