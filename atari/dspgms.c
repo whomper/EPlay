@@ -103,6 +103,10 @@ static long stop(void)
    2 waiting for a block, 3 rendering), its late count and the words it
    passed over finding blocks, and when it last sent one (200 Hz) */
 static volatile long late_now, skip_now;
+/* the transmit's words while blocks were made (render, out, seg): the
+   DSP's busy time by its SSI's clock, a word a slot, 4 slots a frame;
+   21 bits that run on (-1: not said yet) */
+static volatile long busy_now = -1;
 /* the words passed over before the first block, as its first count of
    them said (-1: not said yet): on a real Falcon the matrix gives the
    SSI zeros from PLAY until the DMA plays, some 50,000 words (2 Dec 2026);
@@ -130,9 +134,10 @@ void dspgms_poll(void)
 			skip_now = (long)(w & 0x3fffffL);
 			if (skip_lead < 0)
 				skip_lead = skip_now;
-		}
+		} else if (w & 0x200000L)
+			busy_now = (long)(w & 0x1fffffL);	/* (21 bits, running on) */
 		else
-			late_now = (long)(w & 0x3fffffL);
+			late_now = (long)(w & 0x1fffffL);
 	} else if (w & 0x400000L) {
 		step_now = (int)(w & 3);
 		if (step_now == 2) {
@@ -143,6 +148,13 @@ void dspgms_poll(void)
 			ssi_now = (int)((w >> 13) & 0xff);
 		}
 	}
+}
+
+/* the DSP's busy words so far (21 bits, running on; -1 none yet): its share
+   is their growth over the frames played in that time, 4 words a frame */
+long dspgms_busy(void)
+{
+	return busy_now;
 }
 
 long dspgms_late(void)
@@ -188,6 +200,7 @@ int dspgms_open(const char **why)
 	gms_failed = gms_playing = 0;
 	late_now = skip_now = 0;
 	skip_lead = -1;
+	busy_now = -1;
 	step_now = 0;
 	ring_now = ssi_now = 0;
 	ring_moves = 0;

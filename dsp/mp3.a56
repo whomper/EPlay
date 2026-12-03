@@ -1032,8 +1032,8 @@ sun9	move	x:V_FRM,b		; the frames decoded
 	movep	a1,x:HRX
 	jmp	sm2
 sm0	move	#>15,x0			; the frames (19-22), packets broken (15-18), granules
-	and	x0,b			; late (9-14), the SSI's misses (7-8), waits / 64
-					; (0-6, at most 127: 8,128): each a count that
+	and	x0,b			; late (9-14), the SSI's misses (7-8), waits / 256
+					; (0-6, at most 127: 32,512): each a count that
 	rep	#4			; runs on, so a word read twice or not at all
 	lsl	b			; takes nothing away (bit 23: the wake word's)
 	move	x:V_RSY,a
@@ -1051,8 +1051,8 @@ sm0	move	#>15,x0			; the frames (19-22), packets broken (15-18), granules
 	lsl	b
 rp5
 	move	x:V_IDLE,a
-	rep	#6
-	asr	a
+	rep	#8			; (in 256s: a frame's whole spare time, 3 Dec 2026;
+	asr	a			; in 64s it stopped at 8,128, a third of a frame)
 	move	#>127,x0
 	cmp	x0,a
 	jle	sm1

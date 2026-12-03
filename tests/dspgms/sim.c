@@ -141,6 +141,7 @@ static int stream(int off, int cached)
 	double at = 0, per = (getenv("SIMMHZ") ? atof(getenv("SIMMHZ")) * 1e6 : 32000000.0) / (49170.0 * 4);
 	int k, sbad = 0;
 	unsigned long nb, late, skip, roe, tue;
+	long busy = -1, w0 = -1;	/* (the DSP's busy words, as dspgms_poll reads them; the slot of the first) */
 	gms_init(&syn, &g, RATE, GMSD_VOICES);
 	gmsd_dsp_reset(&model);
 	memset(&cache, 0, sizeof(cache));
@@ -180,6 +181,18 @@ static int stream(int off, int cached)
 		dsp_core.ssi.received_value = w;
 		dsp_core_ssi_Receive_SC1(slot == 0);
 		dsp_core_ssi_Receive_SC0();
+		/* (its reports read as they come, as the 68030's dspgms_poll:
+		   the busy count, $a00000 +) */
+		if (dsp_core_read_host(CPU_HOST_ISR) & 1) {
+			unsigned long r = (unsigned long)dsp_core_read_host(CPU_HOST_RXH) << 16;
+			r |= (unsigned long)dsp_core_read_host(CPU_HOST_RXM) << 8;
+			r |= dsp_core_read_host(CPU_HOST_RXL);
+			if ((r & 0xe00000UL) == 0xa00000UL) {
+				busy = (long)(r & 0x1fffffUL);
+				if (w0 < 0)
+					w0 = i;
+			}
+		}
 	}
 	profiling = 0;
 	put(9);
@@ -214,7 +227,15 @@ static int stream(int off, int cached)
 				       first + j < nf ? stx[first + j] : -1L, (sout[j] >> 8) & 0xffff);
 		}
 	printf("stream%s, %d words off: %lu blocks rendered, %lu late, %lu words passed over, %lu overruns; the first "
-	       "frame %ld; %d frames differing\n", cached ? " (the loops kept)" : "", off, nb, late, skip, roe, first / 2, sbad);
+	       "frame %ld; %d frames differing; the DSP busy %ld words of %ld (%.1f %%)\n", cached ? " (the loops kept)" : "",
+	       off, nb, late, skip, roe, first / 2, sbad, busy, nw - w0, busy > 0 ? 100.0 * busy / (double)(nw - w0) : 0.0);
+	/* (the busy count told while it plays, and within the time: its blocks
+	   made in less than their own time, none late) */
+	if (busy <= 0 || busy >= nw - w0) {
+		printf("stream%s: the DSP's busy count %ld of %ld words: not told, or past the time\n",
+		       cached ? " (the loops kept)" : "", busy, nw - w0);
+		return 1;
+	}
 	return sbad || late || roe || nb < NSB;
 }
 

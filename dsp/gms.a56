@@ -30,8 +30,11 @@
 ;				then waited for), $400002 while no block has come
 ;				(the receive's place in RXB << 2 and the SSI's
 ;				status << 13 or'd in),
-;				then the late count, $800000 + n, and the words
-;				passed over finding blocks, $c00000 + n, in turn,
+;				then the late count, $800000 + n, the words
+;				passed over finding blocks, $c00000 + n, and the
+;				transmit's words while blocks were made (the DSP
+;				busy: 512 a block's time), $a00000 + n (21 bits,
+;				running on), in turn,
 ;				each time the host has read the last (the synth
 ;				judged by them as it plays, and where it stopped
 ;				told: DESIGN.md), then its counts: the blocks
@@ -99,7 +102,10 @@ V_DBGN	equ	$142c		; (kept: 1)
 V_ROE	equ	$142d		; the receive's overruns (a word lost)
 V_TUE	equ	$142e		; the transmit's underruns
 V_SV	equ	$142f		; (r1, kept by the two)
-V_ALT	equ	$1430		; PLAY: the count sent next (0 the late, 1 the words passed over)
+V_ALT	equ	$1430		; PLAY: the count sent next (0 the late, 1 the words passed over, 2 the busy)
+V_BUSY	equ	$1431		; PLAY: the transmit's words while a block was made (its render, out, seg):
+				; the DSP's time busy, by the SSI's own clock (a word a slot)
+V_B0	equ	$1432		; (r7 as the block's making began)
 V_OFF	equ	$1419		; a load: its first point in the loop
 V_LEN	equ	$141a		; the loop's points
 V_AT	equ	$141b		; its slot's place in Y
@@ -480,6 +486,7 @@ pl2
 	move	a,x:V_ROE
 	move	a,x:V_TUE
 	move	a,x:V_ALT
+	move	a,x:V_BUSY
 	move	#>-1,x0
 	move	x0,x:V_T
 	move	#RXB,r6
@@ -523,17 +530,32 @@ loop	jsr	seg
 	or	x0,a
 	movep	a1,x:HRX
 	jmp	lp0
-lpa	move	x:V_ALT,b		; then the late count ($800000 +) and the words
-	tst	b			; passed over finding blocks ($c00000 +) in turn,
-	jne	lpb			; marked (bit 23) as no count of STOP's is
-	move	x:V_LATE,a
+lpa	move	x:V_ALT,b		; then the late count ($800000 +), the words
+	tst	b			; passed over finding blocks ($c00000 +) and the
+	jne	lpb			; busy ($a00000 +) in turn, marked (bit 23) as no
+	move	x:V_LATE,a		; count of STOP's is
 	move	#>$800000,x0
 	jmp	lpc
-lpb	move	x:V_SKIP,a
+lpb	move	#>1,x0
+	cmp	x0,b
+	jne	lpd
+	move	x:V_SKIP,a
 	move	#>$c00000,x0
+	jmp	lpc
+lpd	move	x:V_BUSY,a
+	move	#>$1fffff,x0
+	and	x0,a
+	move	#>$a00000,x0
 lpc	or	x0,a
 	movep	a1,x:HRX
-	bchg	#0,x:V_ALT
+	move	x:V_ALT,b		; (0, 1, 2, 0 ...)
+	move	#>1,x0
+	add	x0,b
+	move	#>3,x0
+	cmp	x0,b
+	jlt	lpe
+	clr	b
+lpe	move	b1,x:V_ALT
 lp0	move	x:V_RR,r0
 	move	r6,a			; the words in: (r6 - rr) modulo 2048
 	move	r0,x0
@@ -584,7 +606,8 @@ pl8
 	move	#>1,x0
 	move	x0,x:V_DBGN
 	move	x:V_RR,r0
-pl7	jsr	render
+pl7	move	r7,x:V_B0		; (the block's making timed by the transmit's words)
+	jsr	render
 	move	x:V_RR,r0		; the next block's place
 	move	#>BW,n0
 	nop
@@ -592,6 +615,15 @@ pl7	jsr	render
 	move	r0,x:V_RR
 	jsr	seg
 	jsr	out
+	move	r7,a			; its words: (r7 - V_B0) modulo 2048
+	move	x:V_B0,x0
+	sub	x0,a
+	move	#>2047,x0
+	and	x0,a			; (A1's alone: A2 keeps the sign)
+	move	a1,a			; (so A1 again, positive)
+	move	x:V_BUSY,b
+	add	a,b
+	move	b1,x:V_BUSY
 	move	x:V_NB,b
 	move	#>1,x0
 	add	x0,b

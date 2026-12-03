@@ -22,6 +22,7 @@ extern int dspgms_noplay;	/* (the rigs': PLAY not sent, the DSP silent as on a r
 void dspgms_poll(void);
 /* the blocks late so far (their segment already playing): the DSP falling
    behind, as play.c's judge counts it */
+long dspgms_busy(void);		/* the DSP's busy words, 21 bits running on (-1: none yet) */
 long dspgms_late(void);
 /* the words it passed over finding blocks so far: its input out of step
    (a block's start not where the last ended) */

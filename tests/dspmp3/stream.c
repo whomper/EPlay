@@ -181,6 +181,7 @@ int main(int argc, char **argv)
 	static MP3PARSE ps;
 	long n, off = 0, want = argc > 2 ? atol(argv[2]) : 200, sent = 0, frames = 0, late = 0, rsy = 0, miss = 0, aln = -1;
 	long pkn = 0, pki = -1;		/* the packet going: its words, the next (-1: its count) */
+	long waits = 0;	/* (the status words' waits: the Load window's DSP share) */
 	int have = 0, i, rsmode = getenv("SIMRS") ? atoi(getenv("SIMRS")) : 0, f4 = 0, l6 = 0, r4 = 0, m2 = 0;
 	static MP3DSP md;		/* the model, the same packets */
 	static MP3RS mrs;
@@ -281,6 +282,8 @@ int main(int argc, char **argv)
 				int nf4 = (int)(w >> 19) & 15, nl6 = (int)(w >> 9) & 63, nr4 = (int)(w >> 15) & 15;
 				int nm2 = (int)(w >> 7) & 3;
 				frames += (nf4 - f4) & 15;
+				if ((nf4 - f4) & 15)
+					waits += (long)(w & 127) * 256 * ((nf4 - f4) & 15);
 				miss += (nm2 - m2) & 3;
 				m2 = nm2;
 				late += (nl6 - l6) & 63;
@@ -471,6 +474,7 @@ int main(int argc, char **argv)
 	       "put back in step %ld times, %ld packets sent; the system stack %u deep at most (P:%04x)%s\n",
 	       strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1], frames, late, rsy, miss, aln, sent,
 	       sp_most, sp_most_at, dead ? "; the DSP stopped" : "");
+	printf("%s: the DSP's waits %ld over %llu clocks, %ld frames\n", strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1], waits, (unsigned long long)cycles, frames);
 	/* (SIMTUE: each frame's misses counted, at most one a frame) */
 	if (tue_every && (miss == 0 || miss > frames))
 		return 1;

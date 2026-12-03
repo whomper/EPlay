@@ -2466,8 +2466,9 @@ the whole picture 365, 370 (165); Next 405, 410 (185); Down 250, 235 (50); Retur
   bit for bit with a DSP up to 13 % slower. Hatari's DSP core, though, never raises the SSI's transmit
   underrun, the one fault that would click without a late granule. So `dsp/mp3.a56`'s `tue` (the
   SSI's transmit with exception) sets `V_SF` bit 5. After each frame it is counted in bits 6 and 7
-  (running on), and the status word carries that count in its bits 7 and 8, beside the waits in 64s
-  in bits 0 to 6 (at most 8,128). `dspmp3.c` counts them, and EPLAY.LOG's line at a stop says
+  (running on), and the status word carries that count in its bits 7 and 8, beside the waits in 256s
+  in bits 0 to 6 (at most 32,512, a frame's whole spare time; in 64s until 3 Dec 2026, which stopped
+  at a third of a frame, too short for the Load window's DSP share). `dspmp3.c` counts them, and EPLAY.LOG's line at a stop says
   "N with a slot missed". Three misses, like three granules late, put the rest of the file on Normal
   (32,780 Hz). `tests/dspmp3/stream.c`'s `SIMTUE=N` raises the exception on every Nth slot (in
   `make dsptest`): the sound stays bit for bit the model's, and the frames are counted. What the owner's
