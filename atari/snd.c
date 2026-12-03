@@ -13,6 +13,7 @@
 #include "tos.h"
 #include "tickcode.h"
 #include "snd.h"
+#include "sndroute.h"
 #ifdef SND_XB_ON
 #include "sndxb.h"
 #endif
@@ -899,7 +900,7 @@ void snd_dsp_out(long rate, int ext)
 	   DAC too, on that clock, as Cubase Audio plays there; silent before,
 	   a tester's CT63 with a CAC, 27 Nov 2026. With the FDI the port
 	   alone, as before) */
-	Devconnect(DSPXMIT, ext && snd_fdi ? EXTOUT : DAC | EXTOUT, ext ? CLKEXT : CLK25M, pre, NO_SHAKE);
+	Devconnect(DSPXMIT, snd_to_dac(ext, snd_fdi) ? DAC | EXTOUT : EXTOUT, ext ? CLKEXT : CLK25M, pre, NO_SHAKE);
 	Dsptristate(1, 1);
 	Supexec(read_matrix);
 }
@@ -1214,7 +1215,10 @@ static int open_to(long rate, int ext, int feed)
 		Settracks(TRACKS - 1, 0);
 		Setmontracks(0);	/* (the DAC: the first) */
 		Setmode(STEREO16);
-		Devconnect(DMAPLAY, DAC | EXTOUT, ext ? CLKEXT : CLK25M, pre, NO_SHAKE);
+		/* (a WAV or AIFF at its own rate on the FDI's clock: the port
+		   alone, as an MP3 there. The DAC too played it as digital
+		   noise at the Falcon's analogue output: 3 Dec 2026) */
+		Devconnect(DMAPLAY, snd_to_dac(ext, snd_fdi) ? DAC | EXTOUT : EXTOUT, ext ? CLKEXT : CLK25M, pre, NO_SHAKE);
 	}
 	x_setbuffer(0, ring, ring + snd_fw * ring_n);
 	wpos = written = played = 0;

@@ -4051,3 +4051,16 @@ same code at other places, and the whole WAV session's timer gaps summed a littl
 ms against 7,020 / 7,040). Neither the queue in steps of 32 KB (1,830), the program padded to 1.67's
 size, its queue 1.67's to the byte (1,835), nor play.c's functions padded back to 1.67's places
 (1,840) gave 1,805 again. **Accepted by the owner (3 Dec 2026)**, as the STE's start was for 1.66.
+
+## A WAV or AIFF on the FDI: the Falcon's own output silent (3 Dec 2026, after 1.68)
+
+A WAV or AIFF at a rate the FDI was set to (44.1 or 48 kHz) was played by the sound DMA on the FDI's
+clock to the DSP port and to the codec (`DAC | EXTOUT`): the port's sound was whole, the Falcon's
+analogue output digital noise, the codec on a clock it can't play on. An MP3 there, and a WAV the DSP
+resamples, had gone to the port alone since 0.9, when the codec on the FDI's clock played white noise
+the same way. One rule now (`atari/sndroute.h`, `snd_to_dac`) for every way of playing: the codec
+on the Falcon's clock, or on an external clock with no FDI's driver (a clock alone, as Cubase Audio
+plays there); with the FDI's driver, the port alone. `make test` checks the rule (tests/snd/test_route)
+and that every `Devconnect` on the external clock in atari/snd.c goes through it but the clock's
+measure (its adder off) and the FDI's lines set as Cubase Audio sets them (tests/snd/route.py, which
+fails on 1.68's snd.c). Hatari has no external clock, so no rig plays this path.

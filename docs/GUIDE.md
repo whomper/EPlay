@@ -70,7 +70,8 @@ own pitch.
 - **MP3 on the DSP.** The whole MP3 decoder runs on the Falcon's DSP56001, and the DSP plays what
   it decodes itself: the 68030 only hands it the file, a piece at a time, when the DSP asks.
 - **Through the FDI.** With a SoundPool FDI on the DSP port, EPlay sets it to each file's rate
-  (44.1 or 48 kHz, as Cubase Audio does) and the music goes out bit for bit.
+  (44.1 or 48 kHz, as Cubase Audio does) and the music goes out bit for bit. The Falcon's own
+  output is silent meanwhile: its codec can't play on the FDI's clock.
 - **At its own pitch.** A file at a rate the Falcon's clock hasn't, such as 44.1 kHz on a stock
   Falcon (49,170 Hz), is resampled on the DSP; a WAV or AIFF reaches the DSP through the sound
   DMA, so the 68030 has little to do. Only a file faster than 49,170 Hz (96 kHz) plays at the

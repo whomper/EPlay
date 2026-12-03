@@ -311,6 +311,8 @@ $(B)/test_inf: tests/inf/test_inf.c src/inf.c src/inf.h
 $(B)/test_tags: tests/tags/test_tags.c src/tags.c src/tags.h src/rgain.c src/rgain.h common/src/charset.c common/src/bidi.c
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/tags/test_tags.c src/tags.c src/rgain.c \
 		common/src/charset.c common/src/bidi.c
+$(B)/test_route: tests/snd/test_route.c atari/sndroute.h
+	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Iatari -o $@ tests/snd/test_route.c
 $(B)/test_gain: tests/pcm/test_gain.c src/pcm.c src/pcm.h
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/pcm/test_gain.c src/pcm.c
 $(B)/test_probe: tests/probe/test_probe.c src/probe.c src/probe.h src/tags.c src/rgain.c src/pcm.c src/mp3/mp3frame.c \
@@ -389,8 +391,10 @@ $(B)/test_mp3int: tests/mp3/test_mp3int.c mp3ovl/madhead.c $(HMADO)
 	$(HOSTCC) $(HMADF) -Wall -Wextra -Wno-unused-function -o $@ tests/mp3/test_mp3int.c $(HMADO) -lm
 test: $(B)/test_mp3 $(B)/mp3files/.made $(B)/test_mp3int $(B)/test_pcm $(B)/test_info $(B)/test_inf $(B)/test_tags $(B)/test_gain \
 		$(B)/test_probe $(B)/test_m3u $(B)/test_order $(B)/test_stream $(B)/test_stsearch $(B)/test_lib $(B)/test_libwin $(B)/test_scrfmt $(B)/test_rss $(B)/test_pod $(B)/test_vgm $(B)/fuzz_replay $(B)/test_smf \
-		$(B)/test_gmset $(B)/gm8.dat $(B)/gm16.dat $(B)/test_gmsynth $(B)/test_gmsdsp
+		$(B)/test_gmset $(B)/gm8.dat $(B)/gm16.dat $(B)/test_gmsynth $(B)/test_gmsdsp $(B)/test_route
 	./$(B)/test_inf
+	./$(B)/test_route
+	python3 tests/snd/route.py atari/snd.c
 	mkdir -p $(B)/vgmfiles && ./$(B)/test_vgm $(B)/vgmfiles
 	./$(B)/test_stream
 	./$(B)/test_stsearch
