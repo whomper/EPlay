@@ -248,6 +248,7 @@ static int synth_ovl(char *err, int n)
 }
 
 static signed char *pts8;
+static GMSD_CACHE gs_cache;	/* (the loops kept on the DSP, as sent) */
 static void synth_give(void)
 {
 	if (pts8)
@@ -961,6 +962,7 @@ int mp_dsp_prepare(long rate, int voices, char *err, int n)
 	mp_synth_rate(rate);
 	so->cap(syn, voices < syn->voices ? voices : syn->voices);
 	so->most(syn, syn->cap);
+	memset(&gs_cache, 0, sizeof(gs_cache));	/* (the DSP's PLAY starts with none kept) */
 	syn_least = syn->cap;
 	syn_feed(pre, pre_n);	/* (the reset and the file's state there) */
 	syn_pre = 1;
@@ -1010,7 +1012,7 @@ int mp_dsp_block(unsigned short *w)
 			return 0;
 		}
 	}
-	so->dsp_block(syn, gs_buf, pts8, w);
+	so->dsp_block_c(syn, &gs_cache, gs_buf, pts8, w);
 	syn_smp += GMSD_N;
 	syn_made += GMSD_N;
 	return 1;
@@ -1037,12 +1039,16 @@ unsigned long mp_dsp_left(void)
 
 const char *mp_synth_log(void)
 {
-	static char b[120];
+	static char b[200];
+	int n;
 	if (!syn)
 		return "";
-	snprintf(b, sizeof(b), "the synth: %lu notes, %lu taken from others, %d to %d voices, %lu ms for %lu ms of sound",
-		 syn->notes, syn->stolen, syn_least, syn->voices, syn_busy,
-		 syn_rate ? syn_made * 1000UL / (unsigned long)syn_rate : 0UL);
+	n = snprintf(b, sizeof(b), "the synth: %lu notes, %lu taken from others, %d to %d voices, %lu ms for %lu ms of "
+		     "sound", syn->notes, syn->stolen, syn_least, syn->voices, syn_busy,
+		     syn_rate ? syn_made * 1000UL / (unsigned long)syn_rate : 0UL);
+	if (gs_cache.loads && n > 0 && n < (int)sizeof(b))
+		snprintf(b + n, sizeof(b) - (size_t)n, "; %lu voices' blocks from loops kept on the DSP (%lu pieces sent)",
+			 gs_cache.cached, gs_cache.loads);
 	return b;
 }
 #endif

@@ -100,6 +100,25 @@ V_ROE	equ	$142d		; the receive's overruns (a word lost)
 V_TUE	equ	$142e		; the transmit's underruns
 V_SV	equ	$142f		; (r1, kept by the two)
 V_ALT	equ	$1430		; PLAY: the count sent next (0 the late, 1 the words passed over)
+V_OFF	equ	$1419		; a load: its first point in the loop
+V_LEN	equ	$141a		; the loop's points
+V_AT	equ	$141b		; its slot's place in Y
+V_TAG	equ	$141c		; its tag
+V_SZ	equ	$141d		; its slot's size
+V_INC1	equ	$141e		; a cached voice's step, its whole part
+V_CF	equ	$141f		; (1: the voice's loop is kept: slpc's samples)
+; ---- external X: the loops kept, a voice's own (3 Dec 2026)
+SLA	equ	$1440		; its slot's place in Y
+SLL	equ	$1460		; its loop's points
+SLH	equ	$1480		; the points come of its load (-1: none, or not wholly in the cache)
+SLT	equ	$14a0		; its load's tag
+; ---- external Y: the cache (the loops' points, Q23 halved, the first again last)
+C1	equ	$0200
+C2	equ	$2000
+C3	equ	$2800
+C4	equ	$4000
+CMIN	equ	16
+CMAX	equ	4094
 
 	org	p:$0
 	jmp	start
@@ -203,24 +222,7 @@ ldy	jsr	rd
 ldy1
 	jmp	cmd
 
-rendc	jsr	rd
-	move	x0,r0
-	movec	#2047,m0		; (as the stream's ring: an address in RXB)
-	move	#>1,x1
-	jsr	wr
-	jsr	render
-	movec	#$ffff,m0
-	move	#>2,x1
-	jsr	wr
-	move	#LB,r1
-	move	#RB,r3
-	do	#N,rnd1
-	move	x:(r1)+,x1
-	jsr	wr
-	move	y:(r3)+,x1
-	jsr	wr
-rnd1
-	jmp	cmd
+; (RENDER, the tests': in external P, with the stream's code)
 
 ; a 16-bit word (X:(r0)+, in its top 16 bits) as an integer into a1
 w16	move	x:(r0)+,a
@@ -254,6 +256,8 @@ rn0	move	a1,x:V_NV
 	tst	a
 	jeq	rnfin
 vlp	jsr	w16			; its number
+	jset	#14,a1,vcach		; (a voice whose loop is kept: cached)
+	jset	#13,a1,vload		; (a piece of a loop to keep: no voice)
 	move	#>NV-1,x1
 	and	x1,a
 	move	a1,x:V_ID
@@ -320,7 +324,7 @@ unp
 dif
 	clr	a
 	move	a,x:(r1)
-	move	x:V_INCF,y0		; (the step's fraction: y0 was the unpacking's)
+gains	move	x:V_INCF,y0		; (the step's fraction: y0 was the unpacking's)
 	; the gains: where the last block left the voice (0 if it wasn't in it)
 	move	x:V_ID,n2
 	move	#SEEN,r2
@@ -350,6 +354,8 @@ gn1	move	x:V_TL,b		; the steps: (end - now) / 64, floor
 	rep	#2
 	asr	b
 	move	b1,x:V_SR
+	move	x:V_CF,b		; (its loop kept: its samples there)
+	jset	#0,b1,slpc
 	; the samples: first each interpolated, into XS (a the place, y its step)
 	move	#PB,r4
 	move	#PD,r1
@@ -368,7 +374,7 @@ gn1	move	x:V_TL,b		; the steps: (end - now) / 64, floor
 	add	y,a	b,x:(r2)+	; the next place
 slp
 	; then mixed, left and right together, a gain held GMSD_CHUNK samples
-	move	#XS,r2
+mixc	move	#XS,r2
 	move	#LB,r1
 	move	#RB,r5
 	do	#N/16,mxc
@@ -401,7 +407,7 @@ mxc
 	move	#NOW,r2
 	move	#>1,x0
 	move	x0,x:(r2+n2)
-	move	x:V_NV,a
+vnext	move	x:V_NV,a
 	move	#>1,x0
 	sub	x0,a
 	move	a1,x:V_NV
@@ -425,6 +431,27 @@ rf2	move	(r3)+
 rf1
 	rts
 
+; a cached voice's samples (slpc's: r4 its slot, r5 the next point's,
+; r3 the loop's points, a its place, y its step), into XS
+slpi	do	#N,slc
+	move	a1,n4			; the point
+	move	a1,n5
+	move	a0,b
+	lsr	b			; the fraction, Q23
+	move	b1,x1
+	move	y:(r5+n5),b		; s1
+	move	y:(r4+n4),x0		; s0
+	sub	x0,b
+	move	b1,x0			; s1 - s0
+	move	y:(r4+n4),b
+	mac	x0,x1,b			; s0 + (s1 - s0) f
+	add	y,a	b,x:(r2)+	; the next place
+	tfr	a,b	r3,x0
+	sub	x0,b			; past the loop: back by its points
+	tge	b,a
+slc
+	jmp	mixc
+
 ; ---- what the stream needs alone: in external P (P:$7000 is X:$3000,
 ; which nothing else here uses), loaded with LOADP after the bootstrap
 	org	p:$7000
@@ -442,6 +469,7 @@ pl1
 	do	#2048,pl2
 	move	a,x:(r1)+
 pl2
+	jsr	slinit			; (no loop kept: the 68030's are new too)
 	move	a,x:V_NB
 	move	a,x:V_LATE
 	move	a,x:V_SKIP
@@ -683,3 +711,257 @@ pstop	ori	#3,mr
 	nop
 ps1
 	jmp	cmd
+
+; ---- the loops kept (3 Dec 2026): gmsdsp.h's GMSD_CACHED and GMSD_LOAD
+; entries, as gmsd_dsp takes them. A voice in its loop, the loop here:
+; its header alone, its samples from its slot (Y), its place wrapped by
+; the loop's points; a load: a piece of a voice's loop into its slot
+
+; none kept: each voice's slot unset, its points none come (-1)
+slinit	clr	a
+	move	#SLA,r1
+	rep	#2*NV
+	move	a,x:(r1)+
+	move	#>$ffffff,x0
+	rep	#NV
+	move	x0,x:(r1)+
+	rep	#NV
+	move	a,x:(r1)+
+	move	a,x:V_CF
+	rts
+
+; a cached voice's header (its number in a1): rendered where its load came
+; whole, its tag the same, its place and step within its loop; else not
+; in the block (as gmsd_dsp: its gains then 0)
+vcach	move	#>NV-1,x1
+	and	x1,a
+	move	a1,x:V_ID
+	move	x:(r0)+,x0		; its place's fraction (Q24)
+	move	x0,x:V_PH0
+	jsr	w16			; its step's whole part
+	move	a1,x:V_INC1
+	move	x:(r0)+,x0		; and its fraction
+	move	x0,x:V_INCF
+	move	x:(r0)+,x0		; the gains at the block's end
+	move	x0,x:V_TL
+	move	x:(r0)+,x0
+	move	x0,x:V_TR
+	jsr	w16			; its place in the loop
+	move	a1,x:V_PH1
+	jsr	w16			; its tag
+	move	a1,x:V_TAG
+	move	x:V_ID,n2
+	move	#SLL,r2
+	nop
+	move	x:(r2+n2),a		; the loop's points: its size (+ 2, even)
+	move	a1,x:V_LEN
+	move	#>2,x0
+	add	x0,a
+	move	#>$fffffe,x0
+	and	x0,a
+	move	#SLH,r2
+	nop
+	move	x:(r2+n2),x0		; all its points come?
+	cmp	x0,a
+	jne	vnext
+	move	#SLT,r2
+	nop
+	move	x:(r2+n2),x0		; its tag the load's?
+	move	x:V_TAG,a
+	cmp	x0,a
+	jne	vnext
+	move	x:V_LEN,x0
+	move	x:V_PH1,a		; its place, 0 to the loop's points - 1
+	tst	a
+	jlt	vnext
+	cmp	x0,a
+	jge	vnext
+	move	x:V_INC1,a		; its step, the same
+	tst	a
+	jlt	vnext
+	cmp	x0,a
+	jge	vnext
+	move	x:V_INC1,y1
+	bset	#0,x:V_CF
+	jmp	gains
+
+; RENDER (the tests'; loaded with the stream's code, after the bootstrap)
+rendc	jsr	rd
+	move	x0,r0
+	movec	#2047,m0		; (as the stream's ring: an address in RXB)
+	move	#>1,x1
+	jsr	wr
+	jsr	render
+	movec	#$ffff,m0
+	move	#>2,x1
+	jsr	wr
+	move	#LB,r1
+	move	#RB,r3
+	do	#N,rnd1
+	move	x:(r1)+,x1
+	jsr	wr
+	move	y:(r3)+,x1
+	jsr	wr
+rnd1
+	jmp	cmd
+
+; its samples, interpolated into XS from its slot (r4 its place, r5 the
+; next point's, r3 the loop's points), then mixed as any voice's (the
+; loop in internal P: slpi)
+slpc	bclr	#0,x:V_CF
+	move	x:V_ID,n2
+	move	#SLA,r2
+	nop
+	move	x:(r2+n2),r4
+	move	x:V_LEN,r3
+	nop
+	move	r4,r5
+	nop
+	move	(r5)+
+	move	#XS,r2
+	move	x:V_PH1,a
+	move	x:V_PH0,a0
+	jmp	slpi
+
+; a piece of a voice's loop (its number in a1): its points into its slot
+; where it is whole in the cache's memory (the size even, a piece's points
+; even, its first the points come so far: in turn); a new load's (its
+; first point 0) the slot's place, points and tag, whatever its points
+vload	move	#>NV-1,x1
+	and	x1,a
+	move	a1,x:V_ID
+	jsr	w16			; its first point in the loop
+	move	a1,x:V_OFF
+	jsr	w16			; its points: 2 to 128 ($8000 up 128), as a voice's
+	move	#>128,x1
+	tst	a
+	jlt	vlm
+	cmp	x1,a
+	jle	vl1
+vlm	move	x1,a
+vl1	move	#>2,x1
+	cmp	x1,a
+	jge	vl2
+	move	x1,a
+vl2	move	a1,x:V_NP
+	move	#>1,x0
+	add	x0,a
+	asr	a
+	move	a1,x:V_NW		; their words
+	jsr	w16			; the loop's points
+	move	a1,x:V_LEN
+	jsr	w16			; the slot's place
+	move	a1,x:V_AT
+	jsr	w16			; the tag
+	move	a1,x:V_TAG
+	clr	b			; (b: 1 where whole in the cache)
+	move	x:V_NP,a
+	jset	#0,a1,vl5
+	move	x:V_LEN,a
+	move	#>CMIN,x0
+	cmp	x0,a
+	jlt	vl5
+	move	#>CMAX,x0
+	cmp	x0,a
+	jgt	vl5
+	move	#>2,x0
+	add	x0,a
+	move	#>$fffffe,x0
+	and	x0,a
+	move	a1,x:V_SZ		; its size
+	move	x:V_OFF,a
+	tst	a
+	jlt	vl5
+	move	x:V_NP,x0
+	add	x0,a
+	move	x:V_SZ,x0
+	cmp	x0,a
+	jgt	vl5
+	move	x:V_AT,a
+	move	#>C3,x0
+	cmp	x0,a
+	jge	vl3
+	move	#>C1,x0
+	cmp	x0,a
+	jlt	vl5
+	move	#>C2,x1
+	jmp	vl4
+vl3	move	#>C4,x1
+vl4	move	x:V_SZ,x0
+	add	x0,a
+	cmp	x1,a
+	jgt	vl5
+	move	#>1,b
+vl5	move	x:V_ID,n2
+	move	x:V_OFF,a
+	tst	a
+	jne	vl6
+	move	#SLA,r2			; a new load: the slot's
+	move	x:V_AT,x0
+	move	x0,x:(r2+n2)
+	move	#SLL,r2
+	move	x:V_LEN,x0
+	move	x0,x:(r2+n2)
+	move	#SLT,r2
+	move	x:V_TAG,x0
+	move	x0,x:(r2+n2)
+	move	#SLH,r2
+	move	#>$ffffff,x0		; (-1: not wholly in the cache)
+	tst	b
+	jeq	vl7
+	clr	a
+	move	a1,x0
+vl7	move	x0,x:(r2+n2)
+vl6	tst	b			; its points kept: whole, the slot's, in turn
+	jeq	vskip
+	move	#SLA,r2
+	nop
+	move	x:(r2+n2),x0
+	move	x:V_AT,a
+	cmp	x0,a
+	jne	vskip
+	move	#SLL,r2
+	nop
+	move	x:(r2+n2),x0
+	move	x:V_LEN,a
+	cmp	x0,a
+	jne	vskip
+	move	#SLT,r2
+	nop
+	move	x:(r2+n2),x0
+	move	x:V_TAG,a
+	cmp	x0,a
+	jne	vskip
+	move	#SLH,r2
+	nop
+	move	x:(r2+n2),x0
+	move	x:V_OFF,a
+	cmp	x0,a
+	jne	vskip
+	move	x:V_NP,x1		; its points come: so far + these
+	add	x1,a
+	move	a1,x:(r2+n2)
+	move	x:V_AT,a		; into Y from the slot's place + the first's
+	move	x:V_OFF,x0
+	add	x0,a
+	move	a1,r4
+	move	#>$ff0000,x1
+	move	#>$000080,y0
+	move	x:V_NW,x0
+	do	x0,vl8
+	move	x:(r0)+,x0
+	move	x0,a
+	and	x1,a			; the high byte, in A1's top (A2 its sign)
+	asr	a
+	move	a1,y:(r4)+
+	mpy	x0,y0,a			; the word x 2^8: the low byte in A0's top
+	move	a0,x0
+	move	x0,a			; (its sign extended)
+	asr	a
+	move	a1,y:(r4)+
+vl8
+	jmp	vnext
+vskip	move	x:V_NW,n0		; (its words passed)
+	nop
+	move	(r0)+n0
+	jmp	vnext

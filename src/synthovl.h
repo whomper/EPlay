@@ -38,8 +38,11 @@ typedef struct {
 	   shorter than these is an older SYNTH.OVL's, the CPU's alone) */
 	void (*dsp_points)(const GMSET *g, const unsigned char *pool, signed char *pts8);
 	int (*dsp_block)(GMSYN *s, const unsigned char *pool, const signed char *pts8, unsigned short *w);
-	/* (since 1.68: the voices sounding at most, gms_most) */
+	/* (since 1.68: the voices sounding at most, gms_most; the blocks
+	   with the loops kept on the DSP, gmsd_write_c) */
 	void (*most)(GMSYN *s, int n);
+	int (*dsp_block_c)(GMSYN *s, GMSD_CACHE *c, const unsigned char *pool, const signed char *pts8,
+			   unsigned short *w);
 } SYNTHOVL;
 
 #endif

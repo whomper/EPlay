@@ -31,6 +31,8 @@ static signed char *pts8;
 static unsigned short blk[GMSD_WORDS];
 static long blocks, bad, most_v;
 static unsigned long long worst_cyc, worst_v_cyc;
+static GMSD_CACHE cache;
+static int use_cache;		/* (the loops kept: gmsd_write_c) */
 
 static void m3(int a, int b, int c)
 {
@@ -45,7 +47,7 @@ static void one(void)
 {
 	static unsigned long w24[GMSD_WORDS];
 	long lr[2 * GMSD_N];
-	int nw = gmsd_write(&syn, pool, pts8, blk), k;
+	int nw = use_cache ? gmsd_write_c(&syn, &cache, pool, pts8, blk) : gmsd_write(&syn, pool, pts8, blk), k;
 	unsigned long long t;
 	for (k = 0; k < nw; k++)
 		w24[k] = (unsigned long)blk[k] << 8;
@@ -75,7 +77,13 @@ static void one(void)
    none, more than GMSD_PTS points held at GMSD_PTS); the DSP within its
    time, then on with the next (it read them signed: a count of -32768
    voices held it some seconds, the stop unanswered) */
+static int damaged_k(unsigned short kind, unsigned short nv, unsigned short np);
 static int damaged(unsigned short nv, unsigned short np)
+{
+	return damaged_k(0, nv, np);
+}
+
+static int damaged_k(unsigned short kind, unsigned short nv, unsigned short np)
 {
 	static unsigned short w[GMSD_WORDS];
 	static unsigned long w24[GMSD_WORDS];
@@ -86,10 +94,18 @@ static int damaged(unsigned short nv, unsigned short np)
 		w[k] = (unsigned short)(k * 40503u);
 	w[0] = GMSD_MAGIC;
 	w[1] = nv;
-	w[2] = 3;			/* (a voice: number 3, at the first point, no step) */
+	w[2] = 3 | kind;		/* (a voice: number 3, at the first point, no step) */
 	w[3] = w[4] = w[5] = 0;
 	w[6] = w[7] = 0x2000;		/* (its gains as a block's, Q15: the rest the damage) */
 	w[8] = np;
+	if (kind == GMSD_LOAD) {	/* (a load: its first point, points np, the loop, the place, the tag) */
+		w[3] = (unsigned short)(nv >> 8);
+		w[4] = np;
+		w[5] = (unsigned short)(np * 3 + 1);
+		w[6] = (unsigned short)(GMSD_C1 + 40503u % 900);
+		w[1] = 1;
+	} else if (kind == GMSD_CACHED)
+		w[1] = 1;		/* (a cached voice: its place np, its tag the damage's) */
 	for (k = 0; k < GMSD_WORDS; k++)
 		w24[k] = (unsigned long)w[k] << 8;
 	gmsd_dsp(&model, w, lr);
@@ -118,7 +134,7 @@ static unsigned short sblk[NSB][GMSD_WORDS];
 static long sout[NSB * GMSD_FRAMES * 2];
 static long stx[(NSB + 12) * GMSD_FRAMES * 2 + 8192];
 
-static int stream(int off)
+static int stream(int off, int cached)
 {
 	long nw = 8192L + off + (long)NSB * GMSD_WORDS + 6L * GMSD_WORDS, i, nf = 0, first = -1, j;
 	long prev[2] = { 0, 0 }, lr[2 * GMSD_N], f;
@@ -127,6 +143,7 @@ static int stream(int off)
 	unsigned long nb, late, skip, roe, tue;
 	gms_init(&syn, &g, RATE, GMSD_VOICES);
 	gmsd_dsp_reset(&model);
+	memset(&cache, 0, sizeof(cache));
 	m3(0xc0, 0, 0);
 	for (k = 0; k < 4; k++)
 		m3(0x90, 48 + 4 * k, 100);
@@ -136,7 +153,10 @@ static int stream(int off)
 		if (k == 40)
 			m3(0x80, 48, 0);
 		memset(sblk[k], 0, sizeof(sblk[k]));
-		gmsd_write(&syn, pool, pts8, sblk[k]);
+		if (cached)
+			gmsd_write_c(&syn, &cache, pool, pts8, sblk[k]);
+		else
+			gmsd_write(&syn, pool, pts8, sblk[k]);
 		gmsd_dsp(&model, sblk[k], lr);
 		gmsd_up(prev, lr, sout + (long)k * GMSD_FRAMES * 2);
 	}
@@ -193,8 +213,8 @@ static int stream(int off)
 				printf("stream (%d off): frame %ld %s: DSP %04lx, model %04lx\n", off, j / 2, j & 1 ? "R" : "L",
 				       first + j < nf ? stx[first + j] : -1L, (sout[j] >> 8) & 0xffff);
 		}
-	printf("stream, %d words off: %lu blocks rendered, %lu late, %lu words passed over, %lu overruns; the first "
-	       "frame %ld; %d frames differing\n", off, nb, late, skip, roe, first / 2, sbad);
+	printf("stream%s, %d words off: %lu blocks rendered, %lu late, %lu words passed over, %lu overruns; the first "
+	       "frame %ld; %d frames differing\n", cached ? " (the loops kept)" : "", off, nb, late, skip, roe, first / 2, sbad);
 	return sbad || late || roe || nb < NSB;
 }
 
@@ -254,15 +274,56 @@ int main(int argc, char **argv)
 	printf("%ld blocks, %ld samples differing; the most voices in a block %ld; the longest render %llu cycles "
 	       "(%llu voices: %.1f %% of a 32 MHz DSP at %d Hz)\n", blocks, bad, most_v, worst_cyc, worst_v_cyc,
 	       100.0 * worst_cyc / (32000000.0 * GMSD_N / RATE), RATE);
+	/* the same with the loops kept (gmsd_write_c, 3 Dec 2026): a piece
+	   of held notes, many at once, random messages; each sample the
+	   model's, and their time */
+	{
+		long b0 = blocks, bad0 = bad;
+		unsigned long long w0 = worst_cyc;
+		use_cache = 1;
+		worst_cyc = 0;
+		memset(&cache, 0, sizeof(cache));
+		gms_init(&syn, &g, RATE, 16);	/* (EPlay's voices on the DSP: play.c's) */
+		for (k = 0; k < 16; k++) {
+			m3(0xc0 | (k & 7), (k * 11 + 16) & 127, 0);
+			m3(0x90 | (k & 7), 40 + 3 * k, 100);
+			for (j = 0; j < 8; j++)
+				one();
+		}
+		for (j = 0; j < 200; j++)
+			one();
+		{
+			unsigned long x = 11;
+			for (j = 0; j < 3000; j++) {
+				x = x * 1103515245UL + 12345UL;
+				m3(0x80 | (int)(x >> 16 & 0x7f), (int)(x >> 8 & 0x7f), (int)(x >> 24 & 0x7f));
+				if (j % 10 == 0)
+					one();
+			}
+		}
+		printf("the loops kept: %ld blocks, %ld samples differing; %lu loads, %lu cached entries; the longest "
+		       "render %llu cycles (%llu voices: %.1f %%)\n", blocks - b0, bad - bad0, cache.loads, cache.cached,
+		       worst_cyc, worst_v_cyc, 100.0 * worst_cyc / (32000000.0 * GMSD_N / RATE));
+		if (cache.cached < 1000 || 100.0 * worst_cyc / (32000000.0 * GMSD_N / RATE) > 85) {
+			printf("the loops kept: too few cached entries, or a block over 85 %% of the DSP's time\n");
+			bad++;
+		}
+		if (worst_cyc < w0)
+			worst_cyc = w0;
+		use_cache = 0;
+	}
 	{
 		int db = damaged(0x8000, 2) | damaged(0xffff, 2) | damaged(33, 2) | damaged(1, 0x8000) |
-			 damaged(1, 0xffff) | damaged(1, 0) | damaged(1, 129);
+			 damaged(1, 0xffff) | damaged(1, 0) | damaged(1, 129) |
+			 damaged_k(GMSD_CACHED, 1, 0) | damaged_k(GMSD_CACHED, 1, 0x8000) |
+			 damaged_k(GMSD_LOAD, 0, 2) | damaged_k(GMSD_LOAD, 0, 3) | damaged_k(GMSD_LOAD, 0x100, 128) |
+			 damaged_k(GMSD_LOAD, 0xff00, 0x8000) | damaged_k(GMSD_LOAD, 0, 0xffff);
 		printf("damaged blocks: %s\n", db ? "FAILED" : "each within its time, as the model");
 		if (db)
 			bad++;
 	}
 	{
-		int sb = stream(0) | stream(3) | stream(1021);
+		int sb = stream(0, 0) | stream(3, 0) | stream(1021, 0) | stream(0, 1) | stream(1021, 1);
 		if (sim_done())
 			return 1;
 		if (sb)

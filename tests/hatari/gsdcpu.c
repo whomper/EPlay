@@ -61,8 +61,9 @@ static void notes(void)
 
 int main(void)
 {
-	char line[240];
-	long fh, n, words = 0, t_ctl, t_all, diff = 0;
+	char line[320];
+	long fh, n, words = 0, t_ctl, t_all, diff = 0, t_c, words_c = 0;
+	static GMSD_CACHE cache;
 	int i;
 	unsigned long t0;
 	const char *why;
@@ -119,9 +120,20 @@ int main(void)
 				diff++;
 		}
 	}
+	/* (the loops kept on the DSP: their loads first, a quarter of a
+	   second, then a second of blocks) */
+	notes();
+	memset(&cache, 0, sizeof(cache));
+	for (i = 0; i < 96; i++)
+		gmsd_write_c(&s, &cache, set, pts8, ring + (long)(i % RING) * GMSD_WORDS);
+	t0 = tos_ms();
+	for (i = 0; i < BLOCKS; i++)
+		words_c += gmsd_write_c(&s, &cache, set, pts8, ring + (long)(i % RING) * GMSD_WORDS);
+	t_c = (long)(tos_ms() - t0);
 	snprintf(line, sizeof(line), "GSDCPU a second of blocks, 16 voices of a dense piece: the control %ld ms, the "
-		 "blocks %ld ms; %ld words a block; %d voices sounding at the end; %ld of %d blocks unlike 1.67's\n",
-		 t_ctl, t_all, words / BLOCKS, s.live, diff, BLOCKS);
+		 "blocks %ld ms; %ld words a block; %d voices sounding at the end; %ld of %d blocks unlike 1.67's; "
+		 "the loops kept: the blocks %ld ms, %ld words a block, %lu cached entries\n",
+		 t_ctl, t_all, words / BLOCKS, s.live, diff, BLOCKS, t_c, words_c / BLOCKS, cache.cached);
 	nf_debug(line);
 	return 0;
 }

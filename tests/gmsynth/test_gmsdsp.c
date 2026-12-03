@@ -186,6 +186,103 @@ int main(int argc, char **argv)
 		CHECK(diff == 0, "the copying: %ld blocks differ from 1.67's", diff);
 	}
 
+	/* the loops kept on the DSP (gmsd_write_c, 3 Dec 2026): notes low
+	   enough that every point is sent (no 2^dec) sound the same, bit for
+	   bit, as without; a dense high piece much alike, fewer words; a lost
+	   block of loads the one note silent, the rest the same */
+	{
+		static GMSYN x, y, z;
+		static short zo[2 * GMSD_N];
+		double sxz = 0, syz = 0, szz = 0;
+		static GMSD_CACHE c;
+		static GMSD_DSP dx, dy;
+		static unsigned short bx[GMSD_WORDS], by[GMSD_WORDS];
+		long lx[2 * GMSD_N], ly[2 * GMSD_N], j, differ = 0, wx = 0, wy = 0, same = 0;
+		double sxy = 0, sxx = 0, syy = 0;
+		int k, pass, dec;
+		for (pass = 0; pass < 2; pass++) {
+			unsigned char m[3];
+			gms_init(&x, &g, RATE, 16);
+			gms_init(&y, &g, RATE, 16);
+			gms_init(&z, &g, RATE, 16);
+			memset(&c, 0, sizeof(c));
+			gmsd_dsp_reset(&dx);
+			gmsd_dsp_reset(&dy);
+			for (k = 0; k < 8; k++) {
+				m[0] = (unsigned char)(0xc0 | k);
+				m[1] = (unsigned char)(pass ? (k * 11 + 48) & 127 : k * 9 + 16);
+				gms_midi(&x, m, 2);
+				gms_midi(&y, m, 2);
+				gms_midi(&z, m, 2);
+			}
+			for (j = 0; j < 1500; j++) {
+				if (j % 20 == 0) {
+					k = (int)(j / 20);
+					m[0] = (unsigned char)(0x90 | (k & 7));
+					m[1] = (unsigned char)(pass ? 60 + (k * 7) % 36 : 40 + (k * 5) % 24);
+					m[2] = 100;
+					gms_midi(&x, m, 3);
+					gms_midi(&y, m, 3);
+					gms_midi(&z, m, 3);
+				}
+				if (j % 20 == 10 && j > 200) {
+					k = (int)(j / 20) - 10;
+					m[0] = (unsigned char)(0x80 | (k & 7));
+					m[1] = (unsigned char)(pass ? 60 + (k * 7) % 36 : 40 + (k * 5) % 24);
+					m[2] = 0;
+					gms_midi(&x, m, 3);
+					gms_midi(&y, m, 3);
+					gms_midi(&z, m, 3);
+				}
+				/* (a block where a voice's points are more than the DSP
+				   holds: without the loops kept, every second one sent,
+				   not alike bit for bit) */
+				dec = 0;
+				for (k = 0; k < y.voices; k++)
+					if (y.v[k].on && (long)(((y.v[k].frac & 0xffffUL) + y.v[k].inc * GMSD_N) >> 16) + 2 >
+							     GMSD_PTS)
+						dec = 1;
+				wx += gmsd_write_c(&x, &c, pool, pts8, bx);
+				wy += gmsd_write(&y, pool, pts8, by);
+				CHECK(bx[1] <= GMSD_VOICES, "the loops kept: %d entries", bx[1]);
+				gmsd_dsp(&dx, bx, lx);
+				gmsd_dsp(&dy, by, ly);
+				gms_render(&z, zo, GMSD_N);
+				for (k = 0; k < 2 * GMSD_N; k++) {
+					sxz += (double)(lx[k] >> 7) * zo[k];
+					syz += (double)(ly[k] >> 7) * zo[k];
+					szz += (double)zo[k] * zo[k];
+				}
+				if (!dec)
+					same++;
+				for (k = 0; k < 2 * GMSD_N; k++) {
+					if (lx[k] != ly[k] && !dec)
+						differ++;
+					sxy += (double)lx[k] * ly[k];
+					sxx += (double)lx[k] * lx[k];
+					syy += (double)ly[k] * ly[k];
+				}
+			}
+			if (!pass) {
+				printf("the loops kept, a low piece: %ld samples differing in %ld blocks with every point sent, "
+				       "%lu loads, %lu cached entries; %ld words a block against %ld\n", differ, same, c.loads,
+				       c.cached, wx / 1500, wy / 1500);
+				CHECK(differ == 0 && same > 500 && c.cached > 1000, "the loops kept: %ld samples differ, %lu cached",
+				      differ, c.cached);
+			} else {
+				double rx = sxz / sqrt(sxx / 16384 * szz + 1), ry = syz / sqrt(syy / 16384 * szz + 1);
+				printf("the loops kept, a high piece: against the CPU's engine, correlation %.4f (without: "
+				       "%.4f); %lu loads, %lu cached entries; %ld words a block against %ld\n", rx, ry, c.loads,
+				       c.cached, wx / 1500, wy / 1500);
+				CHECK(rx > 0.9 && rx >= ry && wx < wy, "the loops kept, high: correlation %.4f (without %.4f), "
+				      "words %ld against %ld", rx, ry, wx, wy);
+			}
+			differ = 0;
+			sxy = sxx = syy = sxz = syz = szz = 0;
+			wx = wy = 0;
+		}
+	}
+
 	/* fewer voices (gms_most, 3 Dec 2026): the oldest notes end, a let-go
 	   one before them, the rest sound on; new notes keep within it */
 	{
