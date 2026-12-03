@@ -136,6 +136,11 @@ def main():
     work, spec = os.path.abspath(a[0]), a[1]
     fails = []
     for c in a[2:] or list(CASES):
+        if c == "mp3" and not spec.startswith("Falcon"):
+            # (an MP3 plays on the Falcon's DSP or through the FDI: the STE
+            # and the TT have neither, and EPlay says so rather than plays)
+            print("mp3  on %s: not tried (no DSP)" % spec, flush=True)
+            continue
         fails += session(work, spec, c)
     for f in fails:
         print("FAIL  " + f)
