@@ -60,7 +60,12 @@ const char *mp_synth_log(void);
 int mp_dsp_prepare(long rate, int voices, char *err, int n);
 void mp_dsp_step(int ms);
 int mp_dsp_block(unsigned short *w);
-int mp_dsp_cap(void);
+/* the voices sounding at most on the DSP, n (from its prepare's voices
+   down: its 68030 overloaded, 3 Dec 2026), and that most now; the voices
+   left out of a block for its room, so far */
+void mp_dsp_most(int n);
+int mp_dsp_most_now(void);
+unsigned long mp_dsp_left(void);
 #endif
 
 #endif

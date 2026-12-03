@@ -18,6 +18,9 @@
 
 #define GMS_VOICES 32		/* the most at once */
 
+/* an envelope's states (eg1st, eg2st) */
+enum { EG_ATTACK, EG_DECAY, EG_SUSTAIN, EG_RELEASE, EG_OFF };
+
 typedef struct {
 	short eg1, eg2;		/* the envelopes now (Q15) */
 	unsigned char eg1st, eg2st;	/* attack, decay, sustain, release, off */
@@ -49,6 +52,8 @@ typedef struct {
 	long rate;		/* the output's */
 	int voices;		/* the most at once (GMS_VOICES at most) */
 	int cap;		/* the most new notes take now (gms_cap: the CPU's time) */
+	int most;		/* the most sounding, the rest ended (gms_most: the DSP's 68030) */
+	unsigned long left;	/* (gmsd_write's: voices left out of a block, no room) */
 	long upd;		/* samples an update (128 of 22,050 Hz at this rate) */
 	long to_upd;		/* samples to the next update */
 	unsigned long ratio;	/* 22,050 / rate (Q16): the set's rate to the output's */
@@ -74,6 +79,11 @@ void gms_render(GMSYN *s, short *out, int n);
 /* new notes in the first n voices alone (1 to voices); those past them
    ended, their gain ramped to 0 by the next update */
 void gms_cap(GMSYN *s, int n);
+/* n voices sounding at most (1 to voices), now and as notes come: past
+   them, those let go end at once, the quietest first, then the oldest
+   notes, each its gain ramped to 0 by the next update (the synth on the
+   DSP, its 68030 overloaded: fewer voices, 3 Dec 2026) */
+void gms_most(GMSYN *s, int n);
 /* (the CPU's speed: the voice loop run n samples with v voices on a wave
    of silence, for the caller to time) */
 long gms_bench(int v, int n);

@@ -25,5 +25,5 @@ const SYNTHOVL synthovl = {
 	SYNTHOVL_MAGIC, SYNTHOVL_MAJOR, sizeof(SYNTHOVL), SYNTHOVL_VERSION,
 	"General MIDI, the Sonivox EAS set (SYNTH.DAT)", sizeof(GMSYN),
 	gm_open, gms_prepare, gms_init, gms_midi, gms_render, gms_reset, gms_cap, gms_bench,
-	gmsd_points8, gmsd_write
+	gmsd_points8, gmsd_write, gms_most
 };

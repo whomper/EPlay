@@ -186,6 +186,51 @@ int main(int argc, char **argv)
 		CHECK(diff == 0, "the copying: %ld blocks differ from 1.67's", diff);
 	}
 
+	/* fewer voices (gms_most, 3 Dec 2026): the oldest notes end, a let-go
+	   one before them, the rest sound on; new notes keep within it */
+	{
+		static GMSYN z;
+		int k, n, oldest_ended = 1, j;
+		unsigned char m[3];
+		gms_init(&z, &g, RATE, 16);
+		m[0] = 0xc0;
+		m[1] = 48;
+		gms_midi(&z, m, 2);
+		for (k = 0; k < 12; k++) {
+			m[0] = 0x90;
+			m[1] = (unsigned char)(60 + k);
+			m[2] = 100;
+			gms_midi(&z, m, 3);
+		}
+		m[0] = 0x80;
+		m[1] = 71;	/* (the newest let go) */
+		m[2] = 0;
+		gms_midi(&z, m, 3);
+		gms_most(&z, 6);
+		for (k = n = 0; k < z.voices; k++) {
+			GMS_VOICE *v = &z.v[k];
+			int ended = v->on && v->eg1st == EG_RELEASE && v->eg1inc == 0;
+			if (v->on && !ended && v->eg1st != EG_OFF)
+				n++;
+			if (v->on && v->note < 60 + 5 && !ended)
+				oldest_ended = 0;
+			if (v->on && v->note == 71 && !ended)
+				oldest_ended = 0;
+		}
+		CHECK(n == 6, "fewer voices: %d sounding, not 6", n);
+		CHECK(oldest_ended, "fewer voices: not the let-go and the oldest ended");
+		for (k = 0; k < 4; k++) {
+			m[0] = 0x90;
+			m[1] = (unsigned char)(80 + k);
+			m[2] = 100;
+			gms_midi(&z, m, 3);
+		}
+		for (j = 0; j < 40; j++)
+			gmsd_write(&z, pool, pts8, blk);
+		CHECK(z.live == 6, "fewer voices: %d still on after their ramps, not 6", z.live);
+		gms_most(&z, 16);
+	}
+
 	/* random MIDI bytes: nothing broken */
 	{
 		unsigned long x = 99;

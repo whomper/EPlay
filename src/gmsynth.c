@@ -11,7 +11,6 @@
 #include <string.h>
 #include "gmsynth.h"
 
-enum { EG_ATTACK, EG_DECAY, EG_SUSTAIN, EG_RELEASE, EG_OFF };
 
 #define FULL 32767
 #define MODWHEEL_CENTS 50	/* the mod wheel's vibrato at its top (EAS's default) */
@@ -225,13 +224,56 @@ void gms_cap(GMSYN *s, int n)
 	s->cap = n;
 }
 
+/* (gms_most's: the voices sounding past s->most ended, those let go
+   first, the quietest of them, then the oldest; one ended already, its
+   release a step of 0, isn't counted) */
+static void shed(GMSYN *s)
+{
+	for (;;) {
+		GMS_VOICE *v = 0;
+		long least = 0x7fffffffL;
+		unsigned long oldest = 0;
+		int k, n = 0, rel = 0;
+		for (k = 0; k < s->voices; k++) {
+			GMS_VOICE *u = &s->v[k];
+			if (!u->on || u->eg1st == EG_OFF || (u->eg1st == EG_RELEASE && u->eg1inc == 0))
+				continue;
+			n++;
+			if (u->eg1st == EG_RELEASE) {
+				if (!rel || u->eg1 < least) {
+					least = u->eg1;
+					v = u;
+				}
+				rel = 1;
+			} else if (!rel && s->age - u->age >= oldest) {
+				oldest = s->age - u->age;
+				v = u;
+			}
+		}
+		if (n <= s->most || !v)
+			return;
+		v_quiet(v);
+	}
+}
+
+void gms_most(GMSYN *s, int n)
+{
+	if (n < 1)
+		n = 1;
+	if (n > s->voices)
+		n = s->voices;
+	s->most = n;
+	shed(s);
+}
+
 void gms_init(GMSYN *s, const GMSET *g, long rate, int voices)
 {
 	int k;
 	s->g = g;
 	s->rate = rate;
 	s->voices = voices < 1 ? 1 : voices > GMS_VOICES ? GMS_VOICES : voices;
-	s->cap = s->voices;
+	s->cap = s->most = s->voices;
+	s->left = 0;
 	s->upd = (128L * rate + 11025) / 22050;
 	s->to_upd = s->upd;
 	s->ratio = (unsigned long)((g->rate * 65536L + rate / 2) / rate);
@@ -318,6 +360,8 @@ static void note_on(GMSYN *s, int ch, int note, int vel)
 	v->gl = v->gr = 0;
 	v->age = ++s->age;
 	v_update(s, v, s->to_upd);
+	if (s->most < s->voices)
+		shed(s);
 }
 
 static void note_off(GMSYN *s, int ch, int note)

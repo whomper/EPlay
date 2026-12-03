@@ -931,7 +931,7 @@ def run(work, case, spec):
                               r"of the 68030", lines)
             ren = re.findall(r"(\d+) blocks rendered, (\d+) late, (\d+) words passed over finding them \((\d+) before "
                              r"the first\); the synth: (\d+) notes, (\d+) taken from others, (\d+) to (\d+) voices", lines)
-            gave = re.findall(r"the synth on the DSP: (\d+) voices from here[^\n]*", lines)
+            gave = re.findall(r"the synth on the DSP: [^\n]*?: (\d+) voices at most from", lines)
             fault = re.findall(r"the synth on the DSP ([^:]*?): step", lines)
             if not end or not judge or not stop or not ren:
                 return False, m.describe(), "no counts: %s" % ((end or "no close")[4:200])
@@ -941,7 +941,7 @@ def run(work, case, spec):
                                       "%s blocks, %s late, %s words passed over after the first; %s notes, %s taken "
                                       "from others, %s to %s voices%s%s") % (
                 j[0], j[3], st[0], st[1], st[2], r[0], r[1], int(r[2]) - int(r[3]), r[4], r[5], r[6], r[7],
-                "; voices cut %d times" % len(gave) if gave else "", "; FAULT " + fault[0] if fault else "")
+                "; fewer voices %d times, %s at the fewest" % (len(gave), min(int(x) for x in gave)) if gave else "", "; FAULT " + fault[0] if fault else "")
         if case == "midsyn":
             slow = wait_line(log, lambda l: "the synth too slow on this CPU" in l or "too slow; the port from" in l, 5)
             if slow:

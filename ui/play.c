@@ -110,6 +110,20 @@ static unsigned long gsd_skip_at;
 				   start passes over some 500, and the silence after the music all it gets) */
 #define GSD_QUIET 1000		/* ms with no word from the DSP: it stopped */
 static unsigned long gsd_busy, gsd_from;	/* (200 Hz ticks: the records' making, and since when) */
+/* (3 Dec 2026: a dense passage, its notes high and long, overloaded the
+   owner's 50 MHz 68030 a minute into a piece: underruns, its input out of
+   step, the port) the 68030's share looked at each half second: over
+   GSD_SHED %, an underrun, or a voice left out of a block for its room,
+   and fewer voices sound (gms_most: those let go end, then the oldest
+   notes), GSD_FLOOR at the fewest; under GSD_EASE for 4 s, one more, to
+   the voices it started with. Not a fault, nor too slow: only at the
+   floor do its share and underruns judge it */
+#define GSD_SHED 45
+#define GSD_EASE 30
+#define GSD_FLOOR 4
+static unsigned long gw_at, gw_tb, gw_tl, gw_gb, gw_left;
+static long gw_under, gw_pc, gsd_excused;
+static int gw_calm, gsd_cap, gsd_sheds;
 #endif
 /* (the info line's: where the sound is made) */
 #ifdef EPLAY_FB
@@ -1119,6 +1133,8 @@ static void tick_xs(void)
 
 static void tick_body(void);
 #ifndef EPLAY_ST
+static void gsd_budget_start(void);
+static void gsd_budget(void);
 /* (the synth on the Falcon's DSP, dsp/gms.a56: a 68030's, 27 Nov 2026) the
    tick writes each block of 128 frames (the voices' headers and 8-bit
    points, gmsdsp.h) into the two-track ring the DMA plays into the DSP's
@@ -2419,6 +2435,7 @@ made_ahead:
 			   quarter is written, play_step; 125 ms never started it) */
 			gsd_lead = (out_rate / 4) / GMSD_FRAMES * GMSD_FRAMES + GMSD_FRAMES;
 			dspgms_out(out_rate, ext);
+			gsd_budget_start();
 		}
 #endif
 		if (cmp) {
@@ -3151,6 +3168,61 @@ long play_tick_share(void)
 	return all ? (long)(t_busy * 100 / all) : 0;
 }
 
+#ifndef EPLAY_ST
+/* (the synth on the DSP's budget, GSD_SHED: its look from here) */
+static void gsd_budget_start(void)
+{
+	gw_at = tos_hz200();
+	gw_tb = t_busy;
+	gw_tl = t_last;
+	gw_gb = gsd_busy;
+	gw_left = mp_dsp_left();
+	gw_under = snd_underruns;
+	gw_pc = 0;
+	gw_calm = 0;
+	gsd_excused = 0;
+	gsd_sheds = 0;
+	gsd_cap = mp_dsp_most_now();
+}
+
+/* its look each half second: fewer voices, or one more */
+static void gsd_budget(void)
+{
+	unsigned long now = tos_hz200(), tb = t_busy, tl = t_last, left;
+	long under;
+	int most = mp_dsp_most_now();
+	if (now - gw_at < 100)
+		return;
+	gw_pc = (tl > gw_tl && tb >= gw_tb && gw_tl ? (long)((tb - gw_tb) * 100 / (tl - gw_tl)) : 0) +
+		(long)((gsd_busy - gw_gb) * 100 / (now - gw_at));
+	under = snd_underruns - gw_under;
+	left = mp_dsp_left() - gw_left;
+	if ((gw_pc > GSD_SHED || under > 0 || left > 0) && most > GSD_FLOOR) {
+		int n = most - (gw_pc > GSD_SHED + 15 || under > 0 ? 4 : 2);
+		if (n < GSD_FLOOR)
+			n = GSD_FLOOR;
+		mp_dsp_most(n);
+		gsd_excused += under;
+		gsd_sheds++;
+		gw_calm = 0;
+		elog("the synth on the DSP: the 68030 busy %ld%% with it, %ld underruns, %lu voices left out of its "
+		     "blocks in half a second: %d voices at most from %ld ms", gw_pc, under, left, n, play_ms());
+	} else if (gw_pc < GSD_EASE && !under && !left) {
+		if (++gw_calm >= 8 && most < gsd_cap) {
+			mp_dsp_most(most + 1);
+			gw_calm = 0;
+		}
+	} else
+		gw_calm = 0;
+	gw_at = now;
+	gw_tb = tb;
+	gw_tl = tl;
+	gw_gb = gsd_busy;
+	gw_left += left;
+	gw_under += under;
+}
+#endif
+
 long play_push_share(void)
 {
 	unsigned long all = t_t0 ? t_last - t_t0 : 0;
@@ -3638,8 +3710,21 @@ int play_step(int ms)
 			elog("%s", err);
 			gsd_fault = 0;
 		}
-		slow = snd_underruns >= GSD_UNDER || late >= GSD_LATE ||
-		       (!gsd_judged && in >= GSD_JUDGE_MS && pc > settings_gsdbusy(GSD_BUSY));
+		/* (fewer voices first: only at the floor its share and its
+		   underruns judge it, those of a half second not yet looked at
+		   excused above it) */
+		gsd_budget();
+		{
+			int most = mp_dsp_most_now();
+			long under = snd_underruns - gsd_excused - (most > GSD_FLOOR ? snd_underruns - gw_under : 0);
+			long busy = settings_gsdbusy(GSD_BUSY);
+			if (pc > busy && gw_pc <= busy)
+				pc = gw_pc;	/* (as it is now, with fewer voices) */
+			slow = under >= GSD_UNDER || late >= GSD_LATE ||
+			       (!gsd_judged && in >= GSD_JUDGE_MS && pc > busy && most <= GSD_FLOOR);
+			if (!slow && !gsd_judged && in >= GSD_JUDGE_MS && pc > busy)
+				pc = -1;	/* (fewer voices still coming down: judged later) */
+		}
 		if (gsd_judged < 2 && slow) {
 			char err[160];
 			long at = play_ms();
@@ -3655,7 +3740,7 @@ int play_step(int ms)
 				return 1;
 			}
 			elog("%s", err);
-		} else if (!gsd_judged && in >= GSD_JUDGE_MS) {
+		} else if (!gsd_judged && in >= GSD_JUDGE_MS && pc >= 0) {
 			gsd_judged = 1;
 			elog("the synth on the DSP: the 68030 busy %ld%% with it over %ld ms, %ld underruns, %ld blocks late "
 			     "on the DSP, %ld words passed over (and %ld before its first block): kept", pc, in,

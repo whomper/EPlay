@@ -151,7 +151,8 @@ int gmsd_write(GMSYN *s, const unsigned char *pool, const signed char *pts8, uns
 				   looped ? v->le : v->len);
 			nw += GMSD_HEAD + (int)((np + 1) / 2);
 			nv++;
-		}
+		} else
+			s->left++;
 		/* its place and gains as the block leaves them */
 		v->pos += (long)(end >> 16);
 		v->frac = end & 0xffffUL;

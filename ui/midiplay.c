@@ -960,6 +960,7 @@ int mp_dsp_prepare(long rate, int voices, char *err, int n)
 	}
 	mp_synth_rate(rate);
 	so->cap(syn, voices < syn->voices ? voices : syn->voices);
+	so->most(syn, syn->cap);
 	syn_least = syn->cap;
 	syn_feed(pre, pre_n);	/* (the reset and the file's state there) */
 	syn_pre = 1;
@@ -1015,9 +1016,23 @@ int mp_dsp_block(unsigned short *w)
 	return 1;
 }
 
-int mp_dsp_cap(void)
+void mp_dsp_most(int n)
 {
-	return syn ? syn->cap : 0;
+	if (!syn || !so)
+		return;
+	so->most(syn, n);
+	if (syn->most < syn_least)
+		syn_least = syn->most;
+}
+
+int mp_dsp_most_now(void)
+{
+	return syn ? syn->most : 0;
+}
+
+unsigned long mp_dsp_left(void)
+{
+	return syn ? syn->left : 0;
 }
 
 const char *mp_synth_log(void)
