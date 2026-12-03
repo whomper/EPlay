@@ -3991,3 +3991,49 @@ Settings chapter (EPlay's were there already); no Advanced page, and Write a log
 in the Options menu alone (LOG= as before). EPlay's Files page keeps "Use the system file
 selector"; Library's "Its MP3 for the Falcon:" is its radios' label and stays. The dialog is 18 rows
 (20 before): Library, the fullest page, to its row 8 from row 2, and the row of air.
+
+## The synth on the DSP: dense passages (3 Dec 2026, after 1.67)
+
+A reported fault: on a 50 MHz 68030 the synth on the DSP played a piece for a minute, then a
+dense passage (many notes held, high up) crackled and EPlay went on to the MIDI port. In 1.67 the
+68030 writes each voice's points into every block (384 a second): the copying and each voice's
+setup about 70 % of its work for the synth, the control (envelopes, pitch: v_update) about 23 %.
+With 16 voices of a dense passage a block held 491 of its 512 words and some voices were left out
+of it. The 68030 behind: underruns, the DSP's input out of step, a fault, the port. The work, in
+four steps:
+
+1. **A rig case made from scratch** (play_test's middense, not in the default set): a type 0 file
+   play_test writes, eight channels of strings, choir, pad, piano, flute, organ, brass and violin
+   from C5 to C7, a note every 125 ms held 3 s, and drums; 30 s on the synth on the DSP. It passes
+   kept, with no underrun, no fault and the piece played to the end. tests/hatari/gsdcpu.c
+   (GSDCPU.PRG) times the 68030's side as SYNTH.OVL builds it, 16 such voices, the control and
+   the blocks apart, and checks its blocks against 1.67's word for word (tests/gmsynth/gmsdref.c).
+2. **The copying in runs** (put_points): a voice's points copied between the loop's end and the
+   sample's, no test a point; long words where every point goes. Its output is 1.67's word for
+   word; the gain was small (the copying's cost is in each voice's setup and the cache's misses,
+   not its loop). The divisions in step_of were already multiplies (the compiler's).
+3. **Fewer voices, not the port** (gms_most; play.c's gsd_budget): each half second, the 68030's
+   share over 45 %, an underrun, or a voice left out of a block for its room, and two voices fewer
+   sound (four past 60 % or on an underrun), four at the fewest; the voices over the limit end at
+   once, those let go first (the quietest), then the oldest notes, each its gain ramped to 0.
+   Under 30 % for 4 s, one more, back to the 16 it started with. Not a fault, not "too slow": the
+   2 s judge waits while the voices come down, and only at the floor do the share and the
+   underruns judge it (a share the fewer voices bring under the limit is kept).
+4. **A voice's loop kept on the DSP** (gmsd_write_c, GMSD_CACHED and GMSD_LOAD in gmsdsp.h): each
+   new note whose loop is 16 to 4094 points gets its own slot in the DSP's Y memory ($0200-$1FFF,
+   $2800-$3FFF: free in gms.a56), and its loop goes there once, 128 points a block, first in the
+   block (72 words at most, so that a crowded block still loads). Once all of it is there, the
+   voice in its loop is a header of 8 words; the DSP reads its points from the slot, its place
+   wrapped by the loop's points, and no point is skipped for a high note (no 2^dec). A slot is a
+   voice's own, not shared, and its load has a tag: a lost block silences that one note at most,
+   never another's sound. The strings', choir's and pads' loops (11-16K points) are sent as before.
+
+Measured (Hatari): GSDCPU on a 32 MHz 68030 from TT RAM, 16 dense voices, a second of blocks:
+the blocks 560 ms, 491 words a block in 1.67's way; with the loops kept 500 ms, 363 words, 3778 of
+6144 voice-blocks cached. middense on Falcon:256: 1.67's way the tick 48 % of the 68030 and some
+voices left out; now kept, no underrun, played to the end, fewer voices 3 times and 10 at the
+fewest, 46,709 voice-blocks from loops kept. The DSP (tests/dspgms, bit for bit against the model,
+cached voices, loads, damaged entries and the stream): with EPlay's 16 voices the longest block
+75.5 % of its time. Against the CPU's engine a high piece correlates 0.98 with the loops kept,
+0.87 without. On Falcon-4:16 the case fails at its start before and after alike: Hatari's 4 MB
+Falcon has the DSP behind (as noted for midsyn), not the 68030.

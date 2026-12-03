@@ -104,7 +104,8 @@ own pitch.
     on a 68060, a 68080 or the FireBee's ColdFire. On the DSP EPlay watches its first seconds: where
     the 68030 can't keep it fed (a stock Falcon, often), it goes on the slower way (the 68030's own
     synth where it is fast enough, else the MIDI port), the log saying why, and the next file goes there at once. When a song asks for more
-    notes than the CPU can make in time, the oldest notes give way to the new ones.
+    notes than the CPU can make in time, the oldest notes give way to the new ones; on the DSP, a passage too dense
+    for the 68030 plays with fewer notes for a while (the oldest give way), and the rest of the song as written.
   - **The MIDI port** is on the ST, STE, Mega STE, TT, Falcon and FireBee; elsewhere EPlay says
     "This machine has no MIDI port." Each file starts with a General MIDI reset, and Stop, Pause
     and a file's end turn every note off on all 16 channels, so nothing of one song sounds on into
