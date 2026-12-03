@@ -22,6 +22,88 @@ static long clamp_gain(long g)
 	return g < 0 ? 0 : g > (32767L << 15) ? 32767L << 15 : g;
 }
 
+/* np points from q, the first at i, a step st (2^dec) on, into o two a
+   word (the first high): a run at a time up to the loop's end (where it
+   goes back by span) or the sample's (past it, zeros), so that no point
+   asks where it is. On a 68k a step of 1 copies words as they are (the
+   68030 reads a word at an odd address too), else the pairs are made from
+   their bytes (3 Dec 2026: a dense piece's high voices, every second
+   point or fewer, at some 77 of the 68030's cycles a word) */
+#if (defined(__mc68020__) || defined(__mc68030__)) && !defined(__mcoldfire__)
+typedef unsigned short __attribute__((aligned(1))) U16AT1;
+typedef unsigned long __attribute__((aligned(1))) U32AT1;
+#define FAST68K 1
+#endif
+static void put_points(unsigned short *o, const signed char *q, long i, long st, int dec, long np, int looped,
+		       long le, long span, long len)
+{
+	unsigned hi = 0;
+	int have = 0;
+	if (looped)
+		while (i >= le)
+			i -= span;
+	while (np > 0) {
+		long run;
+		const unsigned char *u;
+		if (i >= len) {
+			if (looped) {
+				while (i >= le)
+					i -= span;
+				continue;
+			}
+			/* (past the sample's end: silence) */
+			if (have) {
+				*o++ = (unsigned short)(hi << 8);
+				have = 0;
+				np--;
+			}
+			for (; np > 1; np -= 2)
+				*o++ = 0;
+			if (np)
+				*o = 0;
+			return;
+		}
+		run = (len - i + st - 1) >> dec;
+		if (run > np)
+			run = np;
+		u = (const unsigned char *)q + i;
+		i += run << dec;
+		np -= run;
+		if (have) {
+			*o++ = (unsigned short)(hi << 8 | u[0]);
+			u += st;
+			run--;
+			have = 0;
+		}
+#ifdef FAST68K
+		if (st == 1) {
+			long nl = run >> 2;
+			const U32AT1 *u4 = (const U32AT1 *)(const void *)u;
+			U32AT1 *o4 = (U32AT1 *)(void *)o;
+			for (; nl > 0; nl--)
+				*o4++ = *u4++;
+			o = (unsigned short *)(void *)o4;
+			u = (const unsigned char *)(const void *)u4;
+			if (run & 2) {
+				*o++ = *(const U16AT1 *)(const void *)u;
+				u += 2;
+			}
+		} else
+#endif
+		{
+			long n2 = run >> 1, st2 = st << 1;
+			for (; n2 > 0; n2--, u += st2)
+				*o++ = (unsigned short)((unsigned)u[0] << 8 | u[st]);
+		}
+		if (run & 1) {
+			hi = u[0];
+			have = 1;
+		}
+	}
+	if (have)
+		*o = (unsigned short)(hi << 8);
+}
+
 int gmsd_write(GMSYN *s, const unsigned char *pool, const signed char *pts8, unsigned short *w)
 {
 	const short *base = (const short *)(const void *)(pool + s->g->o_smp);
@@ -30,7 +112,7 @@ int gmsd_write(GMSYN *s, const unsigned char *pool, const signed char *pts8, uns
 	for (k = 0; k < s->voices; k++) {
 		GMS_VOICE *v = &s->v[k];
 		unsigned long end, sfrac, sinc;
-		long np, gl, gr, first, j, span;
+		long np, gl, gr, first, span;
 		int looped, dec = 0;
 		if (!v->on)
 			continue;
@@ -65,50 +147,8 @@ int gmsd_write(GMSYN *s, const unsigned char *pool, const signed char *pts8, uns
 			   sample's end with no loop, silence; two a word, each
 			   word written once: w is the DMA's ring, in ST RAM, slow
 			   for a 68030 to read back) */
-			{
-				unsigned short *o = w + nw + GMSD_HEAD;
-				const signed char *q = pts8 + first;
-				long i = at, st = 1L << dec, le = v->le, len = looped ? le : v->len, todo = np;
-				if (looped)
-					while (i >= le)
-						i -= span;
-				if (st == 1 && i + np <= len) {
-					/* (most blocks: a point a step, no loop's end or
-					   sample's in it: the points as they are, a word
-					   at a time where they start on one) */
-					const unsigned char *u = (const unsigned char *)q + i;
-					long nh = np >> 1;
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-					if (!((unsigned long)u & 1)) {	/* (a 68k's words: the first byte high) */
-						const unsigned short *u2 = (const unsigned short *)(const void *)u;
-						for (j = 0; j < nh; j++)
-							*o++ = *u2++;
-					} else
-#endif
-						for (j = 0; j < nh; j++, u += 2)
-							*o++ = (unsigned short)((unsigned)u[0] << 8 | u[1]);
-					if (np & 1)
-						*o = (unsigned short)((unsigned)((const unsigned char *)q)[i + np - 1] << 8);
-					todo = 0;	/* (done: the loop below passed over) */
-				}
-				for (j = 0; j < todo; j += 2) {
-					unsigned hi, lo = 0;
-					/* (the DMA's words big-endian: the first point high) */
-					hi = i < len ? (unsigned char)q[i] : 0;
-					i += st;
-					if (looped)
-						while (i >= le)
-							i -= span;
-					if (j + 1 < np) {
-						lo = i < len ? (unsigned char)q[i] : 0;
-						i += st;
-						if (looped)
-							while (i >= le)
-								i -= span;
-					}
-					*o++ = (unsigned short)(hi << 8 | lo);
-				}
-			}
+			put_points(w + nw + GMSD_HEAD, pts8 + first, at, 1L << dec, dec, np, looped, v->le, span,
+				   looped ? v->le : v->len);
 			nw += GMSD_HEAD + (int)((np + 1) / 2);
 			nv++;
 		}

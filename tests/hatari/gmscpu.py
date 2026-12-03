@@ -23,7 +23,7 @@ def main():
     level = sys.argv[2] if len(sys.argv) > 2 else "3"
     mhz = sys.argv[3] if len(sys.argv) > 3 else "16"
     tt = sys.argv[4] if len(sys.argv) > 4 else "0"
-    prg = sys.argv[5] if len(sys.argv) > 5 else "GMSCPU.PRG"	# (or RINGCPY.PRG: the DSP synth's copying)
+    prg = sys.argv[5] if len(sys.argv) > 5 else "GMSCPU.PRG"	# (or RINGCPY.PRG: the DSP synth's copying; GSDCPU.PRG: its blocks)
     w = os.path.join(work, "gmscpu-%s-%s-%s" % (level, mhz, tt))
     shutil.rmtree(w, ignore_errors=True)
     hd = os.path.join(w, "hd")
@@ -37,6 +37,8 @@ def main():
             "--dsp", "none", "--monitor", "vga", "--harddrive", hd, "--gemdos-drive", "C", "--fast-boot", "yes",
             "--natfeats", "yes", "--log-level", "warn", "--statusbar", "no", "--sound", "off",
             "--fast-forward", "no", "--auto", "C:\\GMSCPU.PRG"]
+    if os.environ.get("GMSCPU_PARSE"):     # (debugger commands at the start: a profile)
+        args[1:1] = ["--parse", os.environ["GMSCPU_PARSE"]]
     env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
     p = subprocess.Popen(args, env=env, stdout=open(log, "w"), stderr=subprocess.STDOUT)
     got = None
@@ -45,7 +47,7 @@ def main():
         while time.time() < end and not got and p.poll() is None:
             time.sleep(2)
             for line in open(log, errors="replace"):
-                if line.startswith(("GMSCPU", "RINGCPY")):
+                if line.startswith(("GMSCPU", "RINGCPY", "GSDCPU")):
                     got = line.strip()
     finally:
         p.kill()

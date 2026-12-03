@@ -321,7 +321,7 @@ $(B)/test_gmset: tests/gmset/test_gmset.c src/gmset.c src/gmset.h
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/gmset/test_gmset.c src/gmset.c
 $(B)/test_gmsynth: tests/gmsynth/test_gmsynth.c src/gmsynth.c src/gmsynth.h src/gmset.c src/gmset.h
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/gmsynth/test_gmsynth.c src/gmsynth.c src/gmset.c -lm
-$(B)/test_gmsdsp: tests/gmsynth/test_gmsdsp.c src/gmsdsp.c src/gmsdsp.h src/gmsynth.c src/gmsynth.h src/gmset.c src/gmset.h
+$(B)/test_gmsdsp: tests/gmsynth/test_gmsdsp.c tests/gmsynth/gmsdref.c src/gmsdsp.c src/gmsdsp.h src/gmsynth.c src/gmsynth.h src/gmset.c src/gmset.h
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/gmsynth/test_gmsdsp.c src/gmsdsp.c src/gmsynth.c src/gmset.c -lm
 $(B)/gm8.dat: tools/mkgmset.py third_party/sonivox/wt_22khz.c | $(B)
 	python3 tools/mkgmset.py third_party/sonivox/wt_22khz.c $@

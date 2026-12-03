@@ -171,6 +171,12 @@ CASES["vgmreal"] = ("REAL.VGZ", None, None, 0, (0, 0), 0)
 # set's flute sample is some 9 cents sharp there (1,052 Hz), and its tail
 # after the note let go is the flute's release
 CASES["midsyn"] = ("SYN.MID", None, None, 0, (1052, 1052), 3)
+# a dense piece on the synth (3 Dec 2026: on Erez's DFB1, 16 voices
+# sounding and notes taken from others, the 68030 couldn't keep the synth
+# on the DSP fed: underruns, then the port). Made here: eight programs held
+# chords, a new note every 125 ms held 3 s, and drums every 250 ms, 30 s.
+# The 68030's share and what gave way, from the log; kept, no underrun
+CASES["middense"] = ("DENSE.MID", None, None, 0, (0, 0), 30)
 SQUARE = {"vgm", "vgz", "vgmsn", "vgmmd"}
 # the VGM cases of the DSP's chips (refused on a machine without one)
 DSP_VGM = {"vgmsn", "vgmopn", "vgmmd", "vgmopl", "vgmopl3", "vgmopl3late", "vgmlow"}
@@ -199,7 +205,7 @@ CASES["many"] = ("A.WAV", ["-r", "24585", "-c", "2", "-b", "16"], None, 24585, (
 # at a time; ten folders of 100) and a tree of 1,000 (the same ten folders, given whole)
 CASES["manym3u"] = CASES["many"]
 CASES["manytree"] = CASES["many"]
-NOT_DEFAULT = {"many", "manym3u", "manytree", "miniwav", "vgmreal"}
+NOT_DEFAULT = {"middense", "many", "manym3u", "manytree", "miniwav", "vgmreal"}
 # phase 4 (Erez, 4 Nov 2026), each a second's files from A.WAV: (the files
 # made, relative to C:\ and lame's arguments or None; what EPlay is given;
 # the files played, in turn; whether it ends then). A playlist with a file
@@ -408,8 +414,48 @@ def make_mid(path, secs):
         fh.write(b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480) + b"MTrk" + struct.pack(">I", len(ev)) + ev)
 
 
+def make_dense_mid(path, secs):
+    """a type 0 MIDI file, 120 a minute (480 a quarter): eight channels'
+    programs (strings, choir, pad, piano, flute, organ, brass, violin), a
+    note every 125 ms on the next of them, held 3 s, high (C5 to C7), and
+    the drums (kick, snare, hats) every 250 ms: some 24 notes held at once,
+    more than the synth's 16 voices"""
+    def vlq(n):
+        b = [n & 0x7f]
+        n >>= 7
+        while n:
+            b.insert(0, 0x80 | (n & 0x7f))
+            n >>= 7
+        return bytes(b)
+    progs = (48, 52, 89, 0, 73, 19, 61, 40)
+    ev = [(0, b"\xff\x51\x03\x07\xa1\x20")]
+    ev += [(0, bytes([0xc0 | c, p])) for c, p in enumerate(progs)]
+    pitch = (72, 76, 79, 84, 88, 91, 96, 79, 83, 86, 74, 77, 81, 93, 89, 95)
+    tick = 120          # (125 ms at 960 ticks a second)
+    n = secs * 8 - 24   # (the last held notes let go by the end)
+    for k in range(n):
+        t, c, note = k * tick, k % 8, pitch[(k * 5) % len(pitch)]
+        ev.append((t, bytes([0x90 | c, note, 90])))
+        ev.append((t + 2880, bytes([0x80 | c, note, 64])))
+        if k % 2 == 0:
+            d = (36, 42, 38, 42)[(k // 2) % 4]
+            ev.append((t, bytes([0x99, d, 100])))
+            ev.append((t + 60, bytes([0x89, d, 64])))
+    ev.sort(key=lambda e: (e[0], e[1][0] & 0xf0 == 0x90))    # (a note's off before an on at the same time)
+    out, at = b"", 0
+    for t, m in ev:
+        out += vlq(t - at) + m
+        at = t
+    out += vlq(0) + b"\xff\x2f\x00"
+    with open(path, "wb") as fh:
+        fh.write(b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480) + b"MTrk" + struct.pack(">I", len(out)) + out)
+
+
 def make_file(hd, case):
     f, fmt, lame, _, _, secs = CASES[case]
+    if case == "middense":
+        make_dense_mid(os.path.join(hd, f), secs)
+        return f
     if f.endswith(".MID"):
         make_mid(os.path.join(hd, f), secs)
         return f
@@ -813,6 +859,9 @@ def run(work, case, spec):
         if no_dsp(spec) and played and CASES[case][0].endswith(".MP3"):
             # (no DSP: an MP3 refused, in Erez's words, 7 Nov 2026)
             return "MP3 needs a Falcon's DSP" in played, m.describe(), "refused without a DSP: " + played
+        if case == "middense" and (spec.startswith("STE") or no_dsp(spec)):
+            SKIPS.append("middense: no synth on the DSP here")
+            return True, m.describe(), "no synth on the DSP here (skipped)"
         if spec.startswith("STE") and case == "midsyn":
             # (the STE's edition has no synth: its MIDI files go to the port)
             SKIPS.append("midsyn: the STE's edition has no synth")
@@ -871,6 +920,28 @@ def run(work, case, spec):
             ok = bool(moved) and bool(again) and "GSDSLOW=" in inf
             return ok, m.describe(), "%s | %s | EPLAY.INF %s GSDSLOW" % (
                 (moved or "not moved")[4:], (again or "not opened again")[4:], "keeps" if "GSDSLOW=" in inf else "lacks")
+        if case == "middense":
+            # (played to its end: the judge's line, the close's counts)
+            end = wait_line(log, lambda l: "words passed over finding them" in l, 120)
+            time.sleep(1)
+            lines = open(log, errors="replace").read()
+            judge = re.findall(r"the synth on the DSP: the 68030 busy (\d+)% with it over \d+ ms, (\d+) underruns, "
+                               r"(\d+) blocks late[^\n]*?(kept|too slow)", lines)
+            stop = re.findall(r"(?:stopped at|played to the end:) (\d+) ms[;,][^\n]*?\b(\d+) underruns[^\n]*?the tick (\d+)% "
+                              r"of the 68030", lines)
+            ren = re.findall(r"(\d+) blocks rendered, (\d+) late, (\d+) words passed over finding them \((\d+) before "
+                             r"the first\); the synth: (\d+) notes, (\d+) taken from others, (\d+) to (\d+) voices", lines)
+            gave = re.findall(r"the synth on the DSP: (\d+) voices from here[^\n]*", lines)
+            fault = re.findall(r"the synth on the DSP ([^:]*?): step", lines)
+            if not end or not judge or not stop or not ren:
+                return False, m.describe(), "no counts: %s" % ((end or "no close")[4:200])
+            j, st, r = judge[0], stop[-1], ren[-1]
+            ok = j[3] == "kept" and st[1] == "0" and not fault and int(st[0]) >= 29000
+            return ok, m.describe(), ("the judge %s%% over 2 s (%s); played to %s ms, %s underruns, the tick %s%%; "
+                                      "%s blocks, %s late, %s words passed over after the first; %s notes, %s taken "
+                                      "from others, %s to %s voices%s%s") % (
+                j[0], j[3], st[0], st[1], st[2], r[0], r[1], int(r[2]) - int(r[3]), r[4], r[5], r[6], r[7],
+                "; voices cut %d times" % len(gave) if gave else "", "; FAULT " + fault[0] if fault else "")
         if case == "midsyn":
             slow = wait_line(log, lambda l: "the synth too slow on this CPU" in l or "too slow; the port from" in l, 5)
             if slow:

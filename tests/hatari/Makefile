@@ -132,6 +132,18 @@ $(B)/gmsynth20.o: ../../src/gmsynth.c ../../src/gmsynth.h | $(B)
 	$(CC) $(P2060) -c -o $@ $<
 $(B)/gmset20.o: ../../src/gmset.c ../../src/gmset.h | $(B)
 	$(CC) $(P2060) -c -o $@ $<
+# GSDCPU.PRG (gsdcpu.c): the synth on the DSP's 68030 side (src/gmsdsp.c's
+# gmsd_write, as SYNTH.OVL builds it) timed on a dense piece's 16 voices
+# (python3 gmscpu.py WORK 3 32 128 GSDCPU.PRG)
+.PHONY: gsdcpu
+gsdcpu: $(B)/GSDCPU.PRG
+$(B)/GSDCPU.elf: $(B)/crt0_64k.o $(B)/gsdcpu.o $(B)/gmsdsp20.o $(B)/gmsynth20.o $(B)/gmset20.o $(B)/tos.o $(B)/libc.o $(B)/nf.o
+	$(CC) -m68020-60 -nostdlib -static -no-pie -Wl,--emit-relocs -Wl,-T,$(A)/link.ld \
+	    -Wl,--build-id=none -Wl,-z,noexecstack -Wl,--no-warn-rwx-segments -o $@ $^ -lgcc
+$(B)/gsdcpu.o: gsdcpu.c ../gmsynth/gmsdref.c ../../src/gmsdsp.h ../../src/gmsynth.h | $(B)
+	$(CC) $(P2060) -c -o $@ $<
+$(B)/gmsdsp20.o: ../../src/gmsdsp.c ../../src/gmsdsp.h ../../src/gmsynth.h | $(B)
+	$(CC) $(P2060) -DSYNTHOVL_VERSION=\"bench\" -c -o $@ $<
 # RINGCPY.PRG (ringcpy.c): the DSP synth's 68030 side, its copying timed
 # (python3 gmscpu.py WORK 3 16 0 RINGCPY.PRG)
 .PHONY: ringcpy

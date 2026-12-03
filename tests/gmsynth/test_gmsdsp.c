@@ -27,6 +27,8 @@ static unsigned short blk[GMSD_WORDS];
 static short a[2 * RATE * 4], b[2 * RATE * 4];
 static int most_words;
 
+#include "gmsdref.c"
+
 static void both(const unsigned char *m, int n)
 {
 	gms_midi(&cpu, m, n);
@@ -140,6 +142,49 @@ int main(int argc, char **argv)
 	       dot / sqrt(aa * bb + 1), 10 * log10((bb + 1) / (aa + 1)), most_words, GMSD_WORDS);
 	CHECK(dot / sqrt(aa * bb + 1) > 0.9, "the piece: correlation %.3f", dot / sqrt(aa * bb + 1));
 	CHECK(most_words <= GMSD_WORDS, "a block of %d words", most_words);
+
+	/* the copying (3 Dec 2026: runs between the loop's ends, words as
+	   they are) against 1.67's, a point at a time: the same words, block
+	   for block, through a dense piece of high notes, bends and stealing */
+	{
+		static GMSYN x, y;
+		static unsigned short bx[GMSD_WORDS], by[GMSD_WORDS];
+		static const int progs[] = { 48, 52, 89, 0, 73, 19, 61, 40, 16, 24, 32, 56, 65, 71, 53, 91 };
+		unsigned long r = 7;
+		long j, diff = 0, blocks = 0;
+		gms_init(&x, &g, RATE, GMSD_VOICES);
+		gms_init(&y, &g, RATE, GMSD_VOICES);
+		for (j = 0; j < 6000; j++) {
+			unsigned char m[3];
+			int nx, ny;
+			r = r * 1103515245UL + 12345UL;
+			if (j % 7 == 0) {
+				m[0] = (unsigned char)(0xc0 | (r >> 8 & 15));
+				m[1] = (unsigned char)progs[r >> 12 & 15];
+				gms_midi(&x, m, 2);
+				gms_midi(&y, m, 2);
+			} else if (j % 11 == 0) {
+				m[0] = (unsigned char)(0xe0 | (r >> 8 & 15));
+				m[1] = (unsigned char)(r >> 12 & 0x7f);
+				m[2] = (unsigned char)(r >> 20 & 0x7f);
+				gms_midi(&x, m, 3);
+				gms_midi(&y, m, 3);
+			} else {
+				m[0] = (unsigned char)((r >> 30 ? 0x90 : 0x80) | (r >> 8 & 15));
+				m[1] = (unsigned char)(24 + (r >> 12) % 104);
+				m[2] = (unsigned char)(1 + (r >> 20) % 127);
+				gms_midi(&x, m, 3);
+				gms_midi(&y, m, 3);
+			}
+			nx = gmsd_write(&x, pool, pts8, bx);
+			ny = ref_write(&y, pool, pts8, by);
+			blocks++;
+			if (nx != ny || memcmp(bx, by, (size_t)nx * 2))
+				diff++;
+		}
+		printf("the copying against 1.67's: %ld of %ld blocks differ\n", diff, blocks);
+		CHECK(diff == 0, "the copying: %ld blocks differ from 1.67's", diff);
+	}
 
 	/* random MIDI bytes: nothing broken */
 	{
