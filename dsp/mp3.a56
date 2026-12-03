@@ -156,7 +156,12 @@ RSREG	equ	1290		; a granule's outputs at most, and some (words)
 DLEAD	equ	512		; gapless: the SSI's lead a drop keeps (words)
 V_SVH	equ	$a3		; hri: r0 kept
 V_PKP	equ	$a4		; where the host's next packet word goes (hri)
-V_IDLE	equ	$a5		; waits this frame (the decoder ahead of the sound)
+V_IDLE	equ	$a5		; streaming: this frame's spare time, the SSI's words played
+				; while it waited (the decoder ahead of the sound; 3 Dec
+				; 2026, in place of the waits' turns, which cost more in
+				; one wait than another)
+V_IW	equ	$94		; r7 at a wait's last turn, bit 23 out of one (dbgchk's
+				; bit position too: the tests' stop, never streaming)
 V_LATE	equ	$a6		; granules late (the sound played the old one again)
 V_SV3	equ	$a7		; refill: r3 and n3 kept
 V_SVN3	equ	$a8
@@ -812,12 +817,10 @@ grx1	move	x:RXP,b			; the words in: (RXP - r0) modulo 2048
 	jge	grx2
 	jsr	pkpoll			; (the host's end word)
 	jset	#3,x:V_SF,grx9
-	move	x:V_IDLE,b		; (a wait: time the DSP had to spare)
-	move	#>1,x0
-	add	x0,b
-	move	b1,x:V_IDLE
+	jsr	idlew			; (a wait: time the DSP had to spare)
 	jmp	grx1
-grx2	move	x:(r0)+,a
+grx2	bset	#23,x:V_IW		; (out of the wait)
+	move	x:(r0)+,a
 	move	x:(r0)+,b
 	tst	a
 	jeq	grx3
@@ -970,6 +973,7 @@ stc
 	move	x0,x:V_OUT
 	move	a,x:V_SF
 	move	a,x:V_IDLE
+	bset	#23,x:V_IW		; (in no wait)
 	move	a,x:V_LATE
 	move	a,x:V_RSY
 	move	a,x:V_ALN
@@ -1032,8 +1036,8 @@ sun9	move	x:V_FRM,b		; the frames decoded
 	movep	a1,x:HRX
 	jmp	sm2
 sm0	move	#>15,x0			; the frames (19-22), packets broken (15-18), granules
-	and	x0,b			; late (9-14), the SSI's misses (7-8), waits / 256
-					; (0-6, at most 127: 32,512): each a count that
+	and	x0,b			; late (9-14), the SSI's misses (7-8), the spare
+					; time in words / 32 (0-6, at most 127: 4,064): each a count that
 	rep	#4			; runs on, so a word read twice or not at all
 	lsl	b			; takes nothing away (bit 23: the wake word's)
 	move	x:V_RSY,a
@@ -1051,8 +1055,8 @@ sm0	move	#>15,x0			; the frames (19-22), packets broken (15-18), granules
 	lsl	b
 rp5
 	move	x:V_IDLE,a
-	rep	#8			; (in 256s: a frame's whole spare time, 3 Dec 2026;
-	asr	a			; in 64s it stopped at 8,128, a third of a frame)
+	rep	#5			; (the SSI's words in 32s, to 4,064: a frame's
+	asr	a			; whole spare time, 3 Dec 2026)
 	move	#>127,x0
 	cmp	x0,a
 	jle	sm1
@@ -1191,12 +1195,10 @@ resync	move	x:V_RSY,b		; (b used)
 	rts
 
 getpkt	jclr	#2,x:V_SF,gp9		; (in already)
-	jsr	pkpoll
-	move	x:V_IDLE,b		; (a wait too: time the DSP had to spare)
-	move	#>1,x0
-	add	x0,b
-	move	b1,x:V_IDLE
-	jmp	getpkt
+	move	r7,x:V_IW		; (a wait: time the DSP had to spare)
+gp1	jsr	pkpoll
+	jset	#2,x:V_SF,gp1
+	jsr	idlex
 gp9	rts
 
 ; the SSI in the half the next granule goes to: Z set (b, x0, x1 used)
@@ -1212,16 +1214,56 @@ ih1	move	#>0,x0
 ih2	cmp	x0,b
 	rts
 
+; the DSP's spare time, as the SSI's words played while it waited (the
+; Load window's DSP share, 3 Dec 2026: the waits' turns, counted before,
+; cost more in one wait than another). A wait notes r7 as it starts
+; (V_IW) and calls idlex as it ends, which adds the words played since
+; to V_IDLE (b, x0 used, modulo the ring). Only when it waited, as the
+; turns' count used them: a gapless drop's join keeps b over a getpkt
+; whose packet is in already. Nothing in its turns: they
+; poll the host's port (pkpoll), and in Hatari, which raises no host
+; interrupt for a word, a slower turn was a slower stream's start (10
+; to 20 ms in the speed rig's starts and seeks on Falcon-4)
+idlex	move	r7,b
+	move	x:V_IW,x0
+	sub	x0,b
+	jge	ix1
+	move	#>RSZ,x0
+	add	x0,b
+ix1	move	x:V_IDLE,x0
+	add	x0,b
+	move	b1,x:V_IDLE
+	bset	#23,x:V_IW		; (out of any wait: idlew's)
+	rts
+
+; XSTREAM's wait for its input (grx1), which comes back after each
+; sample: each turn the words played since its last (b, x0, x1 used),
+; its first turn only noting r7 (V_IW's bit 23 set outside a wait)
+idlew	move	r7,x1
+	move	x:V_IW,b
+	tst	b
+	jlt	iw9			; (the wait's first turn: bit 23)
+	move	b1,x0
+	move	x1,b
+	sub	x0,b			; (modulo the ring)
+	jge	iw1
+	move	#>RSZ,x0
+	add	x0,b
+iw1	move	x:V_IDLE,x0
+	add	x0,b
+	move	b1,x:V_IDLE
+iw9	move	x1,x:V_IW
+	rts
+
 ; before a granule's synthesis: wait while the SSI plays its half (the
 ; one before last there), taking the next packet's words meanwhile
 waitsyn	jsr	inhalf
 	jne	ws9
-	jsr	pkpoll
-	move	x:V_IDLE,b
-	move	#>1,x0
-	add	x0,b
-	move	b1,x:V_IDLE
-	jmp	waitsyn
+	move	r7,x:V_IW		; (a wait)
+ws1	jsr	pkpoll
+	jsr	inhalf
+	jeq	ws1
+	jsr	idlex
 ws9	rts
 
 ; ---- the synthesis filter: a slot (synth.a56's), the 32 subband samples
@@ -3100,12 +3142,15 @@ waitrs	move	x:V_OUT,x0
 	move	#>RSREG,x0
 	cmp	x0,a
 	jge	wrs9
-	jsr	pkpoll
-	move	x:V_IDLE,b
-	move	#>1,x0
-	add	x0,b
-	move	b1,x:V_IDLE
-	jmp	waitrs
+	move	r7,x:V_IW		; (a wait)
+wrs1	jsr	pkpoll
+	move	x:V_OUT,x0
+	jsr	rsdist
+	move	#>RSREG,x0
+	cmp	x0,a
+	jlt	wrs1
+	jsr	idlex
+	move	#>RSREG,x0		; (x0 as it was)
 wrs9	rts
 
 ; a = the SSI's distance (r7) on from x0, modulo the ring

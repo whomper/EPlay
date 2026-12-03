@@ -64,6 +64,8 @@ int mp_dsp_block(unsigned short *w);
    down: its 68030 overloaded, 3 Dec 2026), and that most now; the voices
    left out of a block for its room, so far */
 void mp_dsp_most(int n);
+long mp_dsp_ahead(void);	/* the records made ahead, ms (the Load window's) */
+long mp_dsp_ahead_most(void);
 int mp_dsp_most_now(void);
 unsigned long mp_dsp_left(void);
 #endif

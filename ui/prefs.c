@@ -38,6 +38,7 @@ static int mini, mini_saved;		/* the mini player (View > Mini player), saved at 
 static short win[4], win_saved[4];	/* the window's place (WINDOW=x,y,w,h; D43): 0 wide, none */
 static short font_[2] = { 1, 0 }, font_saved[2] = { 1, 0 };	/* FONT=id,points (Options > Font...; 1 the system font) */
 static short lwin[5], lwin_saved[5];	/* the library window's (LIBWINDOW=x,y,w,h,open; Erez, 30 Nov 2026): [2] 0 none */
+static short ldwin[4], ldwin_saved[4];	/* the Load window's (LOADWINDOW=x,y,open; 3 Dec 2026): [3] 1 when kept (BSS: the 68030's pads) */
 static short mwin[3], mwin_saved[3];	/* the mini player's own (MINIWINDOW=x,y; Erez, 21 Nov 2026): [2] 1 when kept */
 static int log_on;			/* LOG=: Options > Write a log (guidelines 6.5): off until ticked */
 static char gsdslow[12];		/* GSDSLOW=: the version whose synth on the DSP this 68030 couldn't keep up with */
@@ -222,6 +223,23 @@ void settings_load(void)
 		if (id >= 1 && id < 32767 && pt >= 0 && pt < 200) {
 			font_[0] = font_saved[0] = (short)id;
 			font_[1] = font_saved[1] = (short)pt;
+		}
+	}
+	if (inf_get(inf, inf_n, "LOADWINDOW", v, sizeof(v))) {
+		long a[3];
+		char *p = v, *e;
+		int i, k = 0;
+		for (i = 0; i < 3; i++) {
+			a[i] = strtol(p, &e, 10);
+			if (e == p)
+				break;
+			k++;
+			p = *e == ',' ? e + 1 : e;
+		}
+		if (k == 3 && a[0] >= 0 && a[1] >= 0 && a[0] < 32767 && a[1] < 32767) {
+			for (i = 0; i < 3; i++)
+				ldwin[i] = ldwin_saved[i] = (short)a[i];
+			ldwin[3] = ldwin_saved[3] = 1;
 		}
 	}
 	if (inf_get(inf, inf_n, "MINIWINDOW", v, sizeof(v))) {
@@ -454,6 +472,15 @@ static void save_in(void)
 			return;
 		memcpy(inf3, inf2, (size_t)n);
 	}
+	if (ldwin[3]) {
+		static const char ldnote[] = "; The Load window's place: x,y, and 1 if it was open at the end\r\n";
+		char ws[24];
+		snprintf(ws, sizeof(ws), "%d,%d,%d", ldwin[0], ldwin[1], ldwin[2]);
+		n = inf_set(inf3, n, "LOADWINDOW", ws, ldnote, inf2, INF_MAX);
+		if (n < 0)
+			return;
+		memcpy(inf3, inf2, (size_t)n);
+	}
 	if (mwin[2]) {
 		static const char mwnote[] = "; The mini player's place: x,y (its own, apart from the full window's)\r\n";
 		char ws[24];
@@ -591,6 +618,7 @@ static void save_in(void)
 	memcpy(win_saved, win, sizeof(win));
 	memcpy(mwin_saved, mwin, sizeof(mwin));
 	memcpy(lwin_saved, lwin, sizeof(lwin));
+	memcpy(ldwin_saved, ldwin, sizeof(ldwin));
 	memcpy(font_saved, font_, sizeof(font_));
 	shuffle_saved = shuffle;
 	repeat_saved = repeat;
@@ -912,7 +940,7 @@ void settings_set_volume(int v)
 void settings_flush(void)
 {
 	if (volume != volume_saved || mini != mini_saved || memcmp(win, win_saved, sizeof(win)) || memcmp(mwin, mwin_saved, sizeof(mwin)) || recent_dirty ||
-	    memcmp(lwin, lwin_saved, sizeof(lwin)) || memcmp(font_, font_saved, sizeof(font_)) ||
+	    memcmp(lwin, lwin_saved, sizeof(lwin)) || memcmp(ldwin, ldwin_saved, sizeof(ldwin)) || memcmp(font_, font_saved, sizeof(font_)) ||
 	    shuffle != shuffle_saved ||
 	    repeat != repeat_saved || gateway != gateway_saved || urls_dirty || gate_dirty)
 		save();
@@ -982,6 +1010,28 @@ void settings_set_font(short id, short pt)
 	font_[0] = id;
 	font_[1] = pt;
 	save();			/* (at once, as Settings' OK: the guidelines' 5.3) */
+}
+
+int settings_loadwindow(short *x, short *y)
+{
+	if (!ldwin[3])
+		return 0;
+	*x = ldwin[0];
+	*y = ldwin[1];
+	return 1;
+}
+
+int settings_loadwindow_open(void)
+{
+	return ldwin[3] && ldwin[2] == 1;
+}
+
+void settings_set_loadwindow(short x, short y, int open)
+{
+	ldwin[0] = x;
+	ldwin[1] = y;
+	ldwin[2] = (short)(open != 0);
+	ldwin[3] = 1;
 }
 
 int settings_libwindow_open(void)

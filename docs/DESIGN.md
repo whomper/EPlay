@@ -72,8 +72,8 @@ disk --32 KB reads--> MP3 data (TT RAM) --host interrupt, as the DSP asks--> DSP
   a granule finished with the SSI already back in its half counts as late. The next frame's
   packet comes while it waits: from the moment the last granule's bits are read (PKT free), the
   DSP sets HF2, and the tick sends words whenever the host port has room, never waiting for it.
-  After each frame the DSP sends a status word: granules late, and its waits (each about
-  1.2 µs: its time to spare). EPLAY.LOG gives them, so a real Falcon says how the DSP keeps up.
+  After each frame the DSP sends a status word: granules late, and its time to spare (its
+  waits' turns until 3 Dec 2026; since, the SSI's words played while it waited). EPLAY.LOG gives them, so a real Falcon says how the DSP keeps up.
   The SSI is put in step with the frame (TFS) before its interrupt is on, so left is left. No
   `rep` longer than a few µs is left in the decoder (they became `do` loops): the SSI's
   interrupt can't wait through one.
@@ -2466,9 +2466,9 @@ the whole picture 365, 370 (165); Next 405, 410 (185); Down 250, 235 (50); Retur
   bit for bit with a DSP up to 13 % slower. Hatari's DSP core, though, never raises the SSI's transmit
   underrun, the one fault that would click without a late granule. So `dsp/mp3.a56`'s `tue` (the
   SSI's transmit with exception) sets `V_SF` bit 5. After each frame it is counted in bits 6 and 7
-  (running on), and the status word carries that count in its bits 7 and 8, beside the waits in 256s
-  in bits 0 to 6 (at most 32,512, a frame's whole spare time; in 64s until 3 Dec 2026, which stopped
-  at a third of a frame, too short for the Load window's DSP share). `dspmp3.c` counts them, and EPLAY.LOG's line at a stop says
+  (running on), and the status word carries that count in its bits 7 and 8, beside its spare time
+  in bits 0 to 6 (since 3 Dec 2026 the SSI's words played while it waited, in 32s, at most 4,064: a
+  frame's whole spare time, for the Load window; before, its wait loops' turns in 64s, at most 8,128). `dspmp3.c` counts them, and EPLAY.LOG's line at a stop says
   "N with a slot missed". Three misses, like three granules late, put the rest of the file on Normal
   (32,780 Hz). `tests/dspmp3/stream.c`'s `SIMTUE=N` raises the exception on every Nth slot (in
   `make dsptest`): the sound stays bit for bit the model's, and the frames are counted. What the owner's
@@ -4065,3 +4065,51 @@ plays there); with the FDI's driver, the port alone. `make test` checks the rule
 and that every `Devconnect` on the external clock in atari/snd.c goes through it but the clock's
 measure (its adder off) and the FDI's lines set as Cubase Audio sets them (tests/snd/route.py, which
 fails on 1.68's snd.c). Hatari has no external clock, so no rig plays this path.
+
+## The Load window (decided 3 Dec 2026, after 1.68)
+
+View > Load opens a window of its own (the owner's choices, 3 Dec 2026: its own window, the music
+ready kept in it, its place and whether it is open kept in `EPLAY.INF` as `LOADWINDOW=x,y,open`).
+It shows, each second, the processor's share and, on a Falcon, the DSP's: 25 segments of 4 % each,
+green to 60 %, yellow to 84 %, red beyond, unlit ones dark grey; the figure; the most in the last
+10 s, a segment held lit. Then the music ready ahead, a cyan bar on the most the queue holds. Under
+16 colours the colours are patterns (half, three quarters, solid; an unlit segment a dot). The look
+is `play_load` once a second from GEM's turn; only the segments and figures that changed are drawn
+again; shut, it costs nothing (the queue's fill is timed only while it is open: two reads of the
+200 Hz clock a turn).
+
+- **The processor:** the tick's share (its own clock, as the log's) and GEM's turns filling the queue
+  or making the synth's records (the 200 Hz clock, unbiased over many turns). Not GEM's or other
+  programs' time: the sound's own.
+- **The DSP, an MP3 or a resampled WAV or AIFF** (`dsp/mp3.a56`): the time it waits, as the SSI's
+  words played meanwhile. A wait for a packet, for the SSI's half or for the resampler's region
+  notes the transmit pointer (r7) as it starts waiting (`V_IW`) and calls `idlex` as it ends, which
+  adds its advance (modulo the ring) to `V_IDLE`; nothing is added in the wait's turns, which poll
+  the host's port (`pkpoll`: Hatari raises no host interrupt for a word, and a slower turn there
+  was a stream's start 10 to 20 ms later on Falcon-4). Only a wait that waits does either, as the
+  turns' count before it: a gapless drop's join keeps b over a `getpkt` whose packet is in already
+  (`make dsptest`'s SIMDROP cases broke when it didn't). XSTREAM's wait for its input comes back
+  after every sample, so it counts each turn instead (`idlew`). The status word carries it in 32s; the host adds half a step a frame and divides by
+  the words played (2 a frame at the output's rate). Counting the waits' turns, as before, was 2.3 µs
+  a turn in the stream simulator's waits for the SSI and far less where it waits for the host's
+  packets: Hatari's Falcon showed a 320 kbit/s MP3 at 13 % where the simulator, timing it, had 88 %.
+  The stream simulator now prints the share (87 % for its 320 kbit/s file, 96 % resampled; at
+  `SIMLOAD=75` 65 %: three quarters, as it should be) and fails when it isn't between 0 and the whole.
+- **The DSP, the internal synth** (`dsp/gms.a56`): its third report, the transmit words gone by while
+  it made its blocks (`$a00000`, 21 bits running on), over the words played (4 a frame).
+- **The VGM chips on the DSP** have no measure yet: their row names them without a figure.
+- **Music ready:** the queue for a file or a station (its most: the whole queue), the synth on the
+  DSP's records made ahead (its most: 12 s); none for a VGM on the YM2149 or MIDI to the port.
+
+`tests/hatari/load_test.py` opens it from `LOADWINDOW=`, plays a WAV, an MP3 and a MIDI file, checks
+each second's figures (its `EPLAY load` lines on the console), and that the place is kept after ^Q.
+Falcon-4:256: the resampler 26 %, a 320 kbit/s MP3 51 %; the reference Falcon, the synth 11 % of the
+DSP and 39 % of the 68030 (its voices cut to 10 of 16 there, as `GSD_SHED` does); the STE, a WAV 40 %
+of the 68000.
+
+The window's code and the INF key moved the code that draws EPlay's window on the 68030's caches:
+the start in the mini player came out 20 ms slower on Falcon-4 (595 to 615 ms, three runs out of
+three) and the first window 10 ms, the play side alone (play.c, the DSP's figures) not at all
+(590). The 68030's pads (`atari/pad.S`) are made again, now against 1.68's map, the first round
+since 1.63's: every section both hold at 1.68's place mod 256 (but a run of the data between two of
+the window's new variables); the mini start 595 and 605 again.

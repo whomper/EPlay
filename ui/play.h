@@ -63,6 +63,20 @@ extern char play_out[80];	/* "FDI  44.1 kHz" */
 extern long play_kbps, play_hz;	/* the file's bit rate (a VBR file's average), its rate */
 extern const char *play_via;	/* "FDI", "DSP" or "DMA": where it plays */
 long play_ms(void);		/* how far it has played */
+/* the Load window's: the processor's share of the time the sound takes
+   (the tick, GEM's turns for it), the DSP's (-1: not measured; 0: not in
+   use) and what runs there, the music ready ahead and the most it holds
+   (-1: none kept), each over the time since the last call (once a
+   second); all -1 when nothing plays. play_load_watch(1) as the window
+   opens (GEM's turns timed only then) */
+typedef struct {
+	int cpu, dsp;
+	const char *dsp_what;
+	int voices, of;		/* the synth on the DSP: voices at most now, of its start's */
+	long lead_ms, lead_most;
+} PLAYLOAD;
+void play_load(PLAYLOAD *l);
+void play_load_watch(int on);
 long play_tick_share(void);		/* the tick's share of the 68030, % (the log) */
 const char *play_keep_up(void);	/* the first underrun and the least lead, for the log */
 const char *play_stream_note(void);	/* the tick's longest gap, the stream's first troubles, for the log */

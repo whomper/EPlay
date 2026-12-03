@@ -1018,6 +1018,25 @@ int mp_dsp_block(unsigned short *w)
 	return 1;
 }
 
+/* the Load window's: the records made ahead of the blocks, ms (the most
+   when the file's are all made) */
+long mp_dsp_ahead(void)
+{
+	long now;
+	if (!syn || syn_rate <= 0)
+		return 0;
+	if (!making)
+		return AHEAD_DSP;
+	now = base_ms + (long)(syn_smp / (unsigned long)syn_rate) * 1000L +
+	      (long)(syn_smp % (unsigned long)syn_rate * 1000UL / (unsigned long)syn_rate);
+	return (long)made_ms > now ? (long)made_ms - now : 0;
+}
+
+long mp_dsp_ahead_most(void)
+{
+	return AHEAD_DSP;
+}
+
 void mp_dsp_most(int n)
 {
 	if (!syn || !so)

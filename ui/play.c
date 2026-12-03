@@ -1375,9 +1375,16 @@ static int cmp_mp3(void)
 	return cmp && !cmp_vgm;
 }
 
+static long q_ms(long ahead);
 static long q_lead_ms(void)
 {
-	long ahead = q_w - q_r, r = kind && !dsp ? out_rate : rate;
+	return q_ms(q_w - q_r);
+}
+
+/* the queue's bytes as ms of music */
+static long q_ms(long ahead)
+{
+	long r = kind && !dsp ? out_rate : rate;
 	if (cmp_mp3() && out_rate > 0) {
 		/* (an MP3 the CPU decodes: the queue
 		   holds the output's 16-bit stereo, 4 bytes a frame, not the
@@ -1736,7 +1743,25 @@ static void fill_cmp_(unsigned long t0, int ms, int low)
 static unsigned long fill_last;	/* (fill's: when the last turn read) */
 static long q_bps;			/* the queue's bytes a second of music (a file's PCM; 0: none) */
 
+static void fill_one(unsigned long t0, int ms, int low);
+static int ld_on;			/* the Load window open: fill's time measured */
+static unsigned long ld_fill;		/* (200 Hz ticks: unbiased over many turns) */
+
+/* the queue topped up (GEM's turn): its time counted while the Load
+   window is open (two reads of the clock a turn, none when it's shut) */
 static void fill(unsigned long t0, int ms, int low)
+{
+	unsigned long a;
+	if (!ld_on) {
+		fill_one(t0, ms, low);
+		return;
+	}
+	a = tos_hz200();
+	fill_one(t0, ms, low);
+	ld_fill += tos_hz200() - a;
+}
+
+static void fill_one(unsigned long t0, int ms, int low)
 {
 	long piece = low ? PIECE / 2 : PIECE;
 	int must = low;
@@ -3168,6 +3193,120 @@ long play_tick_share(void)
 	return all ? (long)(t_busy * 100 / all) : 0;
 }
 
+/* the Load window's figures (play_load): each call's over the time
+   since the last */
+static unsigned long ld_at, ld_tb, ld_tl, ld_fl;
+#ifndef EPLAY_ST
+static unsigned long ld_dt;
+static long ld_dw, ld_df, ld_gb;
+#endif
+static int ld_was;			/* what played at the last look */
+
+void play_load_watch(int on)
+{
+	ld_on = on;
+	ld_at = 0;
+}
+
+/* the DSP's spare time while it decodes or resamples: the SSI's words
+   played while it waited (w, a frame's count short by half a step: in
+   32s, rounded down), over those played in t 200 Hz ticks (2 a frame at
+   out_rate): its idle share, % */
+#ifndef EPLAY_ST
+static long ld_idle(long w, long f, unsigned long t)
+{
+	long words = (long)t * (out_rate / 100);	/* (t / 200 s x out_rate x 2, / 100) */
+	w += f * 16;
+	return words > 0 ? w * 100 / words : 0;	/* (w some 10^5 a second: x 100 fits) */
+}
+#endif
+
+void play_load(PLAYLOAD *l)
+{
+	unsigned long now = tos_hz200(), tb = t_busy, tl = t_last, dt = now - ld_at;
+	int what = state == PS_PLAYING ? 1 + dsp + 2 * gsd : 0;
+	l->cpu = l->dsp = -1;
+	l->dsp_what = "";
+	l->voices = l->of = 0;
+	l->lead_ms = l->lead_most = -1;
+	if (state != PS_PLAYING || paused) {
+		ld_at = 0;
+		return;
+	}
+	/* the music ready: the queue (a file, an MP3 on the DSP, one made on
+	   the CPU), the synth on the DSP's records made ahead; none for a
+	   VGM on the YM2149 or MIDI to the port (nothing kept ahead) */
+#ifndef EPLAY_ST
+	if (gsd) {
+		l->lead_most = mp_dsp_ahead_most();
+		l->lead_ms = mp_dsp_ahead();
+	} else
+#endif
+	if (!vgm && !mid) {
+		l->lead_ms = q_lead_ms();
+		l->lead_most = q_ms(q_size);
+	}
+	if (!ld_at || what != ld_was || dt < 40) {
+		if (!ld_at || what != ld_was) {	/* (a new look: figures from the next) */
+			ld_at = now;
+			ld_tb = tb;
+			ld_tl = tl;
+			ld_fl = ld_fill;
+			ld_was = what;
+#ifndef EPLAY_ST
+			if (dsp)
+				dspmp3_load_counts(&ld_dw, &ld_df, &ld_dt);
+			ld_gb = gsd ? dspgms_busy() : -1;
+#endif
+		}
+		return;
+	}
+	/* the processor: the tick's share (its own clock) and GEM's turns
+	   filling the queue or making the synth's records */
+	l->cpu = (int)((tl > ld_tl && tb >= ld_tb && ld_tl ? (long)((tb - ld_tb) * 100 / (tl - ld_tl)) : 0) +
+		       (long)((ld_fill - ld_fl) * 100 / dt));
+	if (l->cpu > 100)
+		l->cpu = 100;
+	ld_at = now;
+	ld_tb = tb;
+	ld_tl = tl;
+	ld_fl = ld_fill;
+#ifndef EPLAY_ST
+	if (dsp) {
+		long w, f;
+		unsigned long at;
+		dspmp3_load_counts(&w, &f, &at);
+		if (f > ld_df && at != ld_dt) {
+			long idle = ld_idle(w - ld_dw, f - ld_df, at - ld_dt);
+			l->dsp = idle >= 100 ? 0 : (int)(100 - idle);
+			ld_dw = w;
+			ld_df = f;
+			ld_dt = at;
+		} else
+			l->dsp = 100;	/* (no frame in a second: it's behind) */
+		l->dsp_what = kind ? "resampler" : "MP3 decoder";
+	} else if (gsd) {
+		long b = dspgms_busy();
+		if (b >= 0 && ld_gb >= 0 && out_rate > 0) {
+			/* (its transmit's words while it made blocks, 21 bits
+			   running on; 4 a frame) */
+			long d = (b - ld_gb) & 0x1fffffL;
+			long words = (long)dt * (out_rate / 50);	/* (dt / 200 s x rate x 4) */
+			l->dsp = words > 0 ? (int)(d * 100 / words) : 0;
+			if (l->dsp > 100)
+				l->dsp = 100;
+		}
+		ld_gb = b;
+		l->dsp_what = "synth";
+		l->voices = mp_dsp_most_now();
+		l->of = gsd_cap;
+	} else if (vgm && vp_on_dsp())
+		l->dsp_what = "VGM chips";
+	else
+		l->dsp = 0;
+#endif
+}
+
 #ifndef EPLAY_ST
 /* (the synth on the DSP's budget, GSD_SHED: its look from here) */
 static void gsd_budget_start(void)
@@ -3345,7 +3484,7 @@ const char *play_keep_up(void)
 		long fr, late, wmin, wavg;
 		dspmp3_stream_info(&fr, &late, &wmin, &wavg);
 		snprintf(b, sizeof(b), "%ld frames decoded, %ld granules late, %ld packets broken, %ld with a slot "
-			 "missed; the DSP's waits a frame: least %ld, mean %ld; the tick %ld%% of the 68030 (frames made "
+			 "missed; the DSP's spare time a frame, the SSI's words: least %ld, mean %ld; the tick %ld%% of the 68030 (frames made "
 			 "%ld%%, sent %ld%%)", fr, late, dspmp3_stream_resyncs(), dspmp3_stream_misses(), wmin, wavg,
 			 play_tick_share(), play_parse_share(), play_push_share());
 		return b;

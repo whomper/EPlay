@@ -78,6 +78,12 @@ int settings_libwindow(short *x, short *y, short *w, short *h);
 /* the content font: FONT=id,points (1 the system font) */
 void settings_font(short *id, short *pt);
 void settings_set_font(short id, short pt);
+/* the Load window's place and whether it was open at the end
+   (LOADWINDOW=x,y,open: 3 Dec 2026), saved by settings_flush: 1 with a
+   place, 0 with none kept */
+int settings_loadwindow(short *x, short *y);
+int settings_loadwindow_open(void);
+void settings_set_loadwindow(short x, short y, int open);
 int settings_libwindow_open(void);
 void settings_set_libwindow(short x, short y, short w, short h, int open);
 void settings_set_mini(int on);

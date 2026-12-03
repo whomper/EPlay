@@ -283,7 +283,7 @@ int main(int argc, char **argv)
 				int nm2 = (int)(w >> 7) & 3;
 				frames += (nf4 - f4) & 15;
 				if ((nf4 - f4) & 15)
-					waits += (long)(w & 127) * 256 * ((nf4 - f4) & 15);
+					waits += (long)(w & 127) * 32 * ((nf4 - f4) & 15);
 				miss += (nm2 - m2) & 3;
 				m2 = nm2;
 				late += (nl6 - l6) & 63;
@@ -474,7 +474,15 @@ int main(int argc, char **argv)
 	       "put back in step %ld times, %ld packets sent; the system stack %u deep at most (P:%04x)%s\n",
 	       strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1], frames, late, rsy, miss, aln, sent,
 	       sp_most, sp_most_at, dead ? "; the DSP stopped" : "");
-	printf("%s: the DSP's waits %ld over %llu clocks, %ld frames\n", strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1], waits, (unsigned long long)cycles, frames);
+	/* (the Load window's DSP share: the spare words told, half a step
+	   added a frame, over the words played, a slot each) */
+	if (frames > 0 && cycles > 0) {
+		double played = (double)cycles / (double)slot_cycles, spare = (double)waits + 16.0 * (double)frames;
+		printf("%s: the DSP spare %.0f of %.0f words played: busy %.1f %%\n",
+		       strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1], spare, played, 100.0 - 100.0 * spare / played);
+		if (spare <= 0 || spare >= played)
+			return 1;
+	}
 	/* (SIMTUE: each frame's misses counted, at most one a frame) */
 	if (tue_every && (miss == 0 || miss > frames))
 		return 1;

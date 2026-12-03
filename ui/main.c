@@ -32,6 +32,7 @@
 #include "play.h"
 #include "tooltip.h"
 #include "libhost.h"
+#include "loadwin.h"
 #include "netsrc.h"
 #include "prefs.h"
 #include "list.h"
@@ -56,7 +57,7 @@ short vdi_h, cw, ch, scr_w, scr_h, desk_x, desk_y, desk_w, desk_h, planes;
 short gl_wchar, gl_hchar, ap_id;
 
 enum { C_ABOUT = 1, C_OPEN, C_QUIT, C_PLAY, C_STOP, C_SETTINGS, C_SHUFFLE, C_REPEAT, C_CLEAR, C_PREV, C_NEXT,
-       C_REMOVE, C_MINI, C_SAVE, C_GUIDE, C_URL, C_DIRECT, C_GATEWAY, C_KEYS, C_FIND, C_SELALL, C_LOG, C_LIBRARY, C_FONT };
+       C_REMOVE, C_MINI, C_SAVE, C_GUIDE, C_URL, C_DIRECT, C_GATEWAY, C_KEYS, C_FIND, C_SELALL, C_LOG, C_LIBRARY, C_FONT, C_LOAD };
 
 static const MBAR_ITEM m_desk[] = {
 	{ "About EPlay...", 0, C_ABOUT },
@@ -81,6 +82,7 @@ static const MBAR_ITEM m_edit[] = {
 };
 static const MBAR_ITEM m_view[] = {
 	{ "Mini player", 0, C_MINI },	/* (the bar alone: Erez, 3 Nov 2026) */
+	{ "Load", 0, C_LOAD },		/* (its own window: the processor's and the DSP's share, 3 Dec 2026) */
 	{ 0, 0, 0 }
 };
 static const MBAR_ITEM m_play[] = {
@@ -2017,6 +2019,9 @@ static void command(int c)
 	case C_MINI:
 		mini_switch();
 		break;
+	case C_LOAD:
+		loadw_open();
+		break;
 	case C_PREV: {
 		int i = playable_from(list_cur, 0, 1);
 		if (i >= 0)
@@ -2431,6 +2436,8 @@ static void message(short *msg)
 			return;
 		}
 	}
+	if (loadw_message(msg))
+		return;
 	if (libh_message(msg))
 		return;			/* (the library window's) */
 	switch (msg[0]) {
@@ -2755,8 +2762,10 @@ static void turn(int nested)
 	play_busy_turn = (which & (MU_MESAG | MU_KEYBD | MU_BUTTON)) != 0 || tos_ms() - turn_t0 >= 30;
 	step(playing && (!piece || play_net_low()) && !open_due && !next_due);
 	play_busy_turn = 0;
-	if (!nested)
+	if (!nested) {
 		libh_step();		/* (the library window's rows it waits for) */
+		loadw_step();		/* (the Load window's look, each second) */
+	}
 	menu_update();			/* (greyed as things are now: MENUS 1.3) */
 	play_idle_give();		/* (the sound system for others while nothing plays) */
 }
@@ -2926,7 +2935,9 @@ int app_main(void)
 	}
 	crash_offer("EPlay", "in EPlay's folder");
 	if (settings_libwindow_open())
-		libh_open();		/* (open at the end before: where it was, Erez, 30 Nov 2026) */
+		libh_open();
+	if (settings_loadwindow_open())
+		loadw_open();		/* (open at the end before: where it was) */		/* (open at the end before: where it was, Erez, 30 Nov 2026) */
 	{
 		const char *cmd = av_command();	/* started with files */
 		if (*cmd)
@@ -2970,7 +2981,8 @@ int app_main(void)
 	else
 		quit_step("the sound stopped, the DSP and the matrix given back");
 	remember_place();
-	libh_quitting();		/* (the library window's place, open) */
+	libh_quitting();
+	loadw_quitting();		/* (the library window's place, open) */
 	settings_flush();		/* (the volume, if it changed) */
 	quit_step("settings saved");
 	if (wh > 0) {

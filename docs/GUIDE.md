@@ -153,6 +153,7 @@ place (it stays as small as it is).
 - **Edit:** Remove from the list (Del), the selected rows; Clear the list keeps only the file that
   plays; Select all (^A).
 - **View:** Mini player: the window becomes the bar alone, and back. `EPLAY.INF` keeps it.
+  Load opens the **Load window** (below).
 - **Play:** Play/Pause (Space), Stop (Clr Home), Previous (Shift+Left), Next (Shift+Right);
   **Shuffle** plays the list in a random order, each file once a round, the list itself left as
   it is; **Repeat** goes round Off, All (the list again from its start) and One (the file again).
@@ -168,6 +169,18 @@ place (it stays as small as it is).
 A command that can't act now is greyed, and its key does nothing: Save playlist and Clear the list
 with an empty list, Remove from the list with no row selected, Stop with nothing playing,
 Previous and Next with nothing before or after.
+
+**The Load window** (View > Load) shows how much the music takes of the machine, each second. The
+first meter is the processor's share (68030, 68000 or ColdFire): the time the sound's own work
+takes, feeding the sound and filling the queue, not what other programs or GEM take. On a Falcon
+the second is the DSP's: the MP3 decoder, the resampler (a WAV or AIFF played at the Falcon's own
+rate) or the internal synth (with its voices now, out of those it started with); "not in use" when
+the DMA plays alone. Each meter lights a segment for every 4 %, green to 60 %, yellow to 84 %, red
+beyond, with the figure beside it, and the most in the last 10 seconds (a segment held lit). Music
+ready is how far ahead of the sound the music is: the queue for a file or a station, the internal
+synth's notes worked out ahead; none for a VGM on the YM2149 or MIDI to the MIDI port. On a mono or
+four-colour screen the colours are patterns. The window keeps its place, and if it was open at the
+end it opens again at the next start (`EPLAY.INF`). The VGM chips on the DSP show no figure yet.
 
 **Add files** is EPlay's own file dialog. Choose the drive and the folder (or one of the last ten
 from **Folders**), narrow the list by type and by a name mask (`*` and `?`), and sort it. Select

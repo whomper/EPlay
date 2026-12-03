@@ -40,6 +40,7 @@ long dspmp3_stream_fps1000(void) { return 0; }
 void dspmp3_stream_info(long *frames, long *late, long *wmin, long *wavg) { *frames = *late = *wmin = *wavg = 0; }
 long dspmp3_stream_resyncs(void) { return 0; }
 long dspmp3_stream_misses(void) { return 0; }
+void dspmp3_load_counts(long *waits, long *frames, unsigned long *at) { *waits = *frames = 0; *at = 0; }
 long dspmp3_stream_aligns(void) { return -1; }
 int dspmp3_stream_stalled(unsigned long hz) { (void)hz; return 0; }
 void dspmp3_stall_test(void) { }
@@ -129,6 +130,7 @@ int dspgms_noplay;
 void dspgms_play(void) { }
 void dspgms_poll(void) { }
 long dspgms_late(void) { return 0; }
+long dspgms_busy(void) { return -1; }
 long dspgms_skipped(void) { return 0; }
 int dspgms_step(void) { return 3; }
 long dspgms_skipped_lead(void) { return 0; }

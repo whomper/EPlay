@@ -418,12 +418,25 @@ int dspmp3_tick_pushing(void)
 	return s_have;
 }
 
+/* the Load window's: the waits told so far, the frames, and the 200 Hz
+   clock at the last (GEM's; read whole between the tick's words) */
+void dspmp3_load_counts(long *waits, long *frames, unsigned long *at)
+{
+	volatile long *vf = &s_frames, *vw = &s_wsum;
+	volatile unsigned long *vt = &s_last;
+	do {
+		*frames = *vf;
+		*waits = *vw;
+		*at = *vt;
+	} while (*frames != *vf);
+}
+
 TICK_CODE("40dspmp3_tick_status")
 void dspmp3_tick_status(void)
 {
 	while (HISR & 1) {
 		unsigned long w = HTX32 & 0xffffff;
-		long waits = (long)(w & 127) * 256;	/* (in 256s, to 32,512: a frame's whole spare time) */
+		long waits = (long)(w & 127) * 32;	/* (the spare time: the SSI's words in 32s, to 4,064) */
 		int f4 = (int)(w >> 19) & 15, r4 = (int)(w >> 15) & 15, l6 = (int)(w >> 9) & 63, df;
 		int m2 = (int)(w >> 7) & 3;	/* (the SSI's misses: a slot it had no word for) */
 		if (w & 0x800000) {

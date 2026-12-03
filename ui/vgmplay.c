@@ -293,6 +293,12 @@ static void cpu_open(const VGMHEAD *h, long want, const char *why)
 
 /* the machine has a YM2149 (an ST, an STE, a TT, a Falcon: _MCH 0 to 3;
    not a Milan's 4, nor a FireBee) */
+/* a chip of it on the DSP (the Load window's) */
+int vp_on_dsp(void)
+{
+	return use_opn || use_opl || use_sn;
+}
+
 int vp_has_ym(void)
 {
 	/* (the XBIOS's sound alone: none taken but through it, mxPlay's way,
