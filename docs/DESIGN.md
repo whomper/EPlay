@@ -2214,8 +2214,8 @@ What EPlay needs beyond common's layer:
 ## Write a log (14 Nov 2026; the guidelines' 6.5, AERA-Atari 84aeb6e)
 
 "No log without its switch": EPLAY.LOG is written only with **Options > Write a log** ticked (last
-in Options, after a line; Settings' Files page, "Write a log (EPLAY.LOG)", the same setting, the
-two ticks in step), `LOG=` in EPLAY.INF, off until ticked. With it off nothing goes to the disk
+in Options, after a line; until 3 Dec 2026 also on Settings' Files page, which the guidelines'
+3.1 now keeps out of Settings), `LOG=` in EPLAY.INF, off until ticked. With it off nothing goes to the disk
 (`elog_switch`: conn.c's file name empty, the lines held since the start dropped, a crash's report
 CRASH.LOG's alone); each line still goes to the emulator's console for the rigs. The status line's
 "see EPLAY.LOG" (the FDI's clock) says "tick Write a log" with it off. The play rig's `quit` (no
@@ -3981,3 +3981,13 @@ of 8ec9567 runs at that start (net_rate returned at its first test, and an STE h
 was the layout. net_rate is now built for the DSP's editions alone (6e2e665), and the STE reads
 1,805 / 1,805, its 53 rows within a tick of 1.66's (the 8 files' start 2,030 in both, as accepted
 for 1.66). EPLAY.PRG and EPLAYFB.PRG are byte for byte the gated candidate's.
+
+## Settings: no heading over a page, no log (3 Dec 2026; the guidelines' 3.1 and 6.4)
+
+The family's Settings standard changed again (AERA-Atari 980d6ab, common 1483590): no heading and
+no line over a page (the list's black bar names it), a page's settings from row 2; no explanations
+in the dialog, only labels, ticks, fields, choices and their units, each explanation in the guide's
+Settings chapter (EPlay's were there already); no Advanced page, and Write a log out of Settings,
+in the Options menu alone (LOG= as before). EPlay's Files page keeps "Use the system file
+selector"; Library's "Its MP3 for the Falcon:" is its radios' label and stays. The dialog is 18 rows
+(20 before): Library, the fullest page, to its row 8 from row 2, and the row of air.

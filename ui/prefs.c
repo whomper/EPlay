@@ -616,7 +616,7 @@ const char *settings_output_name(int out)
    Options menu's, and the Gateway's address and port, which were on a
    page of their own, Stations) ---- */
 
-static short d_out, d_rg, d_fsel, d_log, d_mid, d_direct;
+static short d_out, d_rg, d_fsel, d_mid, d_direct;
 
 /* the machine has it: the synth in every edition but the STE's, the port
    where the MIDI ACIA is */
@@ -743,7 +743,8 @@ static void page_files(SETTINGS *s, short x, short y, void *user)
 	(void)y;
 	(void)user;
 	set_tick(s, x, set_y(s, 0), "Use the system file selector", &d_fsel);
-	set_tick(s, x, set_y(s, 2), "Write a log (EPLAY.LOG)", &d_log);
+	/* (Write a log: the Options menu alone, LOG=; no Advanced page
+	   and no log in Settings, the guidelines' 3.1, 3 Dec 2026) */
 }
 
 enum { P_PLAYING, P_LIBRARY, P_FILES, P_GATEWAY, P_N };
@@ -783,7 +784,6 @@ void prefs_dialog(void)
 	d_rg = (short)rgain;
 	d_mid = (short)settings_midi();
 	d_fsel = filepick_system;
-	d_log = (short)log_on;
 	d_direct = (short)!gateway;
 	snprintf(d_gate, sizeof(d_gate), "%s", gate);
 	snprintf(d_port, sizeof(d_port), "%ld", gateport > 0 ? gateport : 8580L);
@@ -796,9 +796,10 @@ void prefs_dialog(void)
 	d.title = "Settings";
 	d.pages = pages;
 	d.npages = P_N;
-	/* (the fullest page, Library's, to its row 8, and a row of air above
-	   Cancel and OK: the guidelines' Settings, 2 Dec 2026) */
-	d.height = 20;
+	/* (the fullest page, Library's, to its row 8 from row 2, no heading
+	   over a page, and a row of air above Cancel and OK: the guidelines'
+	   Settings, 3 Dec 2026) */
+	d.height = 18;
 	d.check = check;
 	if (rigset >= 0) {
 		d.first = (short)(rigset % P_N);
@@ -863,8 +864,6 @@ void prefs_dialog(void)
 		save();
 		elog("Settings: the system file selector %s", filepick_system ? "on" : "off");
 	}
-	if (d_log != log_on)
-		settings_set_log(d_log);
 	/* (as it was, nothing saved: an FDI chosen and its driver not loaded
 	   this time stays chosen) */
 	if (d_out != eff) {
