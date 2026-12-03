@@ -4037,3 +4037,17 @@ cached voices, loads, damaged entries and the stream): with EPlay's 16 voices th
 75.5 % of its time. Against the CPU's engine a high piece correlates 0.98 with the loops kept,
 0.87 without. On Falcon-4:16 the case fails at its start before and after alike: Hatari's 4 MB
 Falcon has the DSP behind (as noted for midsyn), not the 68030.
+
+## 1.68's speed against 1.67 (3 Dec 2026)
+
+The paired run (speed.py, two boots each, 1.68 against 1.67 at the shipped layout, the faster boot of
+each row): Falcon-4:256 with NVDI 79 rows and Falcon-4:16 78 rows, none slower beyond a tick (the mini
+player's start on Falcon-4:16 540 against 560 in both boots: the same two once-a-second timer gaps in
+the whole session, 45 ms in all in both, the second before the screen came to rest in 1.68 and after
+it in 1.67). The STE was slower at one row: the start with a CD-quality WAV playing, 1,830 / 1,875 /
+1,830 ms against 1,805 / 1,805 / 1,805. Nothing that runs there changed: the STE's edition differs
+from 1.67's in the Settings dialog and the file picker's loop alone, every function at that start the
+same code at other places, and the whole WAV session's timer gaps summed a little less (6,985 / 7,005
+ms against 7,020 / 7,040). Neither the queue in steps of 32 KB (1,830), the program padded to 1.67's
+size, its queue 1.67's to the byte (1,835), nor play.c's functions padded back to 1.67's places
+(1,840) gave 1,805 again. **Accepted by the owner (3 Dec 2026)**, as the STE's start was for 1.66.
