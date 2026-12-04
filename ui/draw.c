@@ -254,12 +254,17 @@ void text_at(short x, short y, const char *s, long n, short cols, short flags)
 		}
 	}
 	text_n(vdi_h, x, y, s, n);
-	if (flags & TX_SMALL) {
-		/* the window's height again at once (4 Dec 2026: the list's rows
-		   came out in the small size after the Load window's scale, on
-		   the Falcon with NVDI): the fast way above, text_plain falling
-		   back to the VDI's text, and the bar and common's dialogs all
-		   take the height as set and don't set it */
+}
+
+/* the window's text height again after text in the small size (TX_SMALL):
+   text that takes the height as set (the fast way's first text, text_plain
+   falling back to the VDI's, the bar, common's dialogs) came out small
+   after the Load window's scales (4 Dec 2026). A function of its own, so
+   text_at stays as it was: grown, it cost a Falcon's start with 8 files
+   10 ms (its place in the 68030's cache) */
+void text_size_back(void)
+{
+	if (cur_h != ch) {
 		short a, b;
 		vst_height(vdi_h, ch >= 16 ? 13 : 6, &a, &b);
 		cur_h = ch;

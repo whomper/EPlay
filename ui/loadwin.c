@@ -152,6 +152,7 @@ static void scale(int row, int pc_marks)
 		text_at(x0, (short)(y + 3), "0", 1, 1, TX_SMALL);
 		text_at((short)(x0 + w / 2 - 6), (short)(y + 3), "50", 2, 2, TX_SMALL);
 		text_at((short)(x0 + w - 18), (short)(y + 3), "100", 3, 3, TX_SMALL);
+		text_size_back();
 	}
 }
 
@@ -269,6 +270,7 @@ static void lead_text(int row)
 		fill(&s, C_WHITE);
 		text_at((short)(x0 + SEGS * seg_w - 6 * (short)strlen(m)), y, m, (long)strlen(m), 6, TX_SMALL);
 		text_at(x0, y, "0", 1, 1, TX_SMALL);
+		text_size_back();
 	}
 }
 

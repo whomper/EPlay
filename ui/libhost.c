@@ -317,6 +317,8 @@ static void h_text(short x, short y, const char *s, short most, int style)
 	short f = (short)(((style & LT_BOLD) ? TX_BOLD : 0) | ((style & LT_INVERSE) ? TX_INVERSE : 0) |
 			  ((style & LT_GREY) ? TX_DIM : 0) | ((style & LT_SMALL) ? TX_SMALL : 0) | ((style & LT_CONTENT) ? TX_CONTENT : 0));
 	text_at((short)(work.x + x), (short)(work.y + y), s, n, most > 0 ? most : (short)n, f);
+	if (f & TX_SMALL)
+		text_size_back();	/* (a gallery tile's title: the others take the height as set) */
 }
 
 /* ---- the rows' pictures: fetched one a turn (libh_step), made once into
