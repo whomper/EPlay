@@ -78,6 +78,7 @@ static long x_setbuffer(short reg, void *beg, void *end)
 long snd_ext_rate;
 
 static int locked, ext_measured;
+static int dac_mute, dac_away;	/* the codec: the volume's mute; away, the sound on the port alone (sndroute.h) */
 /* four stereo tracks a frame, the music in the first: with one, the DMA
    put the left channel in the DSP port's other six slots as well, heard on
    the Analog 8's channels 3 to 8 (Erez's lrtest.wav, 0.19). The other
@@ -900,7 +901,7 @@ void snd_dsp_out(long rate, int ext)
 	   DAC too, on that clock, as Cubase Audio plays there; silent before,
 	   a tester's CT63 with a CAC, 27 Nov 2026. With the FDI the port
 	   alone, as before) */
-	Devconnect(DSPXMIT, snd_to_dac(ext, snd_fdi) ? DAC | EXTOUT : EXTOUT, ext ? CLKEXT : CLK25M, pre, NO_SHAKE);
+	snd_route(DSPXMIT, ext, snd_fdi, pre);
 	Dsptristate(1, 1);
 	Supexec(read_matrix);
 }
@@ -993,6 +994,7 @@ void snd_give(void)
 	XBV(sx_give());
 	if (snd_dma8 || !locked)
 		return;
+	dac_away = 0;		/* (the adder put back as found, with the rest) */
 	Supexec(put_regs);
 	Unlocksnd();
 	locked = 0;
@@ -1218,7 +1220,7 @@ static int open_to(long rate, int ext, int feed)
 		/* (a WAV or AIFF at its own rate on the FDI's clock: the port
 		   alone, as an MP3 there. The DAC too played it as digital
 		   noise at the Falcon's analogue output: 3 Dec 2026) */
-		Devconnect(DMAPLAY, snd_to_dac(ext, snd_fdi) ? DAC | EXTOUT : EXTOUT, ext ? CLKEXT : CLK25M, pre, NO_SHAKE);
+		snd_route(DMAPLAY, ext, snd_fdi, pre);
 	}
 	x_setbuffer(0, ring, ring + snd_fw * ring_n);
 	wpos = written = played = 0;
@@ -1239,6 +1241,34 @@ static int open_to(long rate, int ext, int feed)
 static short adder_found = -1;
 int snd_adder_adc;		/* 1 while a VGM plays on the YM2149 (ym.c): the ADC added too */
 
+static void adder_set(void)
+{
+	if (adder_found < 0) {
+		adder_found = (short)(Soundcmd(ADDERIN, -1) & 3);
+		if (!adder_found)
+			adder_found = 2;		/* (the matrix) */
+	}
+	Soundcmd(ADDERIN, dac_mute || dac_away ? 0 : adder_found | snd_adder_adc);
+}
+
+static void sr_connect(int src, int dst, int clk, int pre)
+{
+	Devconnect(src, dst, clk, pre, NO_SHAKE);
+}
+
+static void sr_dac_away(int away)
+{
+	dac_away = away;
+	adder_set();
+}
+
+/* the codec no longer away (the YM2149 heard through it, ym.c: its own
+   adder set; a volume after must keep it) */
+void snd_dac_back(void)
+{
+	dac_away = 0;
+}
+
 void snd_dac_volume(int att, int mute)
 {
 	XBV(sx_dac_volume(att, mute));
@@ -1255,16 +1285,12 @@ void snd_dac_volume(int att, int mute)
 	}
 	if (!locked)
 		return;
-	if (adder_found < 0) {
-		adder_found = (short)(Soundcmd(ADDERIN, -1) & 3);
-		if (!adder_found)
-			adder_found = 2;		/* (the matrix) */
-	}
 	if (att > 15)
 		att = 15;	/* (the codec's most, 22.5 dB: play.c puts the rest on the samples) */
 	Soundcmd(LTATTEN, (att & 15) << 4);
 	Soundcmd(RTATTEN, (att & 15) << 4);
-	Soundcmd(ADDERIN, mute ? 0 : adder_found | snd_adder_adc);
+	dac_mute = mute;
+	adder_set();
 }
 
 void snd_close(void)

@@ -4066,6 +4066,18 @@ and that every `Devconnect` on the external clock in atari/snd.c goes through it
 measure (its adder off) and the FDI's lines set as Cubase Audio sets them (tests/snd/route.py, which
 fails on 1.68's snd.c). Hatari has no external clock, so no rig plays this path.
 
+**1.69 was not enough** (the owner, 4 Dec 2026: the analogue output still gave noise in FDI mode). The
+matrix keeps each destination's source until a `Devconnect` names that destination: sending the sound
+to the port alone left the DAC on the source it had, the DMA from TOS's start or from a play on the
+Falcon's clock, now running on the FDI's. Now `snd_route` (`atari/sndroute.h`) plays every way through
+one place: where the codec can't take the sound, the DAC is given the ADC on the Falcon's own clock and
+the codec's adder takes nothing (silent; the volume's mute and this kept apart, `adder_set`), then the
+sound goes to the port; on the Falcon's clock the DAC takes it again and the adder is as the volume has
+it. The sound given back (`snd_give`) and the YM2149 heard through the codec (`ym_begin`) end it.
+`tests/snd/test_route` plays sequences against a model of the matrix (each destination's source, each
+source's clock) and finds 1.69's way noisy: a WAV on the Falcon's clock then one on the FDI's, and the
+FDI's clock alone from TOS's start.
+
 ## The Performance window (decided 3 Dec 2026 as the Load window, after 1.68)
 
 Named the Performance window on 4 Dec 2026 (the owner: "Load" wasn't clear), View > Performance. A

@@ -97,4 +97,6 @@ long snd_written(void);
 long snd_ring_frames(void);
 int snd_playing(void);
 
+void snd_dac_back(void);	/* the codec no longer away from the sound (ym.c: the YM2149 through it) */
+
 #endif

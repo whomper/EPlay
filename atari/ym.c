@@ -100,6 +100,7 @@ void ym_begin(void)
 		Soundcmd(ADCINPUT, 3);
 		Soundcmd(ADDERIN, 1 | (adder_was & 2));
 		snd_adder_adc = 1;
+		snd_dac_back();	/* (after a play on the FDI's clock: the adder its own again, 4 Dec 2026) */
 	}
 }
 

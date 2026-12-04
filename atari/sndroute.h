@@ -22,4 +22,37 @@ static inline int snd_to_dac(int ext, int fdi)
 	return !ext || !fdi;
 }
 
+/* the matrix's numbers (XBIOS Devconnect) */
+#define SR_ADC 3		/* a source: the codec's own input */
+#define SR_EXTOUT 4		/* destinations */
+#define SR_DAC 8
+#define SR_CLK25M 0
+#define SR_CLKEXT 1
+
+/* the includer's: Devconnect(src, dst, clk, pre, NO_SHAKE); the codec's
+   adder told to take nothing (away 1) or as the volume has it (0) */
+static void sr_connect(int src, int dst, int clk, int pre);
+static void sr_dac_away(int away);
+
+/*
+ * The sound from src (the DMA or the DSP) to the matrix. The matrix keeps
+ * each destination's source until a Devconnect names that destination:
+ * src sent to the port alone left the codec taking what it took before,
+ * the DMA or the DSP of an earlier play on the Falcon's clock, now on the
+ * FDI's, and the Falcon's analogue output gave noise still (1.69, 4 Dec
+ * 2026). So where the codec can't take the sound it is given the ADC, on
+ * the Falcon's own clock, and its adder takes nothing: silent.
+ */
+static inline void snd_route(int src, int ext, int fdi, int pre)
+{
+	if (snd_to_dac(ext, fdi)) {
+		sr_connect(src, SR_DAC | SR_EXTOUT, ext ? SR_CLKEXT : SR_CLK25M, pre);
+		sr_dac_away(0);
+	} else {
+		sr_connect(SR_ADC, SR_DAC, SR_CLK25M, 1);
+		sr_dac_away(1);
+		sr_connect(src, SR_EXTOUT, SR_CLKEXT, pre);
+	}
+}
+
 #endif

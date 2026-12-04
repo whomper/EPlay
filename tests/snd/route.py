@@ -26,5 +26,11 @@ for m in re.finditer(r"Devconnect\(([^;]*)\);", src):
     else:
         print("FAIL  line %d: the codec on the external clock: %s" % (line, args))
         bad += 1
+n = src.count("snd_route(DMAPLAY,") + src.count("snd_route(DSPXMIT,")
+if n < 2:
+    print("FAIL  the DMA's and the DSP's plays not both through snd_route (%d)" % n)
+    bad += 1
+else:
+    print("ok    the DMA's and the DSP's plays through snd_route (the DAC given the ADC, its adder off, on the port alone)")
 print("route: %s" % ("%d failed" % bad if bad else "all passed"))
 sys.exit(1 if bad else 0)
