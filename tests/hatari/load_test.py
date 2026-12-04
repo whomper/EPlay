@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 AERA | Erez Yaary
-"""load_test.py WORK MACHINE [CASE...]: the Load window (View > Load, 3 Dec
-2026). EPLAY.INF says LOADWINDOW=x,y,1, so it opens at the start where it
+"""load_test.py WORK MACHINE [CASE...]: the Performance window (View >
+Performance; the Load window, 3 Dec 2026). EPLAY.INF says LOADWINDOW=x,y,1, so it opens at the start where it
 was; a file plays 20 s, and the window's figures each second (its
 "EPLAY load" console lines) are checked:
 
@@ -20,6 +20,9 @@ was; a file plays 20 s, and the window's figures each second (its
          "VGM chips" (4 Dec 2026); no music ready (nothing made ahead)
   vgmsn  the same on the SN76489
   vgmopl the same on the OPL2
+  line   a WAV, the window one line (LOADWINDOW=x,y,1,1: 4 Dec 2026): it
+         opens so, its figures as wav's; a click in it, the whole window;
+         a click again, one line; EPLAY.INF keeps x,y,1,1
 
 In every case the music ready's scale (its "EPLAY load scale" lines) is the
 next of 1, 2, 5, 10, 20, 30 s and on at or over the most ahead, and no more
@@ -28,7 +31,8 @@ and the window leaves the VDI's text at the system font's height ("EPLAY
 load height": the list's rows came out in the small size after the scale's
 figures, 4 Dec 2026).
 
-Then Control+Q, and EPLAY.INF must keep LOADWINDOW=x,y,1. Screenshots in
+Then Control+Q, and EPLAY.INF must keep LOADWINDOW=x,y,1,0 (x,y,1,1 for
+line). Screenshots in
 WORK/CASE/shots. Exits 1 when a case failed."""
 import os
 import re
@@ -45,7 +49,7 @@ import menu_test  # noqa: E402  (its MIDI file)
 import play_test  # noqa: E402  (its VGM files)
 import machines  # noqa: E402
 
-CASES = ("wav", "mp3", "mp3lo", "mid", "vgm", "vgmsn", "vgmopl")
+CASES = ("wav", "line", "mp3", "mp3lo", "mid", "vgm", "vgmsn", "vgmopl")
 VGMS = {"vgm": dict(opn=True), "vgmsn": dict(sn=True), "vgmopl": dict(opl=True)}
 LONG = 20
 PLACE = (47, 200)          # (on every screen: the STE's is 400 lines)
@@ -73,7 +77,7 @@ def session(work, spec, case):
         for f in ("synth.ovl", "synth.dat", "midi.ovl"):
             r.put(os.path.join(TOP, "binary", f))
         r.put(os.path.join(HERE, "build", "LAUNCH.PRG"))
-        r.write("eplay.inf", "MIDI=SYNTH\r\nLOG=1\r\nLOADWINDOW=%d,%d,1\r\n" % PLACE)
+        r.write("eplay.inf", "MIDI=SYNTH\r\nLOG=1\r\nLOADWINDOW=%d,%d,1%s\r\n" % (PLACE + (",1" if case == "line" else "",)))
         if case == "mid":
             with open(os.path.join(r.hd, "SONG.MID"), "wb") as f:
                 f.write(menu_test.chords(LONG))
@@ -102,6 +106,25 @@ def session(work, spec, case):
         looks = [l for l in con.splitlines() if l.startswith("EPLAY load cpu")]
         if opened.split()[3:5] != [str(PLACE[0]), str(PLACE[1])]:
             fails.append("%s: the window not opened at %d,%d (%s)" % (case, PLACE[0], PLACE[1], opened or "none"))
+        form = opened.split()[7:8]
+        if form != ["line" if case == "line" else "full"]:
+            fails.append("%s: the window opened as %s" % (case, form))
+        if case == "line" and len(opened.split()) >= 7:
+            # (a click in it: the whole window; again: one line, where it was)
+            x, y, w, h = [int(v) for v in opened.split()[3:7]]
+            for want in ("full", "line"):
+                n0 = con.count("EPLAY load window")
+                super(speed.Rig, r).click(x + w // 2, y + h - 8, "1")	# (the screen's place, not EPlay's window's)
+                t_end = time.time() + 10
+                while time.time() < t_end and r.console().count("EPLAY load window") == n0:
+                    time.sleep(0.5)
+                last = [l for l in r.console().splitlines() if l.startswith("EPLAY load window")][-1]
+                if last.split()[3:5] != [str(x), str(y)] or last.split()[7:8] != [want]:
+                    fails.append("line: a click gave %r, wanted %s at %d,%d" % (last, want, x, y))
+                    break
+                time.sleep(2)
+                r.shot("2-" + want)
+                con = r.console()
         figs = []
         for l in looks:
             m = re.match(r"EPLAY load cpu (-?\d+) dsp (-?\d+) \((.*)\) lead (-?\d+) of (-?\d+)", l)
@@ -145,7 +168,7 @@ def session(work, spec, case):
                 fails.append("%s: the processor's share %s" % (case, cpu))
             if falcon:
                 # (a 44.1 kHz WAV: the DSP resamples it to the Falcon's 49,170 Hz)
-                want = {"wav": ("resampler", 1, 99), "mp3": ("MP3 decoder", 5, 99), "mp3lo": ("MP3 decoder", 1, 99), "mid": ("synth", 1, 99),
+                want = {"wav": ("resampler", 1, 99), "line": ("resampler", 1, 99), "mp3": ("MP3 decoder", 5, 99), "mp3lo": ("MP3 decoder", 1, 99), "mid": ("synth", 1, 99),
                         "vgm": ("VGM chips", 1, 99), "vgmsn": ("VGM chips", 1, 99), "vgmopl": ("VGM chips", 1, 99)}[case]
                 if what != want[0] or not all(want[1] <= d <= want[2] for d in dspv):
                     fails.append("%s: the DSP's %s (%s), wanted %d to %d (%s)" % (case, dspv, what, want[1], want[2],
@@ -160,7 +183,7 @@ def session(work, spec, case):
         time.sleep(1)
         inf = open(machines.ci_path(r.hd, "EPLAY.INF"), errors="replace").read()
         kept = re.findall(r"(?m)^LOADWINDOW=(.*?)\s*$", inf)
-        if kept != ["%d,%d,1" % PLACE]:
+        if kept != ["%d,%d,1,%d" % (PLACE + (case == "line",))]:
             fails.append("%s: EPLAY.INF after the quit: LOADWINDOW=%s" % (case, kept))
         for d, _, fs in os.walk(r.hd):
             if any(f.upper() == "CRASH.LOG" for f in fs):

@@ -38,7 +38,7 @@ static int mini, mini_saved;		/* the mini player (View > Mini player), saved at 
 static short win[4], win_saved[4];	/* the window's place (WINDOW=x,y,w,h; D43): 0 wide, none */
 static short font_[2] = { 1, 0 }, font_saved[2] = { 1, 0 };	/* FONT=id,points (Options > Font...; 1 the system font) */
 static short lwin[5], lwin_saved[5];	/* the library window's (LIBWINDOW=x,y,w,h,open; Erez, 30 Nov 2026): [2] 0 none */
-static short ldwin[4], ldwin_saved[4];	/* the Load window's (LOADWINDOW=x,y,open; 3 Dec 2026): [3] 1 when kept (BSS: the 68030's pads) */
+static short ldwin[5], ldwin_saved[5];	/* the Performance window's (LOADWINDOW=x,y,open,one line; 3 and 4 Dec 2026): [3] 1 when kept, [4] its one line (BSS: the 68030's pads) */
 static short mwin[3], mwin_saved[3];	/* the mini player's own (MINIWINDOW=x,y; Erez, 21 Nov 2026): [2] 1 when kept */
 static int log_on;			/* LOG=: Options > Write a log (guidelines 6.5): off until ticked */
 static char gsdslow[12];		/* GSDSLOW=: the version whose synth on the DSP this 68030 couldn't keep up with */
@@ -226,20 +226,21 @@ void settings_load(void)
 		}
 	}
 	if (inf_get(inf, inf_n, "LOADWINDOW", v, sizeof(v))) {
-		long a[3];
+		long a[4];
 		char *p = v, *e;
 		int i, k = 0;
-		for (i = 0; i < 3; i++) {
+		for (i = 0; i < 4; i++) {
 			a[i] = strtol(p, &e, 10);
 			if (e == p)
 				break;
 			k++;
 			p = *e == ',' ? e + 1 : e;
 		}
-		if (k == 3 && a[0] >= 0 && a[1] >= 0 && a[0] < 32767 && a[1] < 32767) {
+		if (k >= 3 && a[0] >= 0 && a[1] >= 0 && a[0] < 32767 && a[1] < 32767) {
 			for (i = 0; i < 3; i++)
 				ldwin[i] = ldwin_saved[i] = (short)a[i];
 			ldwin[3] = ldwin_saved[3] = 1;
+			ldwin[4] = ldwin_saved[4] = (short)(k == 4 && a[3] == 1);	/* (1.69's three: the full window) */
 		}
 	}
 	if (inf_get(inf, inf_n, "MINIWINDOW", v, sizeof(v))) {
@@ -473,9 +474,9 @@ static void save_in(void)
 		memcpy(inf3, inf2, (size_t)n);
 	}
 	if (ldwin[3]) {
-		static const char ldnote[] = "; The Load window's place: x,y, and 1 if it was open at the end\r\n";
-		char ws[24];
-		snprintf(ws, sizeof(ws), "%d,%d,%d", ldwin[0], ldwin[1], ldwin[2]);
+		static const char ldnote[] = "; The Performance window's place: x,y, 1 if it was open at the end, 1 if one line\r\n";
+		char ws[32];
+		snprintf(ws, sizeof(ws), "%d,%d,%d,%d", ldwin[0], ldwin[1], ldwin[2], ldwin[4]);
 		n = inf_set(inf3, n, "LOADWINDOW", ws, ldnote, inf2, INF_MAX);
 		if (n < 0)
 			return;
@@ -1024,6 +1025,16 @@ int settings_loadwindow(short *x, short *y)
 int settings_loadwindow_open(void)
 {
 	return ldwin[3] && ldwin[2] == 1;
+}
+
+int settings_loadwindow_line(void)
+{
+	return ldwin[4] == 1;
+}
+
+void settings_set_loadwindow_line(int line)
+{
+	ldwin[4] = (short)(line != 0);
 }
 
 void settings_set_loadwindow(short x, short y, int open)

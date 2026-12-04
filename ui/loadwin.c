@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 AERA | Erez Yaary */
 /*
- * loadwin.c - the Load window (View > Load, 3 Dec 2026): how much of the
+ * loadwin.c - the Performance window (View > Performance; 3 Dec 2026 as
+ * the Load window, named again 4 Dec 2026): how much of the
  * processor (68030, 68000 or ColdFire) and of the Falcon's DSP the music
  * takes, each a meter of 25 segments (4 % each: green to 60 %, yellow to
  * 84 %, red above) and the figure, the most in the last 10 s a segment
@@ -10,7 +11,10 @@
  * queue's whole size, some 500 s of a station, left the bar a sliver).
  * One line a row but the DSP's, which says what it does. From play_load
  * once a second; only the segments and figures that changed are drawn
- * again.
+ * again. A click in it makes it one line (the owner's choice, 4 Dec 2026):
+ * the processor's, the DSP's and the music ready side by side, meters of
+ * 10 segments, no scales; a click again, the whole window. EPLAY.INF keeps
+ * which (LOADWINDOW=x,y,open,line).
  * Fewer than 16 colours (an ST's high) give patterns in place of the
  * colours: half, three quarters, solid.
  */
@@ -24,9 +28,11 @@
 #include "alert.h"
 #include "loadwin.h"
 #include "text.h"
+#include "click.h"
 
 #define LKIND (NAME | CLOSER | MOVER)
-#define SEGS 25
+#define SEGS_FULL 25
+#define SEGS_LINE 10
 #define PEAK_S 10		/* seconds the most is held */
 
 static short lw = -1;
@@ -45,11 +51,12 @@ static long ldw_cap, ldw_seen;	/* the queue's whole, the most ahead seen in it *
 static int ldw_px;
 static char sub_dsp[32], foot[64];
 static int has_dsp;		/* a Falcon: the DSP's row */
+static int line;		/* one line (a click switches) */
 
 /* the layout, from the system font's cell (set at the open) */
-static short mx, lab_w, seg_w, seg_h, num_x, foot_y, win_w, win_h, row_y[3];
-
-#define NUM_C 7			/* the figures' column: "100 %", "123.4 s" */
+static short mx, lab_w, seg_w, seg_h, foot_y, win_w, win_h, row_y[3];
+static short segs, lead_w, tdy;	/* a meter's segments, the music ready's bar, its text above the meters */
+static short lab_x[3], met_x[3], fig_x[3], fig_c[3];	/* each row's label, meter and figure (fig_c characters) */
 
 static int colour(void)
 {
@@ -67,7 +74,7 @@ static int colour(void)
 
 static int zone(int k)
 {
-	int pc = (k + 1) * 100 / SEGS;
+	int pc = (k + 1) * 100 / segs;
 	return pc <= 60 ? 0 : pc <= 84 ? 1 : 2;
 }
 
@@ -125,7 +132,7 @@ static short meter_y(int row)
 
 static void seg_rect(int row, int k, GRECT *r)
 {
-	r->x = (short)(work.x + mx + lab_w + k * seg_w + 1);
+	r->x = (short)(work.x + met_x[row] + k * seg_w + 1);
 	r->y = (short)(meter_y(row) + 1);
 	r->w = (short)(seg_w - 2);
 	r->h = (short)(seg_h - 2);
@@ -152,9 +159,9 @@ static void draw_seg(int row, int k, int on)
 static void meter_box(int row)
 {
 	GRECT r;
-	r.x = (short)(work.x + mx + lab_w - 1);
+	r.x = (short)(work.x + met_x[row] - 1);
 	r.y = (short)(meter_y(row) - 1);
-	r.w = (short)(SEGS * seg_w + 2);
+	r.w = (short)(segs * seg_w + 2);
 	r.h = (short)(seg_h + 2);
 	frame(&r, C_BLACK);
 	r.x++;
@@ -166,7 +173,7 @@ static void meter_box(int row)
 
 static void scale(int row, int pc_marks)
 {
-	short y = (short)(meter_y(row) + seg_h + 1), x0 = (short)(work.x + mx + lab_w), w = (short)(SEGS * seg_w);
+	short y = (short)(meter_y(row) + seg_h + 1), x0 = (short)(work.x + met_x[row]), w = (short)(segs * seg_w);
 	int t;
 	for (t = 0; t <= 4; t++) {
 		short x = (short)(x0 + t * w / 4 - (t == 4));
@@ -184,29 +191,29 @@ static void figure(int row, const METER *m)
 {
 	char b[16];
 	GRECT r;
-	r.x = (short)(work.x + num_x);
-	r.y = meter_y(row);
-	r.w = (short)(NUM_C * cw);
+	r.x = (short)(work.x + fig_x[row]);
+	r.y = (short)(meter_y(row) - tdy);
+	r.w = (short)(fig_c[row] * cw);
 	r.h = ch;
 	fill(&r, C_WHITE);
 	if (m->pc < 0) {
 		text_at(r.x, r.y, "  -", 3, 3, TX_BOLD);
 		return;
 	}
-	snprintf(b, sizeof(b), "%3d %%", m->pc);
-	text_at(r.x, r.y, b, (long)strlen(b), NUM_C, TX_BOLD);
+	snprintf(b, sizeof(b), line ? "%3d%%" : "%3d %%", m->pc);
+	text_at(r.x, r.y, b, (long)strlen(b), fig_c[row], TX_BOLD);
 }
 
 static void label(int row, const char *l, const char *sub)
 {
 	GRECT r;
-	r.x = (short)(work.x + mx);
-	r.y = meter_y(row);
-	r.w = (short)(lab_w - cw);
-	r.h = (short)(sub ? 2 * ch : ch);
+	r.x = (short)(work.x + lab_x[row]);
+	r.y = (short)(meter_y(row) - tdy);
+	r.w = (short)(line ? (short)strlen(l) * cw : lab_w - cw);
+	r.h = (short)(sub && !line ? 2 * ch : ch);
 	fill(&r, C_WHITE);
 	text_at(r.x, r.y, l, (long)strlen(l), (short)(r.w / cw), TX_BOLD);
-	if (sub)
+	if (sub && !line)
 		grey_text(r.x, (short)(r.y + ch), sub, (short)(r.w / cw));
 }
 
@@ -244,9 +251,9 @@ static long lead_scale(long seen, long cap)
 static void lead_bar(int row)
 {
 	GRECT r;
-	short w = (short)(SEGS * seg_w);
+	short w = lead_w;
 	int px = ldw_most > 0 && ldw_ms > 0 ? (int)((ldw_ms > ldw_most ? ldw_most : ldw_ms) * w / ldw_most) : 0;
-	r.x = (short)(work.x + mx + lab_w - 1);
+	r.x = (short)(work.x + met_x[row] - 1);
 	r.y = (short)(meter_y(row) - 1);
 	r.w = (short)(w + 2);
 	r.h = (short)(seg_h + 2);
@@ -269,30 +276,30 @@ static void lead_text(int row)
 {
 	char b[16];
 	GRECT r;
-	r.x = (short)(work.x + num_x);
-	r.y = meter_y(row);
-	r.w = (short)(NUM_C * cw);
+	r.x = (short)(work.x + fig_x[row]);
+	r.y = (short)(meter_y(row) - tdy);
+	r.w = (short)(fig_c[row] * cw);
 	r.h = ch;
 	fill(&r, C_WHITE);
 	if (ldw_ms < 0)
 		snprintf(b, sizeof(b), "  -");
 	else
-		snprintf(b, sizeof(b), "%2ld.%ld s", ldw_ms / 1000, ldw_ms % 1000 / 100);
-	text_at(r.x, r.y, b, (long)strlen(b), NUM_C, TX_BOLD);
-	if (ldw_most > 0) {
-		short y = (short)(meter_y(row) + seg_h + 4), x0 = (short)(work.x + mx + lab_w);
+		snprintf(b, sizeof(b), line ? "%ld.%lds" : "%2ld.%ld s", ldw_ms / 1000, ldw_ms % 1000 / 100);
+	text_at(r.x, r.y, b, (long)strlen(b), fig_c[row], TX_BOLD);
+	if (ldw_most > 0 && !line) {
+		short y = (short)(meter_y(row) + seg_h + 4), x0 = (short)(work.x + met_x[row]);
 		char m[12];
 		GRECT s;
 		if (ldw_most >= 60000 && !(ldw_most % 60000))
 			snprintf(m, sizeof(m), "%ld min", ldw_most / 60000);
 		else
 			snprintf(m, sizeof(m), "%ld s", (ldw_most + 500) / 1000);
-		s.x = (short)(x0 + SEGS * seg_w - 6 * 6);
+		s.x = (short)(x0 + lead_w - 6 * 6);
 		s.y = y;
 		s.w = 6 * 6;
 		s.h = 8;
 		fill(&s, C_WHITE);
-		text_at((short)(x0 + SEGS * seg_w - 6 * (short)strlen(m)), y, m, (long)strlen(m), 6, TX_SMALL);
+		text_at((short)(x0 + lead_w - 6 * (short)strlen(m)), y, m, (long)strlen(m), 6, TX_SMALL);
 		text_at(x0, y, "0", 1, 1, TX_SMALL);
 		text_size_back();
 	}
@@ -321,22 +328,26 @@ static void draw_all(void)
 	fill(&work, C_WHITE);
 	label(0, cpu_name(), 0);
 	meter_box(0);
-	for (k = 0; k < SEGS; k++)
+	for (k = 0; k < segs; k++)
 		draw_seg(0, k, k < m_cpu.lit || k == m_cpu.peak);
-	scale(0, 1);
+	if (!line)
+		scale(0, 1);
 	figure(0, &m_cpu);
 	if (has_dsp) {
 		label(1, "DSP", sub_dsp);
 		meter_box(1);
-		for (k = 0; k < SEGS; k++)
+		for (k = 0; k < segs; k++)
 			draw_seg(1, k, k < m_dsp.lit || k == m_dsp.peak);
-		scale(1, 1);
+		if (!line)
+			scale(1, 1);
 		figure(1, &m_dsp);
 	}
-	label(lead_row(), "Music ready", 0);
+	label(lead_row(), line ? "Ready" : "Music ready", 0);
 	lead_bar(lead_row());
-	scale(lead_row(), 0);
 	lead_text(lead_row());
+	if (line)
+		return;
+	scale(lead_row(), 0);
 	line_col((short)(work.x + 1), (short)(work.y + foot_y - 4), (short)(work.x + work.w - 2), (short)(work.y + foot_y - 4),
 		 C_DGREY);
 	footer();
@@ -391,6 +402,22 @@ static void seg_fn(void *a)
 	figure(c->row, c->m);
 }
 
+/* its segments lit and held, from its figure and its most */
+static void meter_segs(METER *m)
+{
+	int pc = m->pc, lit, pk;
+	lit = pc > 0 ? (pc * segs + 50) / 100 : 0;
+	if (pc > 0 && !lit)
+		lit = 1;		/* (some load: a segment) */
+	pk = pc >= 0 && m->most > pc ? (m->most * segs + 50) / 100 - 1 : -1;
+	if (pk >= segs)
+		pk = segs - 1;
+	if (pk >= 0 && pk < lit)
+		pk = -1;
+	m->lit = lit;
+	m->peak = pk;
+}
+
 static void meter_set(METER *m, int row, int pc)
 {
 	int lit, pk, i, most = 0, olit = m->lit, opk = m->peak, opc = m->pc, omost = m->most;
@@ -401,18 +428,11 @@ static void meter_set(METER *m, int row, int pc)
 				most = m->hist[i];
 	} else
 		m->hn = 0;
-	lit = pc > 0 ? (pc * SEGS + 50) / 100 : 0;
-	if (pc > 0 && !lit)
-		lit = 1;		/* (some load: a segment) */
-	pk = pc >= 0 && most > pc ? (most * SEGS + 50) / 100 - 1 : -1;
-	if (pk >= SEGS)
-		pk = SEGS - 1;
-	if (pk >= 0 && pk < lit)
-		pk = -1;
-	m->lit = lit;
-	m->peak = pk;
 	m->pc = pc;
 	m->most = most;
+	meter_segs(m);
+	lit = m->lit;
+	pk = m->peak;
 	if (lw > 0 && (lit != olit || pk != opk || pc != opc || most != omost)) {
 		SEGCHG c;
 		GRECT a;
@@ -423,9 +443,9 @@ static void meter_set(METER *m, int row, int pc)
 		c.npk = pk;
 		c.m = m;
 		a.x = work.x;
-		a.y = meter_y(row);
+		a.y = (short)(meter_y(row) - tdy);
 		a.w = work.w;
-		a.h = ch > seg_h ? ch : seg_h;	/* (the figure's line too: ch 16, seg_h 14) */
+		a.h = (short)((ch > seg_h ? ch : seg_h) + tdy);	/* (the figure's line too: ch 16, seg_h 14) */
 		each(&a, seg_fn, &c);
 	}
 }
@@ -465,7 +485,7 @@ static void look(void)
 			snprintf(s, sizeof(s), "%s", l.dsp_what);
 		else
 			snprintf(s, sizeof(s), "%s", l.cpu < 0 ? "" : "not in use");
-		if (strcmp(s, sub_dsp)) {
+		if (strcmp(s, sub_dsp) && !line) {
 			GRECT a;
 			snprintf(sub_dsp, sizeof(sub_dsp), "%s", s);
 			a.x = work.x;
@@ -492,9 +512,9 @@ static void look(void)
 	if (ldw_ms != old_ms || ldw_most != old_most) {
 		GRECT a;
 		a.x = work.x;
-		a.y = (short)(meter_y(lead_row()) - 1);
+		a.y = (short)(meter_y(lead_row()) - 1 - tdy);
 		a.w = work.w;
-		a.h = (short)(seg_h + 12);	/* (the bar and its scale's figures) */
+		a.h = (short)(seg_h + 12 + tdy);	/* (the bar and its scale's figures; one line, its figure) */
 		each(&a, lead_fn, 0);
 	}
 	if (l.cpu < 0)
@@ -502,8 +522,8 @@ static void look(void)
 	else if (l.voices > 0 && l.voices < l.of)
 		snprintf(f, sizeof(f), "Fewer voices for now: the oldest give way.");
 	else
-		snprintf(f, sizeof(f), "Each second.");
-	if (strcmp(f, foot)) {
+		snprintf(f, sizeof(f), "Click for one line.");
+	if (strcmp(f, foot) && !line) {
 		GRECT a;
 		snprintf(foot, sizeof(foot), "%s", f);
 		a.x = work.x;
@@ -526,24 +546,57 @@ static void look(void)
 
 static void layout(void)
 {
-	short rows = has_dsp ? 3 : 2, y, r, h;
+	short rows = has_dsp ? 3 : 2, y, r, h, x;
 	mx = cw;
+	if (line) {
+		/* side by side: the label, a meter of 10 segments 6 wide, the
+		   figure; the music ready's bar 40 wide */
+		static const char *const lab[3] = { 0, "DSP", "Ready" };
+		segs = SEGS_LINE;
+		seg_w = 6;
+		seg_h = ch >= 14 ? (short)(ch - 3) : 8;
+		tdy = (short)((ch - seg_h) / 2);
+		lead_w = 40;
+		x = mx;
+		for (r = 0; r < rows; r++) {
+			int lr = r == rows - 1 ? 2 : r;
+			const char *l = lr ? lab[lr] : cpu_name();
+			row_y[r] = (short)(4 + tdy);
+			lab_x[r] = x;
+			x = (short)(x + ((short)strlen(l) + 1) * cw);
+			met_x[r] = x;
+			x = (short)(x + (lr == 2 ? lead_w : segs * seg_w) + 6);
+			fig_x[r] = x;
+			fig_c[r] = (short)(lr == 2 ? 6 : 4);	/* ("123.4s", "100%") */
+			x = (short)(x + fig_c[r] * cw + 2 * cw);
+		}
+		win_w = (short)(x - cw);
+		win_h = (short)(ch + 8);
+		foot_y = win_h;
+		return;
+	}
+	segs = SEGS_FULL;
+	tdy = 0;
 	lab_w = (short)((has_dsp ? 23 : 13) * cw);	/* ("synth: 16 of 16 voices"; "Music ready") */
 	seg_w = 8;
 	seg_h = ch >= 14 ? (short)(ch - 2) : 10;
+	lead_w = (short)(segs * seg_w);
 	y = (short)(ch / 2 + 4);
 	for (r = 0; r < rows; r++) {
 		/* a meter, its scale's ticks and figures under it; the DSP's
 		   row two lines of text, the other rows one */
 		row_y[r] = y;
+		lab_x[r] = mx;
+		met_x[r] = (short)(mx + lab_w);
+		fig_x[r] = (short)(mx + lab_w + segs * seg_w + 2 * cw);
+		fig_c[r] = 7;		/* ("100 %", "123.4 s") */
 		h = (short)(seg_h + 11);
 		if (has_dsp && r == 1 && h < 2 * ch)
 			h = (short)(2 * ch);
 		y = (short)(y + h + ch / 2 + 2);
 	}
-	num_x = (short)(mx + lab_w + SEGS * seg_w + 2 * cw);
 	foot_y = (short)(y + 2);
-	win_w = (short)(num_x + NUM_C * cw + mx);
+	win_w = (short)(fig_x[0] + fig_c[0] * cw + mx);
 	win_h = (short)(foot_y + ch + 4);
 }
 
@@ -564,6 +617,7 @@ int loadw_open(void)
 #else
 	has_dsp = (get_cookie(0x5F4D4348L) >> 16) == 3;	/* '_MCH': a Falcon */
 #endif
+	line = settings_loadwindow_line();
 	layout();
 	wind_calc(0, LKIND, 0, 0, win_w, win_h, &x, &y, &bw, &bh);
 	x = (short)(desk_x + (desk_w - bw) / 2);
@@ -576,13 +630,13 @@ int loadw_open(void)
 			y = sy;
 		}
 	}
-	lw = wind_create(LKIND, desk_x, desk_y, bw, bh);
+	lw = wind_create(LKIND, desk_x, desk_y, desk_w, desk_h);	/* (the most: the desk, for either form) */
 	if (lw <= 0) {
 		lw = -1;
-		alert(1, "[3][No window is left for the Load window:|close one, then try again.][ OK ]");
+		alert(1, "[3][No window is left for the Performance|window: close one, then try again.][ OK ]");
 		return 0;
 	}
-	wind_set_str(lw, WF_NAME, " Load ");
+	wind_set_str(lw, WF_NAME, " Performance ");
 	x = wind_x8(LKIND, x, y, bw, bh);
 	wind_open(lw, x, y, bw, bh);
 	wind_get(lw, WF_WORKXYWH, &work.x, &work.y, &work.w, &work.h);
@@ -599,9 +653,56 @@ int loadw_open(void)
 	settings_set_loadwindow(x, y, 1);
 	{
 		char l[64];
-		snprintf(l, sizeof(l), "EPLAY load window %d %d %d %d\n", x, y, bw, bh);
+		snprintf(l, sizeof(l), "EPLAY load window %d %d %d %d %s\n", x, y, bw, bh, line ? "line" : "full");
 		nf_debug(l);		/* (the rigs') */
 	}
+	return 1;
+}
+
+/* the other form: its place kept (inside the desk), drawn whole */
+static void set_line(int l)
+{
+	short x, y, w, h, bw, bh, d;
+	line = l;
+	layout();
+	meter_segs(&m_cpu);
+	meter_segs(&m_dsp);
+	wind_get(lw, WF_CURRXYWH, &x, &y, &w, &h);
+	wind_calc(0, LKIND, 0, 0, win_w, win_h, &d, &d, &bw, &bh);
+	if (x + bw > desk_x + desk_w)
+		x = (short)(desk_x + desk_w - bw);
+	if (y + bh > desk_y + desk_h)
+		y = (short)(desk_y + desk_h - bh);
+	if (x < desk_x)
+		x = desk_x;
+	if (y < desk_y)
+		y = desk_y;
+	x = wind_x8(LKIND, x, y, bw, bh);
+	wind_set(lw, WF_CURRXYWH, x, y, bw, bh);
+	wind_get(lw, WF_WORKXYWH, &work.x, &work.y, &work.w, &work.h);
+	settings_set_loadwindow(x, y, 1);
+	settings_set_loadwindow_line(line);
+	each(&work, draw_all_fn, 0);
+	{
+		char t[64];
+		snprintf(t, sizeof(t), "EPLAY load window %d %d %d %d %s\n", x, y, bw, bh, line ? "line" : "full");
+		nf_debug(t);
+	}
+}
+
+/* a click in it: let go over it, the other form */
+int loadw_button(const AEVENT *ev, void (*idle)(void), void (*msg)(short *m))
+{
+	short dx, dy;
+	GRECT r;
+	if (lw <= 0 || wind_find(ev->mx, ev->my) != lw)
+		return 0;
+	if (!(ev->mbutton & 1) || ev->mx < work.x || ev->my < work.y || ev->mx >= work.x + work.w ||
+	    ev->my >= work.y + work.h)
+		return 1;
+	r = work;
+	if (press_track(&r, ev->mx, ev->my, idle, msg, &dx, &dy) == PRESS_IN && lw > 0)
+		set_line(!line);
 	return 1;
 }
 

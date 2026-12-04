@@ -4066,9 +4066,18 @@ and that every `Devconnect` on the external clock in atari/snd.c goes through it
 measure (its adder off) and the FDI's lines set as Cubase Audio sets them (tests/snd/route.py, which
 fails on 1.68's snd.c). Hatari has no external clock, so no rig plays this path.
 
-## The Load window (decided 3 Dec 2026, after 1.68)
+## The Performance window (decided 3 Dec 2026 as the Load window, after 1.68)
 
-View > Load opens a window of its own (the owner's choices, 3 Dec 2026: its own window, the music
+Named the Performance window on 4 Dec 2026 (the owner: "Load" wasn't clear), View > Performance. A
+click in it (let go over it) makes it one line, the owner's choice from four mockups: the processor's,
+the DSP's and the music ready side by side, meters of 10 segments 6 pixels wide, the music ready's bar
+40 wide, the figures beside them ("24%", "3.4s"), no scales, no second line, no footer; 462 x 24
+pixels of work at the Falcon's 8 x 16 cell. A click again, the whole window, in the same place (moved
+inside the desk if it no longer fits). `LOADWINDOW=x,y,open,line` keeps the form (1.69's three
+numbers: the whole window). The full window's footer says "Click for one line." when nothing else
+needs saying. The rigs' lines keep the old name ("EPLAY load ...").
+
+View > Load opened a window of its own (the owner's choices, 3 Dec 2026: its own window, the music
 ready kept in it, its place and whether it is open kept in `EPLAY.INF` as `LOADWINDOW=x,y,open`).
 It shows, each second, the processor's share and, on a Falcon, the DSP's: 25 segments of 4 % each,
 green to 60 %, yellow to 84 %, red beyond, unlit ones dark grey; the figure; the most in the last

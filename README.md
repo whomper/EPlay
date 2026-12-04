@@ -19,7 +19,7 @@ VGM game music, MIDI files, web radio and a Jellyfin library, in a GEM window. W
 - **Music from EWeb:** Bandcamp albums and tracks sent from EWeb play as a playlist, with their covers and lengths.
 - **Playlists:** files, folders and `.M3U`, reordered by dragging, with Shuffle and Repeat.
 - **Fonts and a mini player:** the lists in any fixed-width font NVDI or SpeedoGDOS has, and the bar alone in a small window.
-- **The Load window:** how much of the processor and of the Falcon's DSP the music takes, as colour meters each second, and how far ahead the music is.
+- **The Performance window:** how much of the processor and of the Falcon's DSP the music takes, as colour meters each second, and how far ahead the music is; a click makes it a single line.
 
 ![EPlay's Settings on a Falcon in 256 colours (Hatari): the Playing page, with the Output, ReplayGain and MIDI files as buttons](docs/settings.png)
 

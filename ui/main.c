@@ -82,7 +82,7 @@ static const MBAR_ITEM m_edit[] = {
 };
 static const MBAR_ITEM m_view[] = {
 	{ "Mini player", 0, C_MINI },	/* (the bar alone: Erez, 3 Nov 2026) */
-	{ "Load", 0, C_LOAD },		/* (its own window: the processor's and the DSP's share, 3 Dec 2026) */
+	{ "Performance", 0, C_LOAD },	/* (its own window: the processor's and the DSP's share, 3 Dec 2026; named so 4 Dec 2026) */
 	{ 0, 0, 0 }
 };
 static const MBAR_ITEM m_play[] = {
@@ -2697,6 +2697,8 @@ static void turn(int nested)
 		which &= ~MU_KEYBD;	/* (typed into the library window: its Find) */
 	if ((which & MU_BUTTON) && libh_button(&ev, idle_step, message))
 		which &= ~MU_BUTTON;	/* (a click in the library window) */
+	if ((which & MU_BUTTON) && loadw_button(&ev, idle_step, message))
+		which &= ~MU_BUTTON;	/* (a click in the Performance window: one line or whole) */
 	if (which & MU_KEYBD) {
 		short a = ev.kreturn & 0xff;
 		if (key_ctrl(ev.kstate, ev.kreturn)) {
