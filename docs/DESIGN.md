@@ -4072,7 +4072,14 @@ View > Load opens a window of its own (the owner's choices, 3 Dec 2026: its own 
 ready kept in it, its place and whether it is open kept in `EPLAY.INF` as `LOADWINDOW=x,y,open`).
 It shows, each second, the processor's share and, on a Falcon, the DSP's: 25 segments of 4 % each,
 green to 60 %, yellow to 84 %, red beyond, unlit ones dark grey; the figure; the most in the last
-10 s, a segment held lit. Then the music ready ahead, a cyan bar on the most the queue holds. Under
+10 s, a segment held lit. Then the music ready ahead, a cyan bar on a scale of 1, 2, 5, 10, 20, 30 s,
+1, 2, 5, 10 min and on, the step at or over the most ahead seen in this play, and no more than the
+queue holds (4 Dec 2026: on the queue's whole, a station's scale read some 500 s and its bar was a
+sliver). One line a row, bold, but the DSP's, whose second line says what it does (the owner, 4 Dec
+2026: no "most" figure, no lines under the processor and the music ready, a smaller window). The
+small figures of the scales put the VDI's text height back at once: the list's rows, the bar and
+common's dialogs take it as set (4 Dec 2026, rows drawn in the small size; `load_test` checks the
+height the window leaves, and a 32 kbit/s MP3's scale, the queue minutes long). Under
 16 colours the colours are patterns (half, three quarters, solid; an unlit segment a dot). The look
 is `play_load` once a second from GEM's turn; only the segments and figures that changed are drawn
 again; shut, it costs nothing (the queue's fill is timed only while it is open: two reads of the

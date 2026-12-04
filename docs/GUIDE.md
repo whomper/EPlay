@@ -178,7 +178,8 @@ rate) or the internal synth (with its voices now, out of those it started with);
 the DMA plays alone. Each meter lights a segment for every 4 %, green to 60 %, yellow to 84 %, red
 beyond, with the figure beside it, and the most in the last 10 seconds (a segment held lit). Music
 ready is how far ahead of the sound the music is: the queue for a file or a station, the internal
-synth's notes worked out ahead; none for a VGM on the YM2149 or MIDI to the MIDI port. On a mono or
+synth's notes worked out ahead, on a scale of 1, 2, 5, 10, 20 or 30 seconds or minutes that grows
+to the most it has been in this play; none for a VGM on the YM2149 or MIDI to the MIDI port. On a mono or
 four-colour screen the colours are patterns. The window keeps its place, and if it was open at the
 end it opens again at the next start (`EPLAY.INF`).
 

@@ -4,9 +4,13 @@
  * loadwin.c - the Load window (View > Load, 3 Dec 2026): how much of the
  * processor (68030, 68000 or ColdFire) and of the Falcon's DSP the music
  * takes, each a meter of 25 segments (4 % each: green to 60 %, yellow to
- * 84 %, red above), the figure, and the most in the last 10 s (a segment
- * held lit); then the music ready ahead, a cyan bar. From play_load once
- * a second; only the segments and figures that changed are drawn again.
+ * 84 %, red above) and the figure, the most in the last 10 s a segment
+ * held lit; then the music ready ahead, a cyan bar, on a scale of 1, 2, 5,
+ * 10, 20, 30 s and on over the most seen this play (4 Dec 2026: the
+ * queue's whole size, some 500 s of a station, left the bar a sliver).
+ * One line a row but the DSP's, which says what it does. From play_load
+ * once a second; only the segments and figures that changed are drawn
+ * again.
  * Fewer than 16 colours (an ST's high) give patterns in place of the
  * colours: half, three quarters, solid.
  */
@@ -36,12 +40,15 @@ typedef struct {
 } METER;
 static METER m_cpu, m_dsp;
 static long ldw_ms, ldw_most;	/* (set at the open: BSS, the 68030's pads) */
+static long ldw_cap, ldw_seen;	/* the queue's whole, the most ahead seen in it */
 static int ldw_px;
 static char sub_dsp[32], foot[64];
 static int has_dsp;		/* a Falcon: the DSP's row */
 
 /* the layout, from the system font's cell (set at the open) */
-static short mx, lab_w, seg_w, seg_h, row_h, num_x, top_y, foot_y, win_w, win_h;
+static short mx, lab_w, seg_w, seg_h, num_x, foot_y, win_w, win_h, row_y[3];
+
+#define NUM_C 7			/* the figures' column: "100 %", "123.4 s" */
 
 static int colour(void)
 {
@@ -89,7 +96,7 @@ static void pat_fill(GRECT *r, int density)
 
 static short meter_y(int row)
 {
-	return (short)(work.y + top_y + row * row_h);
+	return (short)(work.y + row_y[row]);
 }
 
 static void seg_rect(int row, int k, GRECT *r)
@@ -154,17 +161,15 @@ static void figure(int row, const METER *m)
 	GRECT r;
 	r.x = (short)(work.x + num_x);
 	r.y = meter_y(row);
-	r.w = (short)(9 * cw);
-	r.h = (short)(2 * ch);
+	r.w = (short)(NUM_C * cw);
+	r.h = ch;
 	fill(&r, C_WHITE);
 	if (m->pc < 0) {
 		text_at(r.x, r.y, "  -", 3, 3, TX_BOLD);
 		return;
 	}
 	snprintf(b, sizeof(b), "%3d %%", m->pc);
-	text_at(r.x, r.y, b, (long)strlen(b), 9, TX_BOLD);
-	snprintf(b, sizeof(b), "most %d", m->most);
-	text_at(r.x, (short)(r.y + ch), b, (long)strlen(b), 9, TX_DIM);
+	text_at(r.x, r.y, b, (long)strlen(b), NUM_C, TX_BOLD);
 }
 
 static void label(int row, const char *l, const char *sub)
@@ -173,10 +178,11 @@ static void label(int row, const char *l, const char *sub)
 	r.x = (short)(work.x + mx);
 	r.y = meter_y(row);
 	r.w = (short)(lab_w - cw);
-	r.h = (short)(2 * ch);
+	r.h = (short)(sub ? 2 * ch : ch);
 	fill(&r, C_WHITE);
 	text_at(r.x, r.y, l, (long)strlen(l), (short)(r.w / cw), TX_BOLD);
-	text_at(r.x, (short)(r.y + ch), sub, (long)strlen(sub), (short)(r.w / cw), TX_DIM);
+	if (sub)
+		text_at(r.x, (short)(r.y + ch), sub, (long)strlen(sub), (short)(r.w / cw), TX_DIM);
 }
 
 static const char *cpu_name(void)
@@ -189,6 +195,25 @@ static const char *cpu_name(void)
 	long c = get_cookie(0x5F435055L);	/* '_CPU' */
 	return c >= 60 ? "68060" : c >= 40 ? "68040" : c >= 30 ? "68030" : c >= 20 ? "68020" : "68000";
 #endif
+}
+
+/* the music ready's scale: 1, 2, 5, 10, 20, 30 s, then minutes, at or
+   over the most seen, and no more than the queue holds */
+static long lead_scale(long seen, long cap)
+{
+	static const long steps[] = { 1000, 2000, 5000, 10000, 20000, 30000, 60000, 120000, 300000, 600000 };
+	long s = 0;
+	int i;
+	if (cap <= 0)
+		return cap;
+	for (i = 0; i < (int)(sizeof(steps) / sizeof(steps[0])); i++)
+		if (steps[i] >= seen) {
+			s = steps[i];
+			break;
+		}
+	if (!s)
+		s = (seen + 599999) / 600000 * 600000;
+	return s < cap ? s : cap;
 }
 
 static void lead_bar(int row)
@@ -221,19 +246,22 @@ static void lead_text(int row)
 	GRECT r;
 	r.x = (short)(work.x + num_x);
 	r.y = meter_y(row);
-	r.w = (short)(9 * cw);
-	r.h = (short)(2 * ch);
+	r.w = (short)(NUM_C * cw);
+	r.h = ch;
 	fill(&r, C_WHITE);
 	if (ldw_ms < 0)
 		snprintf(b, sizeof(b), "  -");
 	else
 		snprintf(b, sizeof(b), "%2ld.%ld s", ldw_ms / 1000, ldw_ms % 1000 / 100);
-	text_at(r.x, r.y, b, (long)strlen(b), 9, TX_BOLD);
+	text_at(r.x, r.y, b, (long)strlen(b), NUM_C, TX_BOLD);
 	if (ldw_most > 0) {
 		short y = (short)(meter_y(row) + seg_h + 4), x0 = (short)(work.x + mx + lab_w);
 		char m[12];
 		GRECT s;
-		snprintf(m, sizeof(m), "%ld s", (ldw_most + 500) / 1000);
+		if (ldw_most >= 60000 && !(ldw_most % 60000))
+			snprintf(m, sizeof(m), "%ld min", ldw_most / 60000);
+		else
+			snprintf(m, sizeof(m), "%ld s", (ldw_most + 500) / 1000);
 		s.x = (short)(x0 + SEGS * seg_w - 6 * 6);
 		s.y = y;
 		s.w = 6 * 6;
@@ -265,7 +293,7 @@ static void draw_all(void)
 {
 	int k;
 	fill(&work, C_WHITE);
-	label(0, cpu_name(), "the sound's share");
+	label(0, cpu_name(), 0);
 	meter_box(0);
 	for (k = 0; k < SEGS; k++)
 		draw_seg(0, k, k < m_cpu.lit || k == m_cpu.peak);
@@ -279,7 +307,7 @@ static void draw_all(void)
 		scale(1, 1);
 		figure(1, &m_dsp);
 	}
-	label(lead_row(), "Music ready", "ahead of the sound");
+	label(lead_row(), "Music ready", 0);
 	lead_bar(lead_row());
 	scale(lead_row(), 0);
 	lead_text(lead_row());
@@ -371,7 +399,7 @@ static void meter_set(METER *m, int row, int pc)
 		a.x = work.x;
 		a.y = meter_y(row);
 		a.w = work.w;
-		a.h = seg_h;
+		a.h = ch > seg_h ? ch : seg_h;	/* (the figure's line too: ch 16, seg_h 14) */
 		each(&a, seg_fn, &c);
 	}
 }
@@ -423,13 +451,24 @@ static void look(void)
 		meter_set(&m_dsp, 1, l.dsp);
 	}
 	ldw_ms = l.lead_ms >= 0 ? l.lead_ms / 100 * 100 : -1;	/* (tenths of a second: drawn when they change) */
-	ldw_most = l.lead_most;
+	if (l.lead_most != ldw_cap || l.lead_ms < 0) {	/* (another play, or none) */
+		ldw_cap = l.lead_most;
+		ldw_seen = 0;
+	}
+	if (l.lead_ms > ldw_seen)
+		ldw_seen = l.lead_ms;
+	ldw_most = lead_scale(ldw_seen, ldw_cap);
+	{
+		char d[48];
+		snprintf(d, sizeof(d), "EPLAY load scale %ld\n", ldw_most);
+		nf_debug(d);
+	}
 	if (ldw_ms != old_ms || ldw_most != old_most) {
 		GRECT a;
 		a.x = work.x;
 		a.y = (short)(meter_y(lead_row()) - 1);
 		a.w = work.w;
-		a.h = (short)(2 * ch + 2);
+		a.h = (short)(seg_h + 12);	/* (the bar and its scale's figures) */
 		each(&a, lead_fn, 0);
 	}
 	if (l.cpu < 0)
@@ -447,20 +486,38 @@ static void look(void)
 		a.h = ch;
 		each(&a, text_fn, 0);
 	}
+	{
+		/* (the rigs: the text height the window leaves for the others,
+		   which take it as set; 4 Dec 2026, the list's rows in the
+		   small size after the scale's figures) */
+		short at[10];
+		char d[48];
+		vqt_attributes(vdi_h, at);
+		snprintf(d, sizeof(d), "EPLAY load height %d of %d\n", at[7], ch >= 16 ? 13 : 6);
+		nf_debug(d);
+	}
 }
 
 static void layout(void)
 {
-	short rows = has_dsp ? 3 : 2;
+	short rows = has_dsp ? 3 : 2, y, r, h;
 	mx = cw;
-	lab_w = (short)(24 * cw);
+	lab_w = (short)((has_dsp ? 23 : 13) * cw);	/* ("synth: 16 of 16 voices"; "Music ready") */
 	seg_w = 8;
 	seg_h = ch >= 14 ? (short)(ch - 2) : 10;
-	row_h = (short)(2 * ch + ch / 2 + 6);
-	top_y = (short)(ch / 2 + 4);
+	y = (short)(ch / 2 + 4);
+	for (r = 0; r < rows; r++) {
+		/* a meter, its scale's ticks and figures under it; the DSP's
+		   row two lines of text, the other rows one */
+		row_y[r] = y;
+		h = (short)(seg_h + 11);
+		if (has_dsp && r == 1 && h < 2 * ch)
+			h = (short)(2 * ch);
+		y = (short)(y + h + ch / 2 + 2);
+	}
 	num_x = (short)(mx + lab_w + SEGS * seg_w + 2 * cw);
-	foot_y = (short)(top_y + rows * row_h + 2);
-	win_w = (short)(num_x + 9 * cw + mx);
+	foot_y = (short)(y + 2);
+	win_w = (short)(num_x + NUM_C * cw + mx);
 	win_h = (short)(foot_y + ch + 4);
 }
 
@@ -507,7 +564,8 @@ int loadw_open(void)
 	memset(&m_dsp, 0, sizeof(m_dsp));
 	m_cpu.pc = m_dsp.pc = -1;
 	m_cpu.peak = m_dsp.peak = -1;
-	ldw_ms = ldw_most = -1;
+	ldw_ms = ldw_most = ldw_cap = -1;
+	ldw_seen = 0;
 	sub_dsp[0] = 0;
 	snprintf(foot, sizeof(foot), "Nothing plays.");
 	play_load_watch(1);

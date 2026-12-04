@@ -11,12 +11,22 @@ was; a file plays 20 s, and the window's figures each second (its
          1 s ahead
   mp3    an MP3 on the DSP (Falcon): the DSP's share 5 to 99 %, "MP3
          decoder"; elsewhere not tried
+  mp3lo  the same at 32 kbit/s: the queue holds minutes of it, as of a
+         station (4 Dec 2026), and the scale is still the step over the
+         most ahead
   mid    a MIDI file on the internal synth on the DSP (Falcon): the DSP's
          share 1 to 99 %, "synth"; on the MIDI port or the CPU, not tried
   vgm    a VGM on the YM2612 on the DSP (Falcon): the DSP's share 1 to 99 %,
          "VGM chips" (4 Dec 2026); no music ready (nothing made ahead)
   vgmsn  the same on the SN76489
   vgmopl the same on the OPL2
+
+In every case the music ready's scale (its "EPLAY load scale" lines) is the
+next of 1, 2, 5, 10, 20, 30 s and on at or over the most ahead, and no more
+than the queue (4 Dec 2026: a station's showed the whole queue, some 500 s);
+and the window leaves the VDI's text at the system font's height ("EPLAY
+load height": the list's rows came out in the small size after the scale's
+figures, 4 Dec 2026).
 
 Then Control+Q, and EPLAY.INF must keep LOADWINDOW=x,y,1. Screenshots in
 WORK/CASE/shots. Exits 1 when a case failed."""
@@ -35,7 +45,7 @@ import menu_test  # noqa: E402  (its MIDI file)
 import play_test  # noqa: E402  (its VGM files)
 import machines  # noqa: E402
 
-CASES = ("wav", "mp3", "mid", "vgm", "vgmsn", "vgmopl")
+CASES = ("wav", "mp3", "mp3lo", "mid", "vgm", "vgmsn", "vgmopl")
 VGMS = {"vgm": dict(opn=True), "vgmsn": dict(sn=True), "vgmopl": dict(opl=True)}
 LONG = 20
 PLACE = (47, 200)          # (on every screen: the STE's is 400 lines)
@@ -71,11 +81,12 @@ def session(work, spec, case):
         elif case in VGMS:
             play_test.make_vgm(os.path.join(r.hd, "A.VGM"), LONG, False, **VGMS[case])
             r.write("TAIL.TXT", "C:\\A.VGM\n")
-        elif case == "mp3":
+        elif case in ("mp3", "mp3lo"):
             src = os.path.join(r.work, "a.wav")
             subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", src, "synth", str(LONG), "sine", "440",
                             "synth", str(LONG), "pinknoise", "mix", "gain", "-9"], check=True)
-            subprocess.run(["lame", "--quiet", "-t", "--noreplaygain", "-b", "320", src, os.path.join(r.hd, "A.MP3")],
+            subprocess.run(["lame", "--quiet", "-t", "--noreplaygain", "-b", "32" if case == "mp3lo" else "320", src,
+                            os.path.join(r.hd, "A.MP3")],
                            check=True)
             r.write("TAIL.TXT", "C:\\A.MP3\n")
         else:
@@ -96,10 +107,30 @@ def session(work, spec, case):
             m = re.match(r"EPLAY load cpu (-?\d+) dsp (-?\d+) \((.*)\) lead (-?\d+) of (-?\d+)", l)
             if m and int(m.group(1)) >= 0:
                 figs.append((int(m.group(1)), int(m.group(2)), m.group(3), int(m.group(4)), int(m.group(5))))
+        heights = [l.split()[3:6] for l in con.splitlines() if l.startswith("EPLAY load height")]
+        bad = [h for h in heights if h[0] != h[2]]
+        if not heights or bad:
+            fails.append("%s: the text height left %s (of %d looks)" % (case, bad[:3] or "unknown", len(heights)))
+        steps = (1000, 2000, 5000, 10000, 20000, 30000, 60000, 120000, 300000, 600000)
+        seen, last, scales = 0, None, []
+        for l in con.splitlines():
+            m = re.match(r"EPLAY load cpu .* lead (-?\d+) of (-?\d+)", l)
+            if m:
+                last = (int(m.group(1)), int(m.group(2)))
+            elif l.startswith("EPLAY load scale") and last and last[0] >= 0 and last[1] > 0:
+                lead, cap = last
+                seen = max(seen, lead)
+                sc = int(l.split()[3])
+                want = min(min([x for x in steps if x >= seen] or [seen]), cap)
+                scales.append(sc)
+                if sc != want:
+                    fails.append("%s: the music ready's scale %d ms for %d ms ahead (the most %d) of %d, wanted %d"
+                                 % (case, sc, lead, seen, cap, want))
+                    break
         if len(figs) < 5:
             fails.append("%s: %d looks with figures in 10 s" % (case, len(figs)))
         skip = None
-        if case == "mp3" and not falcon:
+        if case in ("mp3", "mp3lo") and not falcon:
             skip = "no DSP"
         if case == "mid" and (playing.endswith("MIDI port") or not falcon or "the MIDI port" in con):
             # (a 4 MB Falcon at 16 MHz: too slow for the synth, measured as
@@ -114,7 +145,7 @@ def session(work, spec, case):
                 fails.append("%s: the processor's share %s" % (case, cpu))
             if falcon:
                 # (a 44.1 kHz WAV: the DSP resamples it to the Falcon's 49,170 Hz)
-                want = {"wav": ("resampler", 1, 99), "mp3": ("MP3 decoder", 5, 99), "mid": ("synth", 1, 99),
+                want = {"wav": ("resampler", 1, 99), "mp3": ("MP3 decoder", 5, 99), "mp3lo": ("MP3 decoder", 1, 99), "mid": ("synth", 1, 99),
                         "vgm": ("VGM chips", 1, 99), "vgmsn": ("VGM chips", 1, 99), "vgmopl": ("VGM chips", 1, 99)}[case]
                 if what != want[0] or not all(want[1] <= d <= want[2] for d in dspv):
                     fails.append("%s: the DSP's %s (%s), wanted %d to %d (%s)" % (case, dspv, what, want[1], want[2],
@@ -135,7 +166,8 @@ def session(work, spec, case):
             if any(f.upper() == "CRASH.LOG" for f in fs):
                 fails.append("%s: CRASH.LOG in %s" % (case, d))
         print("%-4s on %s: %s%s; looks %s" % (case, r.describe(), "ok" if not fails else "; ".join(fails),
-                                             " (not tried: %s)" % skip if skip else "", figs[-3:]), flush=True)
+                                             " (not tried: %s)" % skip if skip else "", figs[-3:]), "scale", scales[-1:],
+              flush=True)
     finally:
         r.stop()
     return fails
@@ -149,7 +181,7 @@ def main():
     work, spec = os.path.abspath(a[0]), a[1]
     fails = []
     for c in a[2:] or list(CASES):
-        if (c == "mp3" or c in VGMS) and not spec.startswith("Falcon"):
+        if (c in ("mp3", "mp3lo") or c in VGMS) and not spec.startswith("Falcon"):
             # (an MP3 plays on the Falcon's DSP or through the FDI: the STE
             # and the TT have neither, and EPlay says so rather than plays;
             # a VGM's chips there are the CPU's, no DSP's figure to see)
