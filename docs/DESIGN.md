@@ -4075,7 +4075,8 @@ green to 60 %, yellow to 84 %, red beyond, unlit ones dark grey; the figure; the
 10 s, a segment held lit. Then the music ready ahead, a cyan bar on a scale of 1, 2, 5, 10, 20, 30 s,
 1, 2, 5, 10 min and on, the step at or over the most ahead seen in this play, and no more than the
 queue holds (4 Dec 2026: on the queue's whole, a station's scale read some 500 s and its bar was a
-sliver). One line a row, bold, but the DSP's, whose second line says what it does (the owner, 4 Dec
+sliver). One line a row, bold, but the DSP's, whose second line says what it does, in the dark grey pen
+(black under 16 colours) as the footer is, not the VDI's light effect (the owner, 4 Dec 2026) (the owner, 4 Dec
 2026: no "most" figure, no lines under the processor and the music ready, a smaller window). The
 small figures of the scales put the VDI's text height back at once: the list's rows, the bar and
 common's dialogs take it as set (4 Dec 2026, rows drawn in the small size; `load_test` checks the

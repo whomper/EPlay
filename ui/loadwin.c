@@ -23,6 +23,7 @@
 #include "play.h"
 #include "alert.h"
 #include "loadwin.h"
+#include "text.h"
 
 #define LKIND (NAME | CLOSER | MOVER)
 #define SEGS 25
@@ -68,6 +69,29 @@ static int zone(int k)
 {
 	int pc = (k + 1) * 100 / SEGS;
 	return pc <= 60 ? 0 : pc <= 84 ? 1 : 2;
+}
+
+/* the second lines (what the DSP does, the footer): the dark grey pen
+   where there is one, not the VDI's light effect (the owner, 4 Dec 2026:
+   a proper grey, not greyed out); black on a mono or four-colour screen */
+static void grey_text(short x, short y, const char *s, short cols)
+{
+	long n = (long)strlen(s);
+	if (n > cols)
+		n = cols;
+	if (n <= 0)
+		return;
+	if (!colour()) {
+		text_at(x, y, s, n, cols, 0);
+		return;
+	}
+	font_sys_push();
+	text_size_back();
+	vswr_mode(vdi_h, 2);
+	vst_effects(vdi_h, 0);
+	vst_color(vdi_h, C_DGREY);
+	text_n(vdi_h, x, y, s, n);
+	draw_forget();			/* (draw.c's pen and mode as they aren't known) */
 }
 
 static void pat_fill(GRECT *r, int density)
@@ -183,7 +207,7 @@ static void label(int row, const char *l, const char *sub)
 	fill(&r, C_WHITE);
 	text_at(r.x, r.y, l, (long)strlen(l), (short)(r.w / cw), TX_BOLD);
 	if (sub)
-		text_at(r.x, (short)(r.y + ch), sub, (long)strlen(sub), (short)(r.w / cw), TX_DIM);
+		grey_text(r.x, (short)(r.y + ch), sub, (short)(r.w / cw));
 }
 
 static const char *cpu_name(void)
@@ -282,7 +306,7 @@ static void footer(void)
 	r.w = (short)(work.w - 2);
 	r.h = ch;
 	fill(&r, C_WHITE);
-	text_at((short)(work.x + mx), r.y, foot, (long)strlen(foot), (short)((work.w - 2 * mx) / cw), TX_DIM);
+	grey_text((short)(work.x + mx), r.y, foot, (short)((work.w - 2 * mx) / cw));
 }
 
 static int lead_row(void)
