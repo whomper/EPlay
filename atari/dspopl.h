@@ -32,6 +32,7 @@ long dspopl_rate(void);		/* the SSI's rate */
 long dspopl_synth(void);	/* the rate the chip is made at (half the SSI's at the FDI's) */
 void dspopl_term(void);		/* (supervisor: term.c) */
 long dspopl_least(void);	/* the DSP's ring's least lead since PLAY (words, of 1,536), as the tick last heard; -1 not yet */
+long dspopl_spare(unsigned long *at);	/* the DSP's spare time since it played: the SSI's words, running on, as at *at (200 Hz; 0: none yet) */
 int dspopl_late2(void);
 /* (phase 11) the tables the DSP is loaded with, for the CPU's model
    (oplcpu.c) */

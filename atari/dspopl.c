@@ -47,6 +47,12 @@ static int f_hisr;
    for: the DSP gives it between its samples) */
 static int st_wait, st_due;
 static volatile long st_least;
+/* and its spare time (the SSI's words while its ring was full, in bits 11-23
+   of the answer, /16, running on): the words, running on, for the Load window */
+static volatile long st_spare;
+static long st_u;
+static unsigned long st_req;
+static volatile unsigned long st_spare_at;
 
 TICK_CODE("70dspopl_put")
 static void put(void *u, long w)
@@ -131,6 +137,8 @@ int dspopl_open(unsigned long clock, int opl3, int nch, long want, const char **
 	sent = 0;
 	st_wait = st_due = 0;
 	st_least = -1;
+	st_spare = st_u = 0;
+	st_spare_at = 0;
 	if (!(get_cookie(0x5F534E44L) & 8) || SND_XB) {	/* (the XBIOS's sound alone: no matrix to the DSP) */	/* _SND bit 3: a DSP */
 		*why = "needs the Falcon's DSP";
 		return 0;
@@ -222,12 +230,17 @@ int dspopl_tick(int (*run)(void *v, long n), void *v, long n)
 	/* HF0 goes up at the tick's first word (put), not before the file's
 	   run: the DSP makes no sample while it is up */
 	if (st_wait && (HISR & 1)) {
-		st_least = (long)(HRX32 & 0xffffff);
+		unsigned long w = HRX32, u = (w >> 11) & 0x1fff;
+		st_least = (long)(w & 0x7ff);
+		st_spare += (long)((u - st_u) & 0x1fff) * 16;
+		st_u = (long)u;
+		st_spare_at = st_req;
 		st_wait = 0;
 	}
 	live = run(v, n);
 	opld_send(&chip, put, 0);
 	if (!st_wait && ++st_due >= 50) {
+		st_req = HZ200;
 		put(0, OPLC_STATUS);
 		st_wait = 1;
 		st_due = 0;
@@ -246,6 +259,18 @@ const OPLC_TABS *dspopl_tabs(void)
 long dspopl_least(void)
 {
 	return st_least;
+}
+
+/* the DSP's spare time since it played: the SSI's words while its ring was
+   full (running on; its STATUS every 100 ms) */
+long dspopl_spare(unsigned long *at)
+{
+	long v;
+	do {
+		v = st_spare;
+		*at = st_spare_at;
+	} while (v != st_spare);
+	return v;
 }
 
 int dspopl_late2(void)
@@ -292,7 +317,7 @@ static long status(void)
 	while (!(HISR & 1))
 		if (HZ200 - t0 > 40)
 			return 0;
-	least = (long)(HRX32 & 0xffffff);
+	least = (long)(HRX32 & 0x7ff);
 	return 0;
 }
 

@@ -50,6 +50,8 @@ void vp_new_track(void);	/* another track: the most again */
    DSP chips are made on the CPU when the Falcon's DSP isn't there or free */
 int vp_cpu_can(void);
 int vp_on_dsp(void);	/* a chip of it on the DSP (the Load window's) */
+long vp_tick_us(void);		/* the tick's time since the file began (us, running on) */
+long vp_dsp_spare(unsigned long *at, long *rate);	/* the chips on the DSP: its spare time (the SSI's words, running on) as at *at, 200 Hz (0: none yet) */
 int vp_has_ym(void);	/* the machine has a YM2149 (phase 11, step 4: else the AY made on the CPU) */
 /* the VGM open is made on the CPU, ahead: play.c plays vp_render's frames
    (16-bit stereo at vp_cpu_rate) from its queue, as a WAV; vp_render's 0

@@ -299,6 +299,22 @@ int vp_on_dsp(void)
 	return use_opn || use_opl || use_sn;
 }
 
+/* the tick's time since the file began (us, running on): the processor's
+   share, for the Load window (a VGM's tick is its own, not play.c's) */
+long vp_tick_us(void)
+{
+	return t_all;
+}
+
+/* the chips on the DSP: its spare time (the SSI's words while its ring was
+   full, running on) as at *at (200 Hz; 0 none yet), and the SSI's rate */
+long vp_dsp_spare(unsigned long *at, long *rate)
+{
+	*at = 0;
+	*rate = use_opn ? dspopn_rate() : use_opl ? dspopl_rate() : use_sn ? dspsn_rate() : 0;
+	return use_opn ? dspopn_spare(at) : use_opl ? dspopl_spare(at) : use_sn ? dspsn_spare(at) : 0;
+}
+
 int vp_has_ym(void)
 {
 	/* (the XBIOS's sound alone: none taken but through it, mxPlay's way,

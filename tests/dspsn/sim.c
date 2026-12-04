@@ -104,6 +104,28 @@ static void cmd(int c, unsigned long v)
 	sncpu_word(&cpu, (long)(v & 0xffffff));
 }
 
+/* STATUS (12): its answer, the DSP's spare time (the SSI's words while
+   the ring was full) /16, 13 bits running on (not a command of the chip's:
+   the model not told) */
+static long status(void)
+{
+	unsigned long w;
+	put(12);
+	clock_ssi();
+	track();
+	put(0);
+	while (!dead && !(dsp_core_read_host(CPU_HOST_ISR) & 1)) {
+		if (!step())
+			dead = 1;
+		clock_ssi();
+		track();
+	}
+	w = (unsigned long)dsp_core_read_host(CPU_HOST_RXH) << 16;
+	w |= (unsigned long)dsp_core_read_host(CPU_HOST_RXM) << 8;
+	w |= dsp_core_read_host(CPU_HOST_RXL);
+	return (long)((w >> 11) & 0x1fff);
+}
+
 /* (as atari/dspsn.c works them out) */
 static long q11;
 static long step_of(long n)
@@ -114,7 +136,7 @@ static long step_of(long n)
 
 int main(void)
 {
-	long rate = 32000000L / (2 * 325), i, cross = 0, start;
+	long rate = 32000000L / (2 * 325), i, cross = 0, start, st0, st1;
 	double sum = 0, lr = 0, lr2 = 0;
 	int bad = 0;
 	sim_start(dsp_sn_prog);
@@ -128,8 +150,17 @@ int main(void)
 	cmd(0, (unsigned long)step_of(112));
 	cmd(4, 1677722);
 	run(32000000ULL / 10);		/* 0.1 s to settle */
+	st0 = status();
 	start = ncap;
 	run(32000000ULL);		/* a second */
+	st1 = status();
+	{
+		long spare = ((st1 - st0) & 0x1fff) * 16, played = ncap - start;
+		printf("sn.a56: the DSP's spare time (STATUS) %ld of the %ld words played: busy %.1f %%\n", spare, played,
+		       100.0 - 100.0 * spare / played);
+		if (spare <= 0 || spare >= played)
+			bad = 1;
+	}
 	for (i = start + 2; i + 1 < ncap; i += 2) {
 		if ((cap[i] >= 0) != (cap[i - 2] >= 0))
 			cross++;

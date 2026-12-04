@@ -21,6 +21,7 @@
 #define HZ200 (*(volatile unsigned long *)0x4baL)
 #define HISR (*(volatile unsigned char *)0xffffa202L)
 #define HTX32 (*(volatile unsigned long *)0xffffa204L)
+#define HRX32 (*(volatile unsigned long *)0xffffa204L)
 
 #define Dsp_Lock()	dsp_lock()	/* (dsplock.h: EPlay's own note of it, for term.c) */
 #define Dsp_Unlock()	dsp_unlock()
@@ -31,6 +32,14 @@ static int locked, failed, on, ext_on;
 static long rate;
 static SNCMD sn;
 static volatile int att, mute, amp_due;
+/* the DSP's spare time (STATUS, 12, every 50 polls, its answer read at a
+   poll after: the SSI's words while its ring was full, /16 in bits 11-23,
+   running on): the words, running on, for the Load window */
+static int st_wait, st_due;
+static long st_u;
+static volatile long st_spare;
+static unsigned long st_req;
+static volatile unsigned long st_spare_at;
 
 TICK_CODE("61dspsn_put")
 static void put(void *u, long w)
@@ -78,6 +87,9 @@ int dspsn_open(unsigned long clock, int fb, int width, const char **why)
 	int ext;
 	unsigned long t;
 	failed = 0;
+	st_wait = st_due = 0;
+	st_u = st_spare = 0;
+	st_spare_at = 0;
 	if (!(get_cookie(0x5F534E44L) & 8) || SND_XB) {	/* (the XBIOS's sound alone: no matrix to the DSP) */	/* _SND bit 3: a DSP */
 		*why = "needs the Falcon's DSP";
 		return 0;
@@ -146,10 +158,36 @@ void dspsn_volume(int a, int m)
 TICK_CODE("63dspsn_poll")
 void dspsn_poll(void)
 {
-	if (on && amp_due) {
+	if (!on)
+		return;
+	if (amp_due) {
 		amp_due = 0;
 		reamp();
 	}
+	if (st_wait && (HISR & 1)) {
+		unsigned long u = (HRX32 >> 11) & 0x1fff;
+		st_spare += (long)((u - st_u) & 0x1fff) * 16;
+		st_u = (long)u;
+		st_spare_at = st_req;
+		st_wait = 0;
+	}
+	if (!st_wait && ++st_due >= 50) {
+		st_req = HZ200;
+		put(0, 12);
+		put(0, 0);
+		st_wait = 1;
+		st_due = 0;
+	}
+}
+
+long dspsn_spare(unsigned long *at)
+{
+	long v;
+	do {
+		v = st_spare;
+		*at = st_spare_at;
+	} while (v != st_spare);
+	return v;
 }
 
 void dspsn_close(void)

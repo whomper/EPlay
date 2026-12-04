@@ -53,6 +53,12 @@ static int f_hisr;		/* HF0 up: the tick's words coming */
    for: the DSP gives it between its samples) */
 static int st_wait, st_due;
 static volatile long st_least;
+/* and its spare time (the SSI's words while its ring was full, in bits 11-23
+   of the answer, /16, running on): the words, running on, for the Load window */
+static volatile long st_spare;
+static long st_u;
+static unsigned long st_req;
+static volatile unsigned long st_spare_at;
 
 /* the DAC's words: one wait on the host port's flag a word, in a loop */
 TICK_CODE("64dspopn_putn")
@@ -164,6 +170,8 @@ int dspopn_open(unsigned long clock, unsigned long sn_clock, int sn_fb, int sn_w
 	sent = 0;
 	st_wait = st_due = 0;
 	st_least = -1;
+	st_spare = st_u = 0;
+	st_spare_at = 0;
 	psg_on = 0;
 	psg_clock = sn_clock;
 	psg_fb = sn_fb;
@@ -285,11 +293,16 @@ int dspopn_tick(int (*run)(void *v, long n), long (*at)(void *v), void *v, long 
 		sncmd_reamp(&psg);
 	}
 	if (st_wait && (HISR & 1)) {
-		st_least = (long)(HRX32 & 0xffffff);
+		unsigned long w = HRX32, u = (w >> 11) & 0x1fff;
+		st_least = (long)(w & 0x7ff);
+		st_spare += (long)((u - st_u) & 0x1fff) * 16;
+		st_u = (long)u;
+		st_spare_at = st_req;
 		st_wait = 0;
 	}
 	live = opnd_tick(&chip, run, at, v, n, put, 0);
 	if (!st_wait && ++st_due >= 50) {
+		st_req = HZ200;
 		put(0, OPNC_STATUS);
 		st_wait = 1;
 		st_due = 0;
@@ -302,6 +315,18 @@ int dspopn_tick(int (*run)(void *v, long n), long (*at)(void *v), void *v, long 
 long dspopn_least(void)
 {
 	return st_least;
+}
+
+/* the DSP's spare time since it played: the SSI's words while its ring was
+   full (running on; its STATUS every 100 ms) */
+long dspopn_spare(unsigned long *at)
+{
+	long v;
+	do {
+		v = st_spare;
+		*at = st_spare_at;
+	} while (v != st_spare);
+	return v;
 }
 
 void dspopn_hush(void)
@@ -348,7 +373,7 @@ static long status(void)
 	while (!(HISR & 1))
 		if (HZ200 - t0 > 40)
 			return 0;
-	least = (long)(HRX32 & 0xffffff);
+	least = (long)(HRX32 & 0x7ff);
 	return 0;
 }
 

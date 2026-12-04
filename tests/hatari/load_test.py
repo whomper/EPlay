@@ -13,6 +13,10 @@ was; a file plays 20 s, and the window's figures each second (its
          decoder"; elsewhere not tried
   mid    a MIDI file on the internal synth on the DSP (Falcon): the DSP's
          share 1 to 99 %, "synth"; on the MIDI port or the CPU, not tried
+  vgm    a VGM on the YM2612 on the DSP (Falcon): the DSP's share 1 to 99 %,
+         "VGM chips" (4 Dec 2026); no music ready (nothing made ahead)
+  vgmsn  the same on the SN76489
+  vgmopl the same on the OPL2
 
 Then Control+Q, and EPLAY.INF must keep LOADWINDOW=x,y,1. Screenshots in
 WORK/CASE/shots. Exits 1 when a case failed."""
@@ -28,9 +32,11 @@ TOP = os.path.join(HERE, "..", "..")
 sys.path.insert(0, HERE)
 import speed  # noqa: E402  (EPlay's Rig)
 import menu_test  # noqa: E402  (its MIDI file)
+import play_test  # noqa: E402  (its VGM files)
 import machines  # noqa: E402
 
-CASES = ("wav", "mp3", "mid")
+CASES = ("wav", "mp3", "mid", "vgm", "vgmsn", "vgmopl")
+VGMS = {"vgm": dict(opn=True), "vgmsn": dict(sn=True), "vgmopl": dict(opl=True)}
 LONG = 20
 PLACE = (47, 200)          # (on every screen: the STE's is 400 lines)
 
@@ -62,6 +68,9 @@ def session(work, spec, case):
             with open(os.path.join(r.hd, "SONG.MID"), "wb") as f:
                 f.write(menu_test.chords(LONG))
             r.write("TAIL.TXT", "C:\\SONG.MID\n")
+        elif case in VGMS:
+            play_test.make_vgm(os.path.join(r.hd, "A.VGM"), LONG, False, **VGMS[case])
+            r.write("TAIL.TXT", "C:\\A.VGM\n")
         elif case == "mp3":
             src = os.path.join(r.work, "a.wav")
             subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", src, "synth", str(LONG), "sine", "440",
@@ -105,11 +114,15 @@ def session(work, spec, case):
                 fails.append("%s: the processor's share %s" % (case, cpu))
             if falcon:
                 # (a 44.1 kHz WAV: the DSP resamples it to the Falcon's 49,170 Hz)
-                want = {"wav": ("resampler", 1, 99), "mp3": ("MP3 decoder", 5, 99), "mid": ("synth", 1, 99)}[case]
+                want = {"wav": ("resampler", 1, 99), "mp3": ("MP3 decoder", 5, 99), "mid": ("synth", 1, 99),
+                        "vgm": ("VGM chips", 1, 99), "vgmsn": ("VGM chips", 1, 99), "vgmopl": ("VGM chips", 1, 99)}[case]
                 if what != want[0] or not all(want[1] <= d <= want[2] for d in dspv):
                     fails.append("%s: the DSP's %s (%s), wanted %d to %d (%s)" % (case, dspv, what, want[1], want[2],
                                                                                  want[0] or "not in use"))
-            if not all(f[3] > 1000 and f[4] >= f[3] for f in last):
+            if case in VGMS:
+                if not all(f[3] == -1 for f in last):
+                    fails.append("%s: the music ready %s, wanted none" % (case, [(f[3], f[4]) for f in last]))
+            elif not all(f[3] > 1000 and f[4] >= f[3] for f in last):
                 fails.append("%s: the music ready %s" % (case, [(f[3], f[4]) for f in last]))
         r.key("ctrl+q")
         wait(r, "LOG quit: out of the AES", 30)
@@ -136,10 +149,11 @@ def main():
     work, spec = os.path.abspath(a[0]), a[1]
     fails = []
     for c in a[2:] or list(CASES):
-        if c == "mp3" and not spec.startswith("Falcon"):
+        if (c == "mp3" or c in VGMS) and not spec.startswith("Falcon"):
             # (an MP3 plays on the Falcon's DSP or through the FDI: the STE
-            # and the TT have neither, and EPlay says so rather than plays)
-            print("mp3  on %s: not tried (no DSP)" % spec, flush=True)
+            # and the TT have neither, and EPlay says so rather than plays;
+            # a VGM's chips there are the CPU's, no DSP's figure to see)
+            print("%-4s on %s: not tried (no DSP)" % (c, spec), flush=True)
             continue
         fails += session(work, spec, c)
     for f in fails:

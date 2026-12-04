@@ -180,7 +180,7 @@ beyond, with the figure beside it, and the most in the last 10 seconds (a segmen
 ready is how far ahead of the sound the music is: the queue for a file or a station, the internal
 synth's notes worked out ahead; none for a VGM on the YM2149 or MIDI to the MIDI port. On a mono or
 four-colour screen the colours are patterns. The window keeps its place, and if it was open at the
-end it opens again at the next start (`EPLAY.INF`). The VGM chips on the DSP show no figure yet.
+end it opens again at the next start (`EPLAY.INF`).
 
 **Add files** is EPlay's own file dialog. Choose the drive and the folder (or one of the last ten
 from **Folders**), narrow the list by type and by a name mask (`*` and `?`), and sort it. Select

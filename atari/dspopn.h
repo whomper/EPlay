@@ -37,5 +37,6 @@ long dspopn_rate(void);		/* the SSI's rate */
 long dspopn_synth(void);	/* the rate the chip is made at (half the SSI's at the FDI's) */
 void dspopn_term(void);		/* (supervisor: term.c) */
 long dspopn_least(void);	/* the DSP's ring's least lead since PLAY (words), as the tick last heard; -1 not yet */
+long dspopn_spare(unsigned long *at);	/* the DSP's spare time since it played: the SSI's words, running on, as at *at (200 Hz; 0: none yet) */
 
 #endif

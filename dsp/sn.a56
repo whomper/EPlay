@@ -24,12 +24,16 @@
 ;	10	the register's top bit, where the feedback goes in ($8000: 16 bits)
 ;	11	tone n held up (its step 0: a constant level, for the samples
 ;		games play through its volume)
+;	12	STATUS (its value unused): one word back, the SSI's words that
+;		went by while the ring was full (the DSP's spare time), /16,
+;		13 bits running on, in bits 11-23 (the Load window, 4 Dec 2026)
 
 PBC	equ	$ffe0
 PCC	equ	$ffe1
 HCR	equ	$ffe8
 HSR	equ	$ffe9
 HRX	equ	$ffeb
+HTX	equ	$ffeb
 CRA	equ	$ffec
 CRB	equ	$ffed
 SSISR	equ	$ffee
@@ -47,6 +51,8 @@ TAPS	equ	$11
 TOPB	equ	$12
 NWHITE	equ	$13
 JUNK	equ	$14
+IW	equ	$15		; r7 as the last sample was made, or the last look while full
+SPARE	equ	$16		; the SSI's words while the ring was full (24 bits, running on)
 
 RING	equ	$0000		; Y: the SSI's ring, 256 words
 LEAD	equ	96		; the words written ahead of the SSI
@@ -68,7 +74,7 @@ start	movep	#1,x:PBC		; port B is the host port
 	clr	a
 	move	#PH,r0
 	movec	#$ffff,m0
-	rep	#$15
+	rep	#$17
 	move	a,x:(r0)+
 	move	#>$8000,x0
 	move	x0,x:TOPB
@@ -111,8 +117,22 @@ gen	move	r6,a
 	move	y1,a
 	move	#>LEAD,x0
 	cmp	x0,a
-	jge	loop
+	jge	full
 	jsr	sample
+	move	r7,x:IW
+	jmp	loop
+; the ring full: the SSI's words since the last look (or the last sample)
+; counted as the DSP's spare time
+full	move	r7,b
+	move	x:IW,x0
+	move	r7,x:IW
+	sub	x0,b
+	move	#>$ff,x1
+	and	x1,b
+	move	b1,x0
+	move	x:SPARE,b
+	add	x0,b
+	move	b1,x:SPARE
 	jmp	loop
 
 ; ---- a sample: b the sum, into the ring twice (left, right)
@@ -226,7 +246,7 @@ hc10	move	#>10,y0
 	rts
 hc11	move	#>11,y0
 	cmp	y0,a
-	jne	hcx
+	jne	hc12
 	move	x1,n4			; 11: tone x1 held up
 	move	x1,n5
 	move	#AMP,r4
@@ -234,6 +254,17 @@ hc11	move	#>11,y0
 	nop
 	move	x:(r4+n4),a
 	move	a1,x:(r5+n5)
+	rts
+hc12	move	#>12,y0
+	cmp	y0,a
+	jne	hcx
+	move	x:SPARE,a		; 12: STATUS, its spare time /16 in bits 11-23
+	rep	#7
+	asl	a
+	move	#>$fff800,x0
+	and	x0,a
+hs1	jclr	#1,x:HSR,hs1
+	movep	a1,x:HTX
 hcx	rts
 
 ; the SSI's underrun: its status read, then the word

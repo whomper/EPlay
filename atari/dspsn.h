@@ -20,6 +20,7 @@ void dspsn_poll(void);		/* (from the tick) a volume asked for, sent */
 void dspsn_close(void);		/* silent, off the matrix, the DSP unlocked */
 int dspsn_ext(void);		/* 1: on the external clock (the FDI) */
 long dspsn_rate(void);		/* the SSI's rate it plays at */
+long dspsn_spare(unsigned long *at);	/* the DSP's spare time since it played: the SSI's words, running on, as at *at (200 Hz; 0: none yet) */
 void dspsn_term(void);		/* (supervisor: term.c) */
 
 #endif

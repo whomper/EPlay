@@ -3196,9 +3196,10 @@ long play_tick_share(void)
 /* the Load window's figures (play_load): each call's over the time
    since the last */
 static unsigned long ld_at, ld_tb, ld_tl, ld_fl;
+static long ld_vu;			/* (a VGM: its tick's us at the last look) */
 #ifndef EPLAY_ST
-static unsigned long ld_dt;
-static long ld_dw, ld_df, ld_gb;
+static unsigned long ld_dt, ld_vt;
+static long ld_dw, ld_df, ld_gb, ld_vs;
 #endif
 static int ld_was;			/* what played at the last look */
 
@@ -3252,11 +3253,16 @@ void play_load(PLAYLOAD *l)
 			ld_tb = tb;
 			ld_tl = tl;
 			ld_fl = ld_fill;
+			ld_vu = vgm ? vp_tick_us() : 0;
 			ld_was = what;
 #ifndef EPLAY_ST
 			if (dsp)
 				dspmp3_load_counts(&ld_dw, &ld_df, &ld_dt);
 			ld_gb = gsd ? dspgms_busy() : -1;
+			if (vgm && vp_on_dsp()) {
+				long r;
+				ld_vs = vp_dsp_spare(&ld_vt, &r);
+			}
 #endif
 		}
 		return;
@@ -3265,6 +3271,12 @@ void play_load(PLAYLOAD *l)
 	   filling the queue or making the synth's records */
 	l->cpu = (int)((tl > ld_tl && tb >= ld_tb && ld_tl ? (long)((tb - ld_tb) * 100 / (tl - ld_tl)) : 0) +
 		       (long)((ld_fill - ld_fl) * 100 / dt));
+	if (vgm) {
+		/* (its tick is its own: its time, us, over dt x 5,000) */
+		long u = vp_tick_us();
+		l->cpu = (int)((u - ld_vu) / ((long)dt * 50));
+		ld_vu = u;
+	}
 	if (l->cpu > 100)
 		l->cpu = 100;
 	ld_at = now;
@@ -3300,9 +3312,22 @@ void play_load(PLAYLOAD *l)
 		l->dsp_what = "synth";
 		l->voices = mp_dsp_most_now();
 		l->of = gsd_cap;
-	} else if (vgm && vp_on_dsp())
+	} else if (vgm && vp_on_dsp()) {
+		/* (its STATUS every 100 ms: the spare time over the words played
+		   between two of them, 2 a sample at the SSI's rate) */
+		unsigned long at;
+		long r, sp = vp_dsp_spare(&at, &r);
+		if (at && ld_vt && at != ld_vt && r > 0) {
+			long words = (long)(at - ld_vt) * (r / 100);	/* ((at - ld_vt) / 200 s x r x 2) */
+			long idle = words > 0 ? (sp - ld_vs) * 100 / words : 0;
+			l->dsp = idle >= 100 ? 0 : idle < 0 ? 100 : (int)(100 - idle);
+		}
+		if (at != ld_vt) {
+			ld_vs = sp;
+			ld_vt = at;
+		}
 		l->dsp_what = "VGM chips";
-	else
+	} else
 		l->dsp = 0;
 #endif
 }

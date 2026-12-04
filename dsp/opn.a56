@@ -35,7 +35,9 @@
 ;	16 STEP i s: operator i's step alone (its frequency written, its rates as
 ;	   they were)
 ;	15 STATUS: one word back, the ring's least lead since it first filled (words,
-;	   2,048 at most; near 0: the DSP fell behind)
+;	   2,048 at most; near 0: the DSP fell behind) in bits 0-10, and the
+;	   SSI's words that went by while the ring was full (the DSP's spare
+;	   time), /16, 13 bits running on, in bits 11-23 (the Load window, 4 Dec 2026)
 ;	20-31 SN v: the Mega Drive's SN76489, sn.a56's commands 0-11 (+ 20):
 ;	   from the first, its three tones and its noise each sample too,
 ;	   added to left and right (atari/dspsn.c works them out)
@@ -92,6 +94,8 @@ DSI	equ	$36
 DSF	equ	$37
 ALGT	equ	$38		; the algorithms' handlers (8)
 MINLD	equ	$1e		; (PLAY) the ring's least lead since it first filled (words): STATUS's
+IW	equ	$86		; (PLAY) r7 as the last sample was made, or the last look while full
+SPARE	equ	$87		; (PLAY) the SSI's words while the ring was full (24 bits, running on)
 PFULL	equ	$1f		; (PLAY) the ring has filled to LEAD once
 SNON	equ	$16		; the SN76489 sounding (a command came); its sample's sum
 SNOUT	equ	$17
@@ -800,10 +804,16 @@ hcmd	move	x0,a
 	jge	hc_sn
 	rts
 
-; STATUS: the ring's least lead, to the host
-hc_stat	move	x:<MINLD,x1
+; STATUS: the ring's least lead and the spare time, to the host
+hc_stat	move	x:SPARE,a		; (the spare time /16, 13 bits running on, in bits
+	rep	#7			; 11-23; the least lead below)
+	asl	a
+	move	#>$fff800,x1
+	and	x1,a
+	move	x:<MINLD,x1
+	or	x1,a
 hcs1	jclr	#1,x:HSR,hcs1
-	movep	x1,x:HTX
+	movep	a1,x:HTX
 	rts
 
 ; STEP i s: operator i's step alone (a frequency written: its rates the same)
@@ -1476,6 +1486,8 @@ c_play	jsr	rd			; k: 1, or 2 (each sample twice)
 	move	a,y:(r6)+
 	move	#RING,r7
 	movec	#2047,m7
+	move	r7,x:IW
+	move	a,x:SPARE
 	movep	#$1f8,x:PCC		; port C: the SSI
 	movep	#$4100,x:CRA		; 16 bits, 2 words a frame
 	movep	#$5800,x:CRB		; transmit and its interrupt, network mode
@@ -1513,7 +1525,7 @@ pg0	move	#>LEAD,x0
 	bset	#0,x:<PFULL
 pg1	move	#>LEAD,x0
 	cmp	x0,a
-	jge	ploop
+	jge	pfull
 	jsr	sample
 	move	x:PLX,x1		; (PLX beyond the short addresses: jclr on a register)
 	jclr	#1,x1,pone
@@ -1537,4 +1549,18 @@ pg1	move	#>LEAD,x0
 	move	y:<PREVR,b
 pone	move	a,y:(r6)+
 	move	b,y:(r6)+
+	move	r7,x:IW
+	jmp	ploop
+; the ring full: the SSI's words since the last look (or the last sample)
+; counted as the DSP's spare time (STATUS's, for the Load window)
+pfull	move	r7,b
+	move	x:IW,x0
+	move	r7,x:IW
+	sub	x0,b
+	move	#>2047,x1
+	and	x1,b
+	move	b1,x0
+	move	x:SPARE,b
+	add	x0,b
+	move	b1,x:SPARE
 	jmp	ploop

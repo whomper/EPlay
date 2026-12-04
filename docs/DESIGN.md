@@ -4097,11 +4097,25 @@ again; shut, it costs nothing (the queue's fill is timed only while it is open: 
   `SIMLOAD=75` 65 %: three quarters, as it should be) and fails when it isn't between 0 and the whole.
 - **The DSP, the internal synth** (`dsp/gms.a56`): its third report, the transmit words gone by while
   it made its blocks (`$a00000`, 21 bits running on), over the words played (4 a frame).
-- **The VGM chips on the DSP** have no measure yet: their row names them without a figure.
+- **The VGM chips on the DSP** (4 Dec 2026, after 1.69; `dsp/sn.a56`, `opn.a56`, `opl.a56`): the
+  transmit's words gone by while the ring was full (the wait for room, as the MP3 decoder's): each
+  sample's end notes r7 (one move), each pass of the wait adds r7's advance since and notes it again.
+  STATUS carries it, /16, 13 bits running on, in bits 11-23, the least lead staying in bits 0-10
+  (OPN and OPL's 15; SN's new 12, two words in, one back), asked by the tick every 100 ms as before
+  (SN's from `dspsn_poll`), the request's 200 Hz time kept with the count; the window takes the words
+  over two answers' times, 2 a sample at the SSI's rate. The processor's row for a VGM is its own
+  tick's time (`vp_tick_us`: Timer A's microseconds), not play.c's. The count's two words first sat at
+  OPN's X:$84-$85, which were PLX and PREVL (declared further down): left and right came apart in
+  `tests/dspopn/play.c`, every placement of the count "timing" until the addresses were looked up;
+  now $86-$87 (OPL $F0-$F1, SN $15-$16). `tests/dspopn/play.c` and `tests/dspsn/sim.c` ask STATUS as
+  the 68030 does and fail when the spare time isn't between none and all: FB6.VGM busy 42 % at
+  24,585 Hz, 36 % at 48 kHz, 26 % at 44.1 kHz; SN's tone 34 % at 49,230 Hz.
 - **Music ready:** the queue for a file or a station (its most: the whole queue), the synth on the
   DSP's records made ahead (its most: 12 s); none for a VGM on the YM2149 or MIDI to the port.
 
-`tests/hatari/load_test.py` opens it from `LOADWINDOW=`, plays a WAV, an MP3 and a MIDI file, checks
+`tests/hatari/load_test.py` opens it from `LOADWINDOW=`, plays a WAV, an MP3, a MIDI file and a VGM
+on each chip the DSP plays (`vgm`, `vgmsn`, `vgmopl`: Falcon-4:256, the DSP 40, 35 and 40 %, the
+68030 9 to 12 %), checks
 each second's figures (its `EPLAY load` lines on the console), and that the place is kept after ^Q.
 Falcon-4:256: the resampler 26 %, a 320 kbit/s MP3 51 %; the reference Falcon, the synth 11 % of the
 DSP and 39 % of the 68030 (its voices cut to 10 of 16 there, as `GSD_SHED` does); the STE, a WAV 40 %

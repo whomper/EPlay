@@ -61,6 +61,7 @@ void dspsn_poll(void) { }
 void dspsn_close(void) { }
 int dspsn_ext(void) { return 0; }
 long dspsn_rate(void) { return 0; }
+long dspsn_spare(unsigned long *at) { *at = 0; return 0; }
 void dspsn_term(void) { }
 
 int dspopn_open(unsigned long clock, unsigned long sn_clock, int sn_fb, int sn_w, long want, const char **why)
@@ -89,6 +90,7 @@ void dspopn_hush(void) { }
 void dspopn_close(void) { }
 int dspopn_ext(void) { return 0; }
 long dspopn_least(void) { return -1; }
+long dspopn_spare(unsigned long *at) { *at = 0; return 0; }
 long dspopn_rate(void) { return 0; }
 long dspopn_synth(void) { return 0; }
 void dspopn_term(void) { }
@@ -109,6 +111,7 @@ void dspopl_hush(void) { }
 void dspopl_close(void) { }
 int dspopl_ext(void) { return 0; }
 long dspopl_least(void) { return -1; }
+long dspopl_spare(unsigned long *at) { *at = 0; return 0; }
 int dspopl_late2(void) { return 0; }
 #ifdef EPLAY_FB
 const OPLC_TABS *dspopl_tabs(void)

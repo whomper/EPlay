@@ -151,6 +151,10 @@ int main(int argc, char **argv)
 	OPNF model;
 	int bad = 0, lag, best_lag = 0;
 	long best = -1;
+	/* STATUS as atari/dspopn.c asks it, every 50 ticks, its answer read at
+	   a tick after: the DSP's spare time (bits 11-23, /16, running on) */
+	int st_wait = 0, st_due = 0;
+	long st_last = 0, spare = 0, spare_at = 0;
 	if (argc < 2) {
 		fprintf(stderr, "play FILE.VGM [RATE [K [SECONDS]]]\n");
 		return 2;
@@ -217,8 +221,20 @@ int main(int argc, char **argv)
 			tick_acc += 44100.0 * 2005 / 1000000;
 			nv = (long)tick_acc;
 			tick_acc -= nv;
+			if (st_wait && (dsp_core_read_host(CPU_HOST_ISR) & 1)) {
+				long u = (get() >> 11) & 0x1fff;
+				spare += (u - st_last) & 0x1fff;
+				st_last = u;
+				spare_at = ncap;
+				st_wait = 0;
+			}
 			if (!opnd_tick(&chip, vstep, at, &r, nv, hput, NULL))
 				break;
+			if (!st_wait && ++st_due >= 50) {
+				hput(NULL, OPNC_STATUS);
+				st_wait = 1;
+				st_due = 0;
+			}
 			hflag(0);
 		}
 	}
@@ -251,6 +267,8 @@ int main(int argc, char **argv)
 	       tde_max, right_win, over_half, over_three_q);
 	printf("  frames whose left and right differ: %ld of %ld (the first at %ld = %.3f s); the sides agree most %+d frames apart\n",
 	       diff, (ncap - left_par) / 2, first_diff, first_diff < 0 ? 0.0 : (double)first_diff / rate, best_lag);
+	printf("  the DSP's spare time (STATUS): %ld of the %ld words played to its last answer: busy %.1f %%\n",
+	       spare * 16, spare_at, spare_at ? 100.0 - 1600.0 * spare / spare_at : 0.0);
 	if (getenv("SIMDUMP") && first_diff >= 0) {
 		long a = left_par + 2 * (first_diff - 6), j;
 		for (j = 0; j < 24 && a + 2 * j + 1 < ncap; j++)
@@ -258,7 +276,7 @@ int main(int argc, char **argv)
 			       cap[a + 2 * j] != cap[a + 2 * j + 1] ? "  <<" : "", cap_r7[a + 2 * j], cap_r7[a + 2 * j + 1]);
 	}
 	/* (SIMSLIP: the frame the slip itself spoils, one; salign's next sample puts it back) */
-	bad = dead || tde_miss > 0 || diff > (getenv("SIMSLIP") ? 2 : 0);
+	bad = dead || tde_miss > 0 || diff > (getenv("SIMSLIP") ? 2 : 0) || spare <= 0 || spare * 16 >= spare_at;
 	printf(bad ? "play: FAILED\n" : "play: all passed\n");
 	free(b);
 	free(cap);
