@@ -875,6 +875,11 @@ static void scroll_to(int top)
 	if (top == list_top)
 		return;
 	list_top = top;
+	{
+		char l[32];
+		snprintf(l, sizeof(l), "EPLAY list top %d\n", top);
+		nf_debug(l);	/* (scroll_test: one click, one step) */
+	}
 	sliders();
 	redraw(0, BP_LIST);
 }

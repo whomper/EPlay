@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-2.0-or-later
 | Copyright (C) 2026 AERA | Erez Yaary
 | pad.S - written by tools/mkpad.py against 1.69's build/atari/eplay.map: do not edit.
-| 538 pads, 92656 bytes, each section at its place there, mod the 68030's
+| 537 pads, 92596 bytes, each section at its place there, mod the 68030's
 | 256-byte caches (the 68030's build alone; the Makefile keeps each one)
 	.section ".text.!","ax"
 	.globl ep_pad_0
@@ -1046,7 +1046,7 @@ ep_pad_259:
 	.section ".text.scroll_to!","ax"
 	.globl ep_pad_260
 ep_pad_260:
-	.space 248
+	.space 208
 	.section ".text.seg_fn!","ax"
 	.globl ep_pad_261
 ep_pad_261:
@@ -1450,708 +1450,704 @@ ep_pad_360:
 	.section ".rodata.redraw_in.str1.1!","a"
 	.globl ep_pad_361
 ep_pad_361:
-	.space 125
-	.section ".rodata.rev8!","a"
+	.space 106
+	.section ".rodata.save_types!","a"
 	.globl ep_pad_362
 ep_pad_362:
-	.space 1
-	.section ".rodata.save_types!","a"
-	.globl ep_pad_363
-ep_pad_363:
 	.space 216
 	.section ".rodata.skip_big!","a"
-	.globl ep_pad_364
-ep_pad_364:
+	.globl ep_pad_363
+ep_pad_363:
 	.space 72
 	.section ".rodata.skip_small!","a"
-	.globl ep_pad_365
-ep_pad_365:
+	.globl ep_pad_364
+ep_pad_364:
 	.space 8
 	.section ".rodata.snote.5!","a"
-	.globl ep_pad_366
-ep_pad_366:
+	.globl ep_pad_365
+ep_pad_365:
 	.space 150
 	.section ".rodata.std_pal!","a"
-	.globl ep_pad_367
-ep_pad_367:
+	.globl ep_pad_366
+ep_pad_366:
 	.space 144
 	.section ".rodata.steps.0!","a"
-	.globl ep_pad_368
-ep_pad_368:
+	.globl ep_pad_367
+ep_pad_367:
 	.space 216
 	.section ".rodata.v16.3!","a"
-	.globl ep_pad_369
-ep_pad_369:
+	.globl ep_pad_368
+ep_pad_368:
 	.space 240
 	.section ".rodata.vol_att!","a"
-	.globl ep_pad_370
-ep_pad_370:
+	.globl ep_pad_369
+ep_pad_369:
 	.space 232
 	.section ".data.!","aw"
+	.globl ep_pad_370
+ep_pad_370:
+	.space 252
+	.section ".data.busy_now!","aw"
 	.globl ep_pad_371
 ep_pad_371:
 	.space 252
-	.section ".data.busy_now!","aw"
+	.section ".data.cf.8!","aw"
 	.globl ep_pad_372
 ep_pad_372:
 	.space 252
-	.section ".data.cf.8!","aw"
+	.section ".data.fp_cur!","aw"
 	.globl ep_pad_373
 ep_pad_373:
 	.space 252
-	.section ".data.fp_cur!","aw"
+	.section ".data.gsdbusy!","aw"
 	.globl ep_pad_374
 ep_pad_374:
 	.space 252
-	.section ".data.gsdbusy!","aw"
+	.section ".data.host!","aw"
 	.globl ep_pad_375
 ep_pad_375:
-	.space 252
-	.section ".data.host!","aw"
-	.globl ep_pad_376
-ep_pad_376:
 	.space 160
 	.section ".data.ipl_user!","aw"
-	.globl ep_pad_377
-ep_pad_377:
+	.globl ep_pad_376
+ep_pad_376:
 	.space 2
 	.section ".data.k.9!","aw"
+	.globl ep_pad_377
+ep_pad_377:
+	.space 254
+	.section ".data.keep_under!","aw"
 	.globl ep_pad_378
 ep_pad_378:
 	.space 254
-	.section ".data.keep_under!","aw"
+	.section ".data.kept_size!","aw"
 	.globl ep_pad_379
 ep_pad_379:
-	.space 254
-	.section ".data.kept_size!","aw"
+	.space 252
+	.section ".data.kind!","aw"
 	.globl ep_pad_380
 ep_pad_380:
 	.space 252
-	.section ".data.kind!","aw"
+	.section ".data.libacct!","aw"
 	.globl ep_pad_381
 ep_pad_381:
-	.space 252
-	.section ".data.libacct!","aw"
-	.globl ep_pad_382
-ep_pad_382:
 	.space 164
 	.section ".data.log_h!","aw"
-	.globl ep_pad_383
-ep_pad_383:
+	.globl ep_pad_382
+ep_pad_382:
 	.space 252
 	.section ".data.lw!","aw"
-	.globl ep_pad_384
-ep_pad_384:
+	.globl ep_pad_383
+ep_pad_383:
 	.space 254
 	.section ".data.m3u_extinf_secs!","aw"
-	.globl ep_pad_385
-ep_pad_385:
+	.globl ep_pad_384
+ep_pad_384:
 	.space 250
 	.section ".data.margin_least!","aw"
-	.globl ep_pad_386
-ep_pad_386:
+	.globl ep_pad_385
+ep_pad_385:
 	.space 252
 	.section ".data.name.5!","aw"
-	.globl ep_pad_387
-ep_pad_387:
+	.globl ep_pad_386
+ep_pad_386:
 	.space 32
 	.section ".data.net_sendbuf!","aw"
-	.globl ep_pad_388
-ep_pad_388:
+	.globl ep_pad_387
+ep_pad_387:
 	.space 4
 	.section ".data.plain.1!","aw"
+	.globl ep_pad_388
+ep_pad_388:
+	.space 252
+	.section ".data.s_aln!","aw"
 	.globl ep_pad_389
 ep_pad_389:
 	.space 252
-	.section ".data.s_aln!","aw"
+	.section ".data.said.0!","aw"
 	.globl ep_pad_390
 ep_pad_390:
 	.space 252
-	.section ".data.said.0!","aw"
+	.section ".data.skip_drawn!","aw"
 	.globl ep_pad_391
 ep_pad_391:
 	.space 252
-	.section ".data.skip_drawn!","aw"
+	.section ".data.syn_cpu!","aw"
 	.globl ep_pad_392
 ep_pad_392:
 	.space 252
-	.section ".data.syn_cpu!","aw"
+	.section ".data.vol_due!","aw"
 	.globl ep_pad_393
 ep_pad_393:
 	.space 252
-	.section ".data.vol_due!","aw"
+	.section ".data.xs_end_at!","aw"
 	.globl ep_pad_394
 ep_pad_394:
-	.space 252
-	.section ".data.xs_end_at!","aw"
-	.globl ep_pad_395
-ep_pad_395:
 	.space 70
 	.section ".bss.L!","aw",@nobits
-	.globl ep_pad_396
-ep_pad_396:
+	.globl ep_pad_395
+ep_pad_395:
 	.space 252
 	.section ".bss.acc_own_want!","aw",@nobits
-	.globl ep_pad_397
-ep_pad_397:
+	.globl ep_pad_396
+ep_pad_396:
 	.space 244
 	.section ".bss.aes_hosts!","aw",@nobits
-	.globl ep_pad_398
-ep_pad_398:
+	.globl ep_pad_397
+ep_pad_397:
 	.space 252
 	.section ".bss.b.1!","aw",@nobits
-	.globl ep_pad_399
-ep_pad_399:
+	.globl ep_pad_398
+ep_pad_398:
 	.space 24
 	.section ".bss.b.8!","aw",@nobits
-	.globl ep_pad_400
-ep_pad_400:
+	.globl ep_pad_399
+ep_pad_399:
 	.space 32
 	.section ".bss.b_btn!","aw",@nobits
-	.globl ep_pad_401
-ep_pad_401:
+	.globl ep_pad_400
+ep_pad_400:
 	.space 248
 	.section ".bss.bar_pal!","aw",@nobits
+	.globl ep_pad_401
+ep_pad_401:
+	.space 252
+	.section ".bss.base_ms!","aw",@nobits
 	.globl ep_pad_402
 ep_pad_402:
 	.space 252
-	.section ".bss.base_ms!","aw",@nobits
+	.section ".bss.bend.2!","aw",@nobits
 	.globl ep_pad_403
 ep_pad_403:
-	.space 252
-	.section ".bss.bend.2!","aw",@nobits
-	.globl ep_pad_404
-ep_pad_404:
 	.space 224
 	.section ".bss.blk!","aw",@nobits
+	.globl ep_pad_404
+ep_pad_404:
+	.space 252
+	.section ".bss.blocks_!","aw",@nobits
 	.globl ep_pad_405
 ep_pad_405:
 	.space 252
-	.section ".bss.blocks_!","aw",@nobits
+	.section ".bss.budget_us!","aw",@nobits
 	.globl ep_pad_406
 ep_pad_406:
 	.space 252
-	.section ".bss.budget_us!","aw",@nobits
+	.section ".bss.buf.0!","aw",@nobits
 	.globl ep_pad_407
 ep_pad_407:
-	.space 252
-	.section ".bss.buf.0!","aw",@nobits
-	.globl ep_pad_408
-ep_pad_408:
 	.space 8
 	.section ".bss.cmp_hz!","aw",@nobits
-	.globl ep_pad_409
-ep_pad_409:
+	.globl ep_pad_408
+ep_pad_408:
 	.space 248
 	.section ".bss.cmp_mid!","aw",@nobits
+	.globl ep_pad_409
+ep_pad_409:
+	.space 252
+	.section ".bss.cmp_snd!","aw",@nobits
 	.globl ep_pad_410
 ep_pad_410:
 	.space 252
-	.section ".bss.cmp_snd!","aw",@nobits
+	.section ".bss.cmp_tick_ok!","aw",@nobits
 	.globl ep_pad_411
 ep_pad_411:
-	.space 252
-	.section ".bss.cmp_tick_ok!","aw",@nobits
-	.globl ep_pad_412
-ep_pad_412:
 	.space 250
 	.section ".bss.conn_hosts_path!","aw",@nobits
-	.globl ep_pad_413
-ep_pad_413:
+	.globl ep_pad_412
+ep_pad_412:
 	.space 56
 	.section ".bss.conterm_was!","aw",@nobits
-	.globl ep_pad_414
-ep_pad_414:
+	.globl ep_pad_413
+ep_pad_413:
 	.space 2
 	.section ".bss.cpu_is080!","aw",@nobits
-	.globl ep_pad_415
-ep_pad_415:
+	.globl ep_pad_414
+ep_pad_414:
 	.space 242
 	.section ".bss.crash_slot!","aw",@nobits
-	.globl ep_pad_416
-ep_pad_416:
+	.globl ep_pad_415
+ep_pad_415:
 	.space 252
 	.section ".bss.ctab!","aw",@nobits
-	.globl ep_pad_417
-ep_pad_417:
+	.globl ep_pad_416
+ep_pad_416:
 	.space 254
 	.section ".bss.d_lkbps!","aw",@nobits
-	.globl ep_pad_418
-ep_pad_418:
+	.globl ep_pad_417
+ep_pad_417:
 	.space 162
 	.section ".bss.d_lstate!","aw",@nobits
-	.globl ep_pad_419
-ep_pad_419:
+	.globl ep_pad_418
+ep_pad_418:
 	.space 166
 	.section ".bss.d_mid!","aw",@nobits
-	.globl ep_pad_420
-ep_pad_420:
+	.globl ep_pad_419
+ep_pad_419:
 	.space 254
 	.section ".bss.dac_mute!","aw",@nobits
+	.globl ep_pad_420
+ep_pad_420:
+	.space 248
+	.section ".bss.diskkbs!","aw",@nobits
 	.globl ep_pad_421
 ep_pad_421:
 	.space 248
-	.section ".bss.diskkbs!","aw",@nobits
+	.section ".bss.dlg_badge!","aw",@nobits
 	.globl ep_pad_422
 ep_pad_422:
-	.space 248
-	.section ".bss.dlg_badge!","aw",@nobits
-	.globl ep_pad_423
-ep_pad_423:
 	.space 252
 	.section ".bss.done.5!","aw",@nobits
-	.globl ep_pad_424
-ep_pad_424:
+	.globl ep_pad_423
+ep_pad_423:
 	.space 248
 	.section ".bss.dspgms_noplay!","aw",@nobits
-	.globl ep_pad_425
-ep_pad_425:
+	.globl ep_pad_424
+ep_pad_424:
 	.space 252
 	.section ".bss.dw!","aw",@nobits
-	.globl ep_pad_426
-ep_pad_426:
+	.globl ep_pad_425
+ep_pad_425:
 	.space 250
 	.section ".bss.emu_win!","aw",@nobits
-	.globl ep_pad_427
-ep_pad_427:
+	.globl ep_pad_426
+ep_pad_426:
 	.space 226
 	.section ".bss.ended!","aw",@nobits
-	.globl ep_pad_428
-ep_pad_428:
+	.globl ep_pad_427
+ep_pad_427:
 	.space 252
 	.section ".bss.f_r!","aw",@nobits
+	.globl ep_pad_428
+ep_pad_428:
+	.space 254
+	.section ".bss.f_w!","aw",@nobits
 	.globl ep_pad_429
 ep_pad_429:
 	.space 254
-	.section ".bss.f_w!","aw",@nobits
+	.section ".bss.fbuf!","aw",@nobits
 	.globl ep_pad_430
 ep_pad_430:
-	.space 254
-	.section ".bss.fbuf!","aw",@nobits
-	.globl ep_pad_431
-ep_pad_431:
 	.space 252
 	.section ".bss.fig_x!","aw",@nobits
-	.globl ep_pad_432
-ep_pad_432:
+	.globl ep_pad_431
+ep_pad_431:
 	.space 240
 	.section ".bss.fill_last!","aw",@nobits
-	.globl ep_pad_433
-ep_pad_433:
+	.globl ep_pad_432
+ep_pad_432:
 	.space 252
 	.section ".bss.first_!","aw",@nobits
-	.globl ep_pad_434
-ep_pad_434:
+	.globl ep_pad_433
+ep_pad_433:
 	.space 206
 	.section ".bss.fn!","aw",@nobits
-	.globl ep_pad_435
-ep_pad_435:
+	.globl ep_pad_434
+ep_pad_434:
 	.space 128
 	.section ".bss.foot_y!","aw",@nobits
-	.globl ep_pad_436
-ep_pad_436:
+	.globl ep_pad_435
+ep_pad_435:
 	.space 190
 	.section ".bss.frac!","aw",@nobits
-	.globl ep_pad_437
-ep_pad_437:
+	.globl ep_pad_436
+ep_pad_436:
 	.space 252
 	.section ".bss.fs!","aw",@nobits
-	.globl ep_pad_438
-ep_pad_438:
+	.globl ep_pad_437
+ep_pad_437:
 	.space 126
 	.section ".bss.gem_screen_held!","aw",@nobits
-	.globl ep_pad_439
-ep_pad_439:
+	.globl ep_pad_438
+ep_pad_438:
 	.space 252
 	.section ".bss.gms_playing!","aw",@nobits
+	.globl ep_pad_439
+ep_pad_439:
+	.space 244
+	.section ".bss.got_total!","aw",@nobits
 	.globl ep_pad_440
 ep_pad_440:
 	.space 244
-	.section ".bss.got_total!","aw",@nobits
+	.section ".bss.gsd_fault!","aw",@nobits
 	.globl ep_pad_441
 ep_pad_441:
-	.space 244
-	.section ".bss.gsd_fault!","aw",@nobits
-	.globl ep_pad_442
-ep_pad_442:
 	.space 252
 	.section ".bss.gsd_judged!","aw",@nobits
-	.globl ep_pad_443
-ep_pad_443:
+	.globl ep_pad_442
+ep_pad_442:
 	.space 244
 	.section ".bss.gsd_skip_mark!","aw",@nobits
-	.globl ep_pad_444
-ep_pad_444:
+	.globl ep_pad_443
+ep_pad_443:
 	.space 248
 	.section ".bss.gsdtest!","aw",@nobits
-	.globl ep_pad_445
-ep_pad_445:
+	.globl ep_pad_444
+ep_pad_444:
 	.space 152
 	.section ".bss.has_dsp!","aw",@nobits
+	.globl ep_pad_445
+ep_pad_445:
+	.space 252
+	.section ".bss.hd!","aw",@nobits
 	.globl ep_pad_446
 ep_pad_446:
 	.space 252
-	.section ".bss.hd!","aw",@nobits
+	.section ".bss.heard_at!","aw",@nobits
 	.globl ep_pad_447
 ep_pad_447:
 	.space 252
-	.section ".bss.heard_at!","aw",@nobits
+	.section ".bss.hosts_read!","aw",@nobits
 	.globl ep_pad_448
 ep_pad_448:
 	.space 252
-	.section ".bss.hosts_read!","aw",@nobits
+	.section ".bss.inf!","aw",@nobits
 	.globl ep_pad_449
 ep_pad_449:
-	.space 252
-	.section ".bss.inf!","aw",@nobits
-	.globl ep_pad_450
-ep_pad_450:
 	.space 132
 	.section ".bss.is080!","aw",@nobits
-	.globl ep_pad_451
-ep_pad_451:
+	.globl ep_pad_450
+ep_pad_450:
 	.space 252
 	.section ".bss.k_fwd!","aw",@nobits
-	.globl ep_pad_452
-ep_pad_452:
+	.globl ep_pad_451
+ep_pad_451:
 	.space 236
 	.section ".bss.kept_name!","aw",@nobits
-	.globl ep_pad_453
-ep_pad_453:
+	.globl ep_pad_452
+ep_pad_452:
 	.space 192
 	.section ".bss.lab_x!","aw",@nobits
-	.globl ep_pad_454
-ep_pad_454:
+	.globl ep_pad_453
+ep_pad_453:
 	.space 220
 	.section ".bss.late_!","aw",@nobits
-	.globl ep_pad_455
-ep_pad_455:
+	.globl ep_pad_454
+ep_pad_454:
 	.space 252
 	.section ".bss.late_now!","aw",@nobits
-	.globl ep_pad_456
-ep_pad_456:
+	.globl ep_pad_455
+ep_pad_455:
 	.space 248
 	.section ".bss.lb!","aw",@nobits
-	.globl ep_pad_457
-ep_pad_457:
+	.globl ep_pad_456
+ep_pad_456:
 	.space 252
 	.section ".bss.ld_vu!","aw",@nobits
-	.globl ep_pad_458
-ep_pad_458:
+	.globl ep_pad_457
+ep_pad_457:
 	.space 244
 	.section ".bss.ldw_cap!","aw",@nobits
+	.globl ep_pad_458
+ep_pad_458:
+	.space 252
+	.section ".bss.ldw_seen!","aw",@nobits
 	.globl ep_pad_459
 ep_pad_459:
 	.space 252
-	.section ".bss.ldw_seen!","aw",@nobits
+	.section ".bss.ldwin!","aw",@nobits
 	.globl ep_pad_460
 ep_pad_460:
 	.space 252
-	.section ".bss.ldwin!","aw",@nobits
+	.section ".bss.lead_w!","aw",@nobits
 	.globl ep_pad_461
 ep_pad_461:
-	.space 252
-	.section ".bss.lead_w!","aw",@nobits
-	.globl ep_pad_462
-ep_pad_462:
 	.space 182
 	.section ".bss.len_ms!","aw",@nobits
-	.globl ep_pad_463
-ep_pad_463:
+	.globl ep_pad_462
+ep_pad_462:
 	.space 252
 	.section ".bss.libplat!","aw",@nobits
-	.globl ep_pad_464
-ep_pad_464:
+	.globl ep_pad_463
+ep_pad_463:
 	.space 242
 	.section ".bss.line!","aw",@nobits
+	.globl ep_pad_464
+ep_pad_464:
+	.space 252
+	.section ".bss.list_keys!","aw",@nobits
 	.globl ep_pad_465
 ep_pad_465:
 	.space 252
-	.section ".bss.list_keys!","aw",@nobits
+	.section ".bss.log_h_for!","aw",@nobits
 	.globl ep_pad_466
 ep_pad_466:
-	.space 252
-	.section ".bss.log_h_for!","aw",@nobits
-	.globl ep_pad_467
-ep_pad_467:
 	.space 244
 	.section ".bss.lp_turn!","aw",@nobits
-	.globl ep_pad_468
-ep_pad_468:
+	.globl ep_pad_467
+ep_pad_467:
 	.space 240
 	.section ".bss.m_dsp!","aw",@nobits
-	.globl ep_pad_469
-ep_pad_469:
+	.globl ep_pad_468
+ep_pad_468:
 	.space 136
 	.section ".bss.making!","aw",@nobits
-	.globl ep_pad_470
-ep_pad_470:
+	.globl ep_pad_469
+ep_pad_469:
 	.space 248
 	.section ".bss.map_rgb!","aw",@nobits
-	.globl ep_pad_471
-ep_pad_471:
+	.globl ep_pad_470
+ep_pad_470:
 	.space 250
 	.section ".bss.mem!","aw",@nobits
+	.globl ep_pad_471
+ep_pad_471:
+	.space 252
+	.section ".bss.mem_cap!","aw",@nobits
 	.globl ep_pad_472
 ep_pad_472:
 	.space 252
-	.section ".bss.mem_cap!","aw",@nobits
+	.section ".bss.mem_n!","aw",@nobits
 	.globl ep_pad_473
 ep_pad_473:
 	.space 252
-	.section ".bss.mem_n!","aw",@nobits
+	.section ".bss.met_x!","aw",@nobits
 	.globl ep_pad_474
 ep_pad_474:
-	.space 252
-	.section ".bss.met_x!","aw",@nobits
-	.globl ep_pad_475
-ep_pad_475:
 	.space 250
 	.section ".bss.midi_out!","aw",@nobits
-	.globl ep_pad_476
-ep_pad_476:
+	.globl ep_pad_475
+ep_pad_475:
 	.space 252
 	.section ".bss.minf!","aw",@nobits
-	.globl ep_pad_477
-ep_pad_477:
+	.globl ep_pad_476
+ep_pad_476:
 	.space 128
 	.section ".bss.msg.0!","aw",@nobits
+	.globl ep_pad_477
+ep_pad_477:
+	.space 240
+	.section ".bss.mx!","aw",@nobits
 	.globl ep_pad_478
 ep_pad_478:
 	.space 240
-	.section ".bss.mx!","aw",@nobits
+	.section ".bss.named!","aw",@nobits
 	.globl ep_pad_479
 ep_pad_479:
-	.space 240
-	.section ".bss.named!","aw",@nobits
-	.globl ep_pad_480
-ep_pad_480:
 	.space 252
 	.section ".bss.net_lib!","aw",@nobits
-	.globl ep_pad_481
-ep_pad_481:
+	.globl ep_pad_480
+ep_pad_480:
 	.space 248
 	.section ".bss.net_url!","aw",@nobits
-	.globl ep_pad_482
-ep_pad_482:
+	.globl ep_pad_481
+ep_pad_481:
 	.space 244
 	.section ".bss.next_at!","aw",@nobits
+	.globl ep_pad_482
+ep_pad_482:
+	.space 252
+	.section ".bss.on!","aw",@nobits
 	.globl ep_pad_483
 ep_pad_483:
 	.space 252
-	.section ".bss.on!","aw",@nobits
+	.section ".bss.ov!","aw",@nobits
 	.globl ep_pad_484
 ep_pad_484:
 	.space 252
-	.section ".bss.ov!","aw",@nobits
+	.section ".bss.p!","aw",@nobits
 	.globl ep_pad_485
 ep_pad_485:
-	.space 252
-	.section ".bss.p!","aw",@nobits
-	.globl ep_pad_486
-ep_pad_486:
 	.space 130
 	.section ".bss.p.3!","aw",@nobits
-	.globl ep_pad_487
-ep_pad_487:
+	.globl ep_pad_486
+ep_pad_486:
 	.space 56
 	.section ".bss.pal!","aw",@nobits
-	.globl ep_pad_488
-ep_pad_488:
+	.globl ep_pad_487
+ep_pad_487:
 	.space 254
 	.section ".bss.path!","aw",@nobits
-	.globl ep_pad_489
-ep_pad_489:
+	.globl ep_pad_488
+ep_pad_488:
 	.space 76
 	.section ".bss.pcm_dry!","aw",@nobits
-	.globl ep_pad_490
-ep_pad_490:
+	.globl ep_pad_489
+ep_pad_489:
 	.space 254
 	.section ".bss.pcm_sil!","aw",@nobits
-	.globl ep_pad_491
-ep_pad_491:
+	.globl ep_pad_490
+ep_pad_490:
 	.space 240
 	.section ".bss.pcmbuf!","aw",@nobits
-	.globl ep_pad_492
-ep_pad_492:
+	.globl ep_pad_491
+ep_pad_491:
 	.space 2
 	.section ".bss.pending!","aw",@nobits
-	.globl ep_pad_493
-ep_pad_493:
+	.globl ep_pad_492
+ep_pad_492:
 	.space 234
 	.section ".bss.play_busy_turn!","aw",@nobits
-	.globl ep_pad_494
-ep_pad_494:
+	.globl ep_pad_493
+ep_pad_493:
 	.space 252
 	.section ".bss.pod_on!","aw",@nobits
-	.globl ep_pad_495
-ep_pad_495:
+	.globl ep_pad_494
+ep_pad_494:
 	.space 244
 	.section ".bss.pool_used!","aw",@nobits
-	.globl ep_pad_496
-ep_pad_496:
+	.globl ep_pad_495
+ep_pad_495:
 	.space 2
 	.section ".bss.pre_reset!","aw",@nobits
+	.globl ep_pad_496
+ep_pad_496:
+	.space 240
+	.section ".bss.prog.3!","aw",@nobits
 	.globl ep_pad_497
 ep_pad_497:
 	.space 240
-	.section ".bss.prog.3!","aw",@nobits
+	.section ".bss.pts8!","aw",@nobits
 	.globl ep_pad_498
 ep_pad_498:
-	.space 240
-	.section ".bss.pts8!","aw",@nobits
-	.globl ep_pad_499
-ep_pad_499:
 	.space 248
 	.section ".bss.q_bps!","aw",@nobits
+	.globl ep_pad_499
+ep_pad_499:
+	.space 252
+	.section ".bss.range_from!","aw",@nobits
 	.globl ep_pad_500
 ep_pad_500:
 	.space 252
-	.section ".bss.range_from!","aw",@nobits
+	.section ".bss.roe_!","aw",@nobits
 	.globl ep_pad_501
 ep_pad_501:
 	.space 252
-	.section ".bss.roe_!","aw",@nobits
+	.section ".bss.row_y!","aw",@nobits
 	.globl ep_pad_502
 ep_pad_502:
-	.space 252
-	.section ".bss.row_y!","aw",@nobits
-	.globl ep_pad_503
-ep_pad_503:
 	.space 250
 	.section ".bss.rp!","aw",@nobits
-	.globl ep_pad_504
-ep_pad_504:
+	.globl ep_pad_503
+ep_pad_503:
 	.space 252
 	.section ".bss.rst!","aw",@nobits
-	.globl ep_pad_505
-ep_pad_505:
+	.globl ep_pad_504
+ep_pad_504:
 	.space 254
 	.section ".bss.rxat_!","aw",@nobits
+	.globl ep_pad_505
+ep_pad_505:
+	.space 252
+	.section ".bss.s_m2!","aw",@nobits
 	.globl ep_pad_506
 ep_pad_506:
 	.space 252
-	.section ".bss.s_m2!","aw",@nobits
+	.section ".bss.s_mask!","aw",@nobits
 	.globl ep_pad_507
 ep_pad_507:
-	.space 252
-	.section ".bss.s_mask!","aw",@nobits
-	.globl ep_pad_508
-ep_pad_508:
 	.space 236
 	.section ".bss.s_miss!","aw",@nobits
+	.globl ep_pad_508
+ep_pad_508:
+	.space 252
+	.section ".bss.saving!","aw",@nobits
 	.globl ep_pad_509
 ep_pad_509:
 	.space 252
-	.section ".bss.saving!","aw",@nobits
+	.section ".bss.sdir.6!","aw",@nobits
 	.globl ep_pad_510
 ep_pad_510:
-	.space 252
-	.section ".bss.sdir.6!","aw",@nobits
-	.globl ep_pad_511
-ep_pad_511:
 	.space 128
 	.section ".bss.segs!","aw",@nobits
-	.globl ep_pad_512
-ep_pad_512:
+	.globl ep_pad_511
+ep_pad_511:
 	.space 246
 	.section ".bss.sent!","aw",@nobits
-	.globl ep_pad_513
-ep_pad_513:
+	.globl ep_pad_512
+ep_pad_512:
 	.space 248
 	.section ".bss.settings_changed!","aw",@nobits
+	.globl ep_pad_513
+ep_pad_513:
+	.space 252
+	.section ".bss.sf_geom!","aw",@nobits
 	.globl ep_pad_514
 ep_pad_514:
 	.space 252
-	.section ".bss.sf_geom!","aw",@nobits
+	.section ".bss.size_label!","aw",@nobits
 	.globl ep_pad_515
 ep_pad_515:
-	.space 252
-	.section ".bss.size_label!","aw",@nobits
-	.globl ep_pad_516
-ep_pad_516:
 	.space 254
 	.section ".bss.skip_now!","aw",@nobits
+	.globl ep_pad_516
+ep_pad_516:
+	.space 252
+	.section ".bss.skipped_!","aw",@nobits
 	.globl ep_pad_517
 ep_pad_517:
 	.space 252
-	.section ".bss.skipped_!","aw",@nobits
+	.section ".bss.sl_tree!","aw",@nobits
 	.globl ep_pad_518
 ep_pad_518:
-	.space 252
-	.section ".bss.sl_tree!","aw",@nobits
-	.globl ep_pad_519
-ep_pad_519:
 	.space 240
 	.section ".bss.so!","aw",@nobits
+	.globl ep_pad_519
+ep_pad_519:
+	.space 252
+	.section ".bss.st!","aw",@nobits
 	.globl ep_pad_520
 ep_pad_520:
 	.space 252
-	.section ".bss.st!","aw",@nobits
+	.section ".bss.st_due!","aw",@nobits
 	.globl ep_pad_521
 ep_pad_521:
 	.space 252
-	.section ".bss.st_due!","aw",@nobits
+	.section ".bss.st_wait!","aw",@nobits
 	.globl ep_pad_522
 ep_pad_522:
-	.space 252
-	.section ".bss.st_wait!","aw",@nobits
-	.globl ep_pad_523
-ep_pad_523:
 	.space 204
 	.section ".bss.std_pens!","aw",@nobits
-	.globl ep_pad_524
-ep_pad_524:
+	.globl ep_pad_523
+ep_pad_523:
 	.space 252
 	.section ".bss.sub_dsp!","aw",@nobits
-	.globl ep_pad_525
-ep_pad_525:
+	.globl ep_pad_524
+ep_pad_524:
 	.space 220
 	.section ".bss.syn_dsp!","aw",@nobits
-	.globl ep_pad_526
-ep_pad_526:
+	.globl ep_pad_525
+ep_pad_525:
 	.space 252
 	.section ".bss.syn_win_made!","aw",@nobits
-	.globl ep_pad_527
-ep_pad_527:
+	.globl ep_pad_526
+ep_pad_526:
 	.space 212
 	.section ".bss.t_mask!","aw",@nobits
-	.globl ep_pad_528
-ep_pad_528:
+	.globl ep_pad_527
+ep_pad_527:
 	.space 236
 	.section ".bss.tdy!","aw",@nobits
-	.globl ep_pad_529
-ep_pad_529:
+	.globl ep_pad_528
+ep_pad_528:
 	.space 254
 	.section ".bss.times!","aw",@nobits
-	.globl ep_pad_530
-ep_pad_530:
+	.globl ep_pad_529
+ep_pad_529:
 	.space 2
 	.section ".bss.tue_!","aw",@nobits
-	.globl ep_pad_531
-ep_pad_531:
+	.globl ep_pad_530
+ep_pad_530:
 	.space 252
 	.section ".bss.v_mask!","aw",@nobits
-	.globl ep_pad_532
-ep_pad_532:
+	.globl ep_pad_531
+ep_pad_531:
 	.space 236
 	.section ".bss.wc.2!","aw",@nobits
-	.globl ep_pad_533
-ep_pad_533:
+	.globl ep_pad_532
+ep_pad_532:
 	.space 252
 	.section ".bss.web_pics_next!","aw",@nobits
-	.globl ep_pad_534
-ep_pad_534:
+	.globl ep_pad_533
+ep_pad_533:
 	.space 240
 	.section ".bss.win_h!","aw",@nobits
+	.globl ep_pad_534
+ep_pad_534:
+	.space 254
+	.section ".bss.win_w!","aw",@nobits
 	.globl ep_pad_535
 ep_pad_535:
 	.space 254
-	.section ".bss.win_w!","aw",@nobits
+	.section ".bss.work!","aw",@nobits
 	.globl ep_pad_536
 ep_pad_536:
-	.space 254
-	.section ".bss.work!","aw",@nobits
-	.globl ep_pad_537
-ep_pad_537:
 	.space 240

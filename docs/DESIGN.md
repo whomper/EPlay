@@ -1547,6 +1547,14 @@ the queue's ring and the list both taken).
 7. **Phase 7, streaming** (below).
 8. **Phase 8, the player's features** (below).
 9. **Phase 9, VGM and VGZ** (below), after 1.14 (9 Nov 2026).
+10. **Planned, not yet a phase** (5 Dec 2026, after a look at mxPlay's plugins, whose one lead over
+    EPlay is music made in trackers and on the ST's own chip):
+    - **MOD and XM**, mixed on the Falcon's DSP, as MP3 is decoded there: a stock Falcon's
+      68030 can't mix many channels at 49 kHz besides GEM;
+    - **SNDH**, the ST's chip music: its 68000 replay code run on the YM2149, without the
+      timers and vectors it takes for itself while GEM runs (mxPlay's own plugin is unsteady
+      for that reason).
+    Each is put to the owner as a phase, with its scope, before the work starts.
 
 ## Phase 6 closed: EPlay 1.0 (8 Nov 2026)
 
