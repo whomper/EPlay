@@ -1793,27 +1793,9 @@ static void fill_one(unsigned long t0, int ms, int low)
 		if (owe > 3 * PIECE)
 			owe = 3 * PIECE;
 	}
-#ifdef EPLAY_ST
-	/* (the STE: a turn that answers a key or a click pays one piece of what
-	   is owed while the queue still holds 1.5 s, the rest in the turns that
-	   follow: the turns before that drew the list read nothing, and the
-	   Delete key's turn read their 64 KB, 45 ms more of it, 5 Dec 2026) */
-	if (play_busy_turn && owe > piece && q_lead_ms() >= 1500)
-		owe = piece;
-#endif
 	fill_last = now;
 	while (!src_done && (must || got < owe || ms_now() - t0 < (unsigned long)ms)) {
 		long free = q_size - (q_w - q_r), at = q_woff, n = q_size - at, r;
-#ifdef EPLAY_ST
-		/* (the STE: 32 KB a turn at most, beyond what the queue owes. After a
-		   start, its clock saw a turn's reads as taking no time, and the turn
-		   went on reading, 130 to 160 KB, then the 150 ms they took came at
-		   once, about 1 ms a KB: one 215 ms stretch after Next or Return,
-		   1.69's too, 5 Dec 2026; 64 KB still left 150. The music takes 176
-		   KB a second, and a second has many turns) */
-		if (!must && got >= owe && got >= 2 * 16384L)
-			break;
-#endif
 		if (n > free)
 			n = free;
 		if (n > piece)
