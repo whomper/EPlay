@@ -1793,6 +1793,14 @@ static void fill_one(unsigned long t0, int ms, int low)
 		if (owe > 3 * PIECE)
 			owe = 3 * PIECE;
 	}
+#ifdef EPLAY_ST
+	/* (the STE: a turn that answers a key or a click pays one piece of what
+	   is owed while the queue still holds 1.5 s, the rest in the turns that
+	   follow: the turns before that drew the list read nothing, and the
+	   Delete key's turn read their 64 KB, 45 ms more of it, 5 Dec 2026) */
+	if (play_busy_turn && owe > piece && q_lead_ms() >= 1500)
+		owe = piece;
+#endif
 	fill_last = now;
 	while (!src_done && (must || got < owe || ms_now() - t0 < (unsigned long)ms)) {
 		long free = q_size - (q_w - q_r), at = q_woff, n = q_size - at, r;
