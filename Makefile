@@ -81,13 +81,18 @@ CATARI  += ll64
 CUI     := $(filter-out cpucheck,$(CUI))
 OBJS    := $(OBJDIR)/crt0.o $(OBJDIR)/nf.o $(OBJDIR)/crash_s.o $(OBJDIR)/inflate_fast_s.o \
            $(OBJDIR)/cpucheck_cf.o \
-           $(OBJDIR)/sting_s.o $(addprefix $(OBJDIR)/,$(addsuffix .o,$(OWN) $(CSRC) $(CTP) $(CATARI) $(CUI)))
+           $(OBJDIR)/sting_s.o $(addprefix $(OBJDIR)/,$(addsuffix .o,$(OWN) $(CSRC) $(CTP) $(CATARI) $(CUI))) \
+           $(OBJDIR)/gem_emu.o
 else
 OBJS    := $(OBJDIR)/crt0.o $(OBJDIR)/nf.o $(OBJDIR)/crash_s.o $(OBJDIR)/feed_s.o $(OBJDIR)/hostirq_s.o \
 	   $(OBJDIR)/inflate_fast_s.o $(OBJDIR)/cpu080_s.o \
            $(OBJDIR)/sting_s.o \
-           $(addprefix $(OBJDIR)/,$(addsuffix .o,$(OWN) $(CSRC) $(CTP) $(CATARI) $(CUI)))
+           $(addprefix $(OBJDIR)/,$(addsuffix .o,$(OWN) $(CSRC) $(CTP) $(CATARI) $(CUI))) \
+           $(OBJDIR)/gem_emu.o
 endif
+# (gem_emu.o last, as common's README says: EmuTOS's and TOS's repeats of a
+# click on an arrow or track dropped, one click one step; gem.o's code
+# unchanged)
 # (the 68030's build alone: tools/mkpad.py's pads, each function, table and
 # variable at the place 1.42 had it (its code at 1.41's) modulo the 68030's
 # 256-byte caches; the map beside the
