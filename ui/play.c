@@ -1797,13 +1797,13 @@ static void fill_one(unsigned long t0, int ms, int low)
 	while (!src_done && (must || got < owe || ms_now() - t0 < (unsigned long)ms)) {
 		long free = q_size - (q_w - q_r), at = q_woff, n = q_size - at, r;
 #ifdef EPLAY_ST
-		/* (the STE: 64 KB a turn at most, beyond what the queue owes. After a
+		/* (the STE: 32 KB a turn at most, beyond what the queue owes. After a
 		   start, its clock saw a turn's reads as taking no time, and the turn
 		   went on reading, 130 to 160 KB, then the 150 ms they took came at
-		   once: one 215 ms stretch after Next or Return, 1.69's too, 5 Dec
-		   2026. The music takes 176 KB a second, and a second has many
-		   turns) */
-		if (!must && got >= owe && got >= 4 * 16384L)
+		   once, about 1 ms a KB: one 215 ms stretch after Next or Return,
+		   1.69's too, 5 Dec 2026; 64 KB still left 150. The music takes 176
+		   KB a second, and a second has many turns) */
+		if (!must && got >= owe && got >= 2 * 16384L)
 			break;
 #endif
 		if (n > free)
