@@ -1550,7 +1550,15 @@ the queue's ring and the list both taken).
 10. **Planned, not yet a phase** (5 Dec 2026, after a look at mxPlay's plugins, whose one lead over
     EPlay is music made in trackers and on the ST's own chip):
     - **MOD and XM**, mixed on the Falcon's DSP, as MP3 is decoded there: a stock Falcon's
-      68030 can't mix many channels at 49 kHz besides GEM;
+      68030 can't mix many channels at 49 kHz besides GEM. The 68030 runs the tracker (the
+      patterns, each tick's notes, envelopes and effects); the DSP mixes. The DSP can't read the
+      68030's memory, the host port is too slow for the points (the synth's measurements above),
+      and a song's samples seldom fit in its 32K words, so the points go the synth's way (through
+      the DMA, 27 Nov 2026): the 68030 writes each voice's header and the stretch of points its
+      pitch reaches into the ring, the DSP steps, interpolates, pans and mixes them, out through
+      the matrix. Its mixer and the play path are the synth's; new: the MOD and XM readers, the
+      tracker's effects, 16-bit samples, and more voices (32 cost some 40 % of a stock Falcon's
+      68030 in the copying alone: RINGCPY's figures above);
     - **SNDH**, the ST's chip music: its 68000 replay code run on the YM2149, without the
       timers and vectors it takes for itself while GEM runs (mxPlay's own plugin is unsteady
       for that reason).
