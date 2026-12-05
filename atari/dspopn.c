@@ -13,6 +13,7 @@
 #include "tickcode.h"
 #include "attq15.h"
 #include "snd.h"
+#include "snddsp.h"
 #include "opnd.h"
 #include "dspopn.h"
 #include "sncmd.h"

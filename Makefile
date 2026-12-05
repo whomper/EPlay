@@ -40,10 +40,10 @@ INC     := -I$(B) -Isrc -Isrc/mp3 -Iatari -Icommon/src -Icommon/atari -Iui -Icom
 CPU     ?= 68020-60
 MCPU    := $(if $(filter 5475,$(CPU)),-mcpu=5475,-m$(CPU))
 ifeq ($(CPU),68000)
-STFLAGS := -fdisable-tree-bswap -fno-store-merging -DEPLAY_ST
+STFLAGS := -fdisable-tree-bswap -fno-store-merging -DEPLAY_ST -DSND_68000
 endif
 ifeq ($(CPU),5475)
-STFLAGS := -DEPLAY_FB -DEPLAY_EMAC
+STFLAGS := -DEPLAY_FB -DEPLAY_EMAC -DSND_XB_ONLY
 endif
 CFLAGS  := $(MCPU) $(STFLAGS) -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-pic -fno-pie \
            -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables \
@@ -59,7 +59,7 @@ LDFLAGS := $(MCPU) -nostdlib -static -no-pie -Wl,--emit-relocs -Wl,-T,common/ata
            -Wl,--sort-section=name \
            -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,noexecstack -Wl,--no-warn-rwx-segments
 
-OWN     := main bar art scrfmt sart draw about play cmp3 prefs libhost loadwin snd feed hostirq term div64 stsearch finddlg vgm vgmfile vgmplay midiplay ym dspsn dspgms sncmd sncpu vgmcpu opncpu oplcpu aycpu sndxb feedxb dspopn opnd egmath dspopl opld dspmp3 elog pcm mp3frame inf tags rgain probe list order m3u netsrc urldlg \
+OWN     := main bar art scrfmt sart draw about play cmp3 prefs libhost loadwin snd snddsp feed hostirq term div64 stsearch finddlg vgm vgmfile vgmplay midiplay ym dspsn dspgms sncmd sncpu vgmcpu opncpu oplcpu aycpu sndxb feedxb dspopn opnd egmath dspopl opld dspmp3 elog pcm mp3frame inf tags rgain probe list order m3u netsrc urldlg \
            stream plat_tos
 # (util, conn, net_tos, sting: phase 7's streams; ovl and tls_ovl: https on a
 # Direct connection through TLS.OVL, beside the program with CACERT.PEM)
@@ -214,11 +214,17 @@ $(OBJDIR)/%.o: ui/%.c $(HDRS) | $(OBJDIR)
 	$(CC) $(CFLAGS) $(OWNWARN) -c -o $@ $<
 	$(PINOBJ)
 # (phase 11, step 4) the FireBee's XBIOS sound in EPLAY.PRG too, for a
-# machine with no Atari sound of its own: sndfb.c again, its calls sx_*
-$(OBJDIR)/sndxb.o: atari/sndfb.c atari/sndxb.h $(HDRS) | $(OBJDIR)
+# machine with no Atari sound of its own: common's sndfb.c again, its calls
+# snd_xb_* (and feedfb.c's feed_xb_*)
+$(OBJDIR)/sndxb.o: common/atari/sndfb.c common/atari/sndxb.h $(HDRS) | $(OBJDIR)
 	$(CC) $(CFLAGS) $(OWNWARN) -DSND_XB_IN -c -o $@ $<
-$(OBJDIR)/feedxb.o: atari/feedfb.c atari/feedxb.h $(HDRS) | $(OBJDIR)
+$(OBJDIR)/feedxb.o: common/atari/feedfb.c common/atari/feedxb.h $(HDRS) | $(OBJDIR)
 	$(CC) $(CFLAGS) $(OWNWARN) -DFEED_XB_IN -c -o $@ $<
+# the sound (common's, from EPlay's: snd.c, feed.c, ym.c, sndfb.c, feedfb.c)
+# with EPlay's own warnings
+SNDCOMMON := snd feed ym sndfb feedfb
+$(addprefix $(OBJDIR)/,$(addsuffix .o,$(SNDCOMMON))): $(OBJDIR)/%.o: common/atari/%.c $(HDRS) | $(OBJDIR)
+	$(CC) $(CFLAGS) $(OWNWARN) -c -o $@ $<
 $(OBJDIR)/%.o: atari/%.c $(HDRS) | $(OBJDIR)
 	$(CC) $(CFLAGS) $(OWNWARN) -c -o $@ $<
 	$(PINOBJ)
@@ -250,7 +256,7 @@ $(OBJDIR)/crash_s.o: common/atari/crash.S | $(OBJDIR)
 	$(CC) $(MCPU) -c -o $@ $<
 $(OBJDIR)/nf.o: common/atari/nf.S | $(OBJDIR)
 	$(CC) $(MCPU) -c -o $@ $<
-$(OBJDIR)/feed_s.o: atari/feed.S | $(OBJDIR)
+$(OBJDIR)/feed_s.o: common/atari/feed.S | $(OBJDIR)
 	$(CC) $(MCPU) -c -o $@ $<
 $(OBJDIR)/cpucheck_cf.o: common/atari/cpucheck_cf.S | $(OBJDIR)
 	$(CC) $(MCPU) -c -o $@ $<
@@ -316,8 +322,8 @@ $(B)/test_inf: tests/inf/test_inf.c src/inf.c src/inf.h
 $(B)/test_tags: tests/tags/test_tags.c src/tags.c src/tags.h src/rgain.c src/rgain.h common/src/charset.c common/src/bidi.c
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/tags/test_tags.c src/tags.c src/rgain.c \
 		common/src/charset.c common/src/bidi.c
-$(B)/test_route: tests/snd/test_route.c atari/sndroute.h
-	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Iatari -o $@ tests/snd/test_route.c
+$(B)/test_route: common/tests/snd/test_route.c common/atari/sndroute.h
+	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Icommon/atari -o $@ common/tests/snd/test_route.c
 $(B)/test_gain: tests/pcm/test_gain.c src/pcm.c src/pcm.h
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/pcm/test_gain.c src/pcm.c
 $(B)/test_probe: tests/probe/test_probe.c src/probe.c src/probe.h src/tags.c src/rgain.c src/pcm.c src/mp3/mp3frame.c \
@@ -399,7 +405,7 @@ test: $(B)/test_mp3 $(B)/mp3files/.made $(B)/test_mp3int $(B)/test_pcm $(B)/test
 		$(B)/test_gmset $(B)/gm8.dat $(B)/gm16.dat $(B)/test_gmsynth $(B)/test_gmsdsp $(B)/test_route
 	./$(B)/test_inf
 	./$(B)/test_route
-	python3 tests/snd/route.py atari/snd.c
+	python3 common/tests/snd/route.py --plays 2 common/atari/snd.c atari/snddsp.c
 	mkdir -p $(B)/vgmfiles && ./$(B)/test_vgm $(B)/vgmfiles
 	./$(B)/test_stream
 	./$(B)/test_stsearch

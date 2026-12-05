@@ -9,6 +9,7 @@
 #include "tos.h"
 #include "dsplock.h"
 #include "snd.h"
+#include "snddsp.h"
 #include "dspgms.h"
 #include "gms_prog.h"
 #include "elog.h"

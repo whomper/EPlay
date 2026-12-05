@@ -21,6 +21,7 @@
 #include "settings.h"
 #include "inf.h"
 #include "snd.h"
+#include "snddsp.h"
 #include "elog.h"
 #include "play.h"
 #include "prefs.h"

@@ -12,6 +12,7 @@
 #include "tickcode.h"
 #include "attq15.h"
 #include "snd.h"
+#include "snddsp.h"
 #include "opld.h"
 #include "oplexp.h"
 #include "dspopl.h"

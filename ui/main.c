@@ -43,6 +43,7 @@
 #include "charset.h"
 #include "elog.h"
 #include "snd.h"
+#include "snddsp.h"
 #include "vgmplay.h"
 #include "cmp3.h"
 #include "bar.h"
@@ -2850,6 +2851,11 @@ int app_main(void)
 	   (the queues after it 1.28 MB, the first 1.94) */
 	st_ram(1);
 	if (!snd_init(&why)) {
+		/* (common's answers in EPlay's words) */
+		if (snd_fail == SND_FAIL_NODMA)
+			why = "EPlay needs DMA sound: a Falcon, a TT or an STE.";
+		else if (snd_fail == SND_FAIL_BUSY)
+			why = "EPlay can't play: the sound is in use by another program.";
 		nf_debug("EPLAY no sound: ");
 		nf_debug(why);
 		nf_debug("\n");
@@ -2859,6 +2865,7 @@ int app_main(void)
 		appl_exit();
 		return 1;
 	}
+	snd_fdi_init();			/* (EPlay's own: the FDI's driver) */
 	settings_load();		/* (after snd_init: what the machine has) */
 	elog_switch(settings_log());	/* (what was logged before, held: written or dropped) */
 	help_init();

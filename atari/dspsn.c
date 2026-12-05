@@ -12,6 +12,7 @@
 #include "dsplock.h"
 #include "tickcode.h"
 #include "snd.h"
+#include "snddsp.h"
 #include "dspsn.h"
 #include "sncmd.h"
 #include "sn_prog.h"

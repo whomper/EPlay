@@ -33,6 +33,7 @@
 #include "tickcode.h"
 #include "play.h"
 #include "snd.h"
+#include "snddsp.h"
 #include "feed.h"
 #include "dspmp3.h"
 #include "dspgms.h"

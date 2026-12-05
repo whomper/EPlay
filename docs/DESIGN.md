@@ -4184,3 +4184,33 @@ three) and the first window 10 ms, the play side alone (play.c, the DSP's figure
 (590). The 68030's pads (`atari/pad.S`) are made again, now against 1.68's map, the first round
 since 1.63's: every section both hold at 1.68's place mod 256 (but a run of the data between two of
 the window's new variables); the mini start 595 and 605 again.
+
+## The sound layer in common (5 Dec 2026, after 1.70)
+
+EVideo plays sound too, and the family copies nothing from another app, so EPlay's sound layer moved
+to common (AERA-Atari's `common/atari`): `snd.c/.h`, `sndfb.c`, `sndxb.h`, `feed.c/.h`, `feed.S`,
+`feedfb.c`, `feedxb.h`, `ym.c/.h`, `sndroute.h`, `xalloc.h`, and a new `sndcall.h` (the XBIOS's sound
+calls and their numbers); the route tests with them (`common/tests/snd`). EPlay links the common copy
+unchanged. Its names: `snd_*`, `feed_*` and `ym_*` as before; the XBIOS-only builds' `sx_*` and `fx_*`
+now `snd_xb_*` and `feed_xb_*`; the build switches `SND_XB_ONLY` (the FireBee's, beside `EPLAY_FB`)
+and `SND_68000` (the STE's, beside `EPLAY_ST`); the tick's functions `HOT_CODE` (common's
+`src/hotcode.h`, the same sections as `src/tickcode.h`'s `TICK_CODE`).
+
+What is EPlay's alone stayed: `atari/snddsp.c/.h`, the FDI (its driver's sign, `snd_fdi_init` after
+`snd_init`; its rate set as Cubase Audio sets it; its lines put back through common's weak
+`snd_exit_hook`), the DSP's SSI to the matrix (`snd_dsp_out`, through common's `snd_connect`, the
+same route as the DMA's plays), the rings to the DSP's receive (`snd_open_feed`, `snd_open_gms`, on
+common's `snd_open_to`), `snd_rate_dsp`, `snd_ext_only` and the MFP's note for the log; the 68080's
+test (`snd_is_080`, common's weak one) from `ui/cmp3.c`. `snd_init` answers in no program's words
+now, with `snd_fail` for why; `ui/main.c` gives EPlay's two alerts as before. The code is 1.70's,
+moved: the same logic on every path, the FDI's driver looked for just after the clock's
+measure rather than before it (the measure doesn't read it).
+
+Common's copy also has what EVideo asked for, beside EPlay's rings: `snd_formats` and `snd_rate_list`,
+`snd_open_raw` (a ring of the caller's size in the DMA's own form), `snd_pause` and `snd_resume` (the
+sound given back and taken again, the ring turned, the count kept), `snd_quiet` (silence where the
+program falls behind). EPlay calls none of them, and the linker leaves them out: EPLAY.PRG,
+EPLAYST.PRG and EPLAYFB.PRG built from the common copy are the same bytes with or without them.
+On the common copy (before the re-pad against 1.70): `make test`, `make fbtest`, play_test on
+Falcon-4:256 with NVDI (52 ok, 11 skipped: Hatari's DMA), the STE (53 ok) and TT:ttmed (53 ok),
+cpu_test (5 ok), and the XBIOS's sound alone on the 68060 Falcons with and without the DSP (12 ok).
