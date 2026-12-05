@@ -1562,6 +1562,13 @@ the queue's ring and the list both taken).
     - **SNDH**, the ST's chip music: its 68000 replay code run on the YM2149, without the
       timers and vectors it takes for itself while GEM runs (mxPlay's own plugin is unsteady
       for that reason).
+    Accelerated machines (decided 5 Dec 2026: EPlay's present architecture, the synth's rule):
+    MOD and XM mixed by the processor where it is fast enough (a 68060, a 68080, the FireBee; a
+    CT60 Falcon too), in 16 bits, and on the DSP through the DMA on a 68030 Falcon; one mixer in
+    C, the DSP's checked against it bit for bit, as the decoder's. SNDH, proposed: the machines
+    with a YM2149 (ST, STE, TT, Falcon; the 68060 with care for MOVEP, which it traps, and for
+    replay code that writes itself), the FireBee later (no YM2149, and ColdFire can't run the
+    68000 replay code: an interpreter and a YM emulator); the 68080's sound looked at first.
     Each is put to the owner as a phase, with its scope, before the work starts.
 
 ## Phase 6 closed: EPlay 1.0 (8 Nov 2026)
