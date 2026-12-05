@@ -474,6 +474,64 @@ resuming the session (`secure_test.py ftps`, all passed: a 4,150 ms handshake ag
 the TLS built in); the same program on the 1 MB ST through the gateway (`secure_test.py sftp`,
 `net_test.py`, all passed); without TLS.OVL, "TLS.OVL is missing" and no crash.
 
+## Sound (5 Dec 2026, from EPlay)
+
+EPlay's sound layer, for every program that plays sound (EVideo first): `atari/snd.c/.h` (the
+Falcon's matrix and its 16-bit DMA through the XBIOS's sound calls, the TT's and the STE's 8-bit DMA
+at their registers, an external clock on the DSP port measured, and all of it put back as it was
+found), `atari/sndfb.c` (the same calls over the XBIOS's sound calls alone: the FireBee, a Milan's
+GSXB, a Vampire's 68080), `atari/feed.c/.h` and `feed.S` (a tick from the MFP's Timer A that feeds
+the ring from memory, so nothing the sound needs waits on GEM), `atari/feedfb.c` (that tick from
+GEM's turns where there is no interrupt), `atari/ym.c/.h` (the YM2149 written from the tick, the
+keyboard's click and the bell off meanwhile), `atari/sndroute.h` (where the matrix sends a sound:
+the codec only on a clock it can play), `atari/sndcall.h` (the XBIOS's sound calls and their
+numbers) and `atari/xalloc.h` (`Mxalloc` where TOS has it, `Malloc` on a TOS that hasn't: an ST's
+ring). EPlay 1.70's code, the names `snd_*`, `feed_*`, `ym_*`; nothing of EPlay's own is in it (its
+DSP decoder, its playlist, the FDI).
+
+What a program does with it (EVideo's ring: `snd_open_raw`):
+
+| Need | Calls |
+|---|---|
+| the sound, or a clear "busy" | `snd_init(&why)` once at the start: 0 when the machine has no DMA sound (`snd_fail` `SND_FAIL_NODMA`) or the XBIOS's sound is held (`SND_FAIL_BUSY`), `why` a sentence for an alert in the program's own words. Then `snd_take()` before playing: 0 when another program holds the sound system (`Locksnd`); the program says so and does not retry by itself. `snd_give()` when it stops. The sound is held only while it plays |
+| what the machine plays | `snd_formats()`: `SND_S8_MONO`, `SND_S8_STEREO` (signed 8-bit), `SND_S16_STEREO` (16-bit big-endian); a Falcon all three, a TT or an STE the 8-bit two, the XBIOS's sound alone 16-bit stereo. `snd_rate_list(&rates)`: the DMA's own rates, highest first (a Falcon 49,170 to 8,195 Hz, an STE 50,066 to 6,258, a TT down to 12,517, the FireBee 49,170); `snd_open_raw` takes a Falcon's external clock's rate (`snd_ext_rate`, 0: none) as well |
+| a ring of its own, in the DMA's form | `snd_open_raw(rate, form, frames)` (ST RAM, silent, stopped; taken again only for a larger one), then `snd_room()`, `snd_raw_ptr(&n)` (bytes: n frames there before the ring's end) and `snd_wrote(n)`; `snd_play()`; `snd_close()` |
+| the DMA's place as the clock | `snd_played()`: the DMA's frames since the open, 32 bits, only ever up, a plain read outside the tick; brought up to date by `snd_update()` from the tick (`feed_on(tick, hz)`), and where the sound is the XBIOS's alone by `snd_poll()` and `feed_poll()` from GEM's turn (there it steps with the 200 Hz clock between `Buffptr`'s words: 5 ms) |
+| pause and resume | `snd_pause()`: the DMA stopped where it is, the ring turned so that what was written plays first, the sound given back (`snd_give`). `snd_resume()`: taken again (0: another program has it, still paused), set up again (the codec's volume as it was), played on; `snd_played()` kept, `snd_paused()` |
+| silence where it falls behind | `snd_quiet(lead)` from the tick: with fewer than `lead` frames written ahead, silence up to it, never the ring's old sound. A stretch counts once in `snd_underruns` (until the program writes again), its frames in `snd_silent`: the program's own place is `snd_played() - snd_silent` |
+| everything given back | `snd_exit()` at the end (the ring, the matrix's registers, the 8-bit DMA's, the codec's adder); `snd_term()`, `feed_term()` and `ym_term()` from the program's own terminate handler in supervisor mode (`crash.h`), so that a crash leaves no DMA running, no Timer A taken, no sound locked |
+
+EPlay's own rings (`snd_open`: 16-bit frames at the file's rate, `snd_ptr`, resampled to the 8-bit
+DMA's rate by `snd_wrote`; `snd_put8_raw`) are there too; a program uses one kind or the other.
+
+Weak hooks, as `gem_emu.c` does `evnt_multi_emu`: `snd_exit_hook()` runs in `snd_exit` before the
+sound is given back (EPlay's FDI lines put back), `snd_is_080()` says a Vampire's 68080 (EPlay's
+test in its decoder); empty or 0 when the program has none. A program with its own work at the
+matrix (EPlay's DSP and FDI, its `snddsp.c`) has `sndcall.h`, `snd_connect(DSPXMIT, ext, pre)` (its
+play routed as the DMA's are), `snd_open_to(rate, ext, feed)` (the ring to the DSP's receive),
+`snd_ext_measure()`, `snd_rates`/`snd_prescales`, `snd_put_regs()` and `snd_port_digital` (1 when
+something digital is on the DSP port: the codec kept silent on its clock).
+
+Built three ways: `-DSND_XB_ONLY` (the FireBee's build: `sndfb.c` and `feedfb.c` as `snd.o` and
+`feed.o`, no `snd.c`), `-DSND_68000` (an STE's build: `snd.c` with no XBIOS-only path, the 68000's
+way of writing the 8-bit ring), or neither (`snd.c` and `feed.c`, with `sndfb.c` and `feedfb.c` built
+again as `sndxb.o` with `-DSND_XB_IN` and `feedxb.o` with `-DFEED_XB_IN`, chosen at `snd_init`). The
+tick's functions are `HOT_CODE` (`src/hotcode.h`), so a program links with
+`-Wl,--sort-section=name`. The tick runs in an interrupt: no TOS, GEM or VDI call in it.
+
+Tests: `tests/snd` (`make test`): `sndroute.h` against a model of the Falcon's matrix (each
+destination keeps its source until a Devconnect names it; the codec on an FDI's clock plays noise);
+`route.py`, every Devconnect in `snd.c` that names the codec on the external clock through it (a
+program runs it on its own file too: `route.py --plays 2 common/atari/snd.c atari/snddsp.c`); and
+`test_raw.c`, `snd.c`'s own ring turn and `snd_quiet` against a model of the ring (the turn at every
+place for 1, 2 and 4 bytes a frame; a stretch of silence counted once). `make prg` and `run.py`:
+`RAWT.PRG` from `C:\AUTO` on an STE (TOS 1.62), a TT (3.06), a Falcon (4.04) and the FireBee stand-in,
+each form at a rate of the machine's: frames numbered as written, the frame the DMA reads at its
+place against `snd_played()` (within 16 frames, a 200 Hz tick's on the XBIOS's sound alone), before
+a pause and after the resume; the count still and the sound free while paused; `snd_quiet`'s
+silence played, one underrun (5 Dec 2026: all passed). EPlay's rigs play through the rest on the
+Falcon, the STE, the TT and the FireBee stand-in.
+
 ## Coming next
 
 | Area | Files | Plan |
