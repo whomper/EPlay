@@ -5,8 +5,8 @@
  * has and the FireBee hasn't, answered. No DSP56001 (its host port a bus
  * error: FBPROBE), so the DSP's programs (the MP3 decoder, the SN76489,
  * the YM2612, the YM3812) are never there, as on a Falcon whose DSP is
- * missing; no YM2149 is taken to be there (a VGM of the AY plays nothing
- * yet); no DSP host port interrupt. The FireBee's sound is sndfb.c's; the
+ * missing; no YM2149 is taken to be there (a VGM's AY is made on the
+ * ColdFire, aycpu.c); no DSP host port interrupt. The FireBee's sound is sndfb.c's; the
  * DSP's programs are dspstub.c's.
  */
 #include <stddef.h>

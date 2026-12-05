@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-2.0-or-later
 | Copyright (C) 2026 AERA | Erez Yaary
 | pad.S - written by tools/mkpad.py against 1.69's build/atari/eplay.map: do not edit.
-| 537 pads, 92596 bytes, each section at its place there, mod the 68030's
+| 537 pads, 92720 bytes, each section at its place there, mod the 68030's
 | 256-byte caches (the 68030's build alone; the Makefile keeps each one)
 	.section ".text.!","ax"
 	.globl ep_pad_0
@@ -462,7 +462,7 @@ ep_pad_113:
 	.section ".text.evnt_multi_emu!","ax"
 	.globl ep_pad_114
 ep_pad_114:
-	.space 2
+	.space 126
 	.section ".text.fb_run!","ax"
 	.globl ep_pad_115
 ep_pad_115:

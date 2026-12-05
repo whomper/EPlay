@@ -6,6 +6,7 @@ step (common's gem_emu.c, linked last since 1.70: TOS's own AES and
 EmuTOS's repeat WM_ARROWED while the button is held, at once and with no
 delay, so a click moved the list two or more steps, 4 Dec 2026).
 
+EPlay's machines: a Falcon, a TT, an STE (an ST has no DMA sound).
 Forty files are given at the start, more than the window shows. Then, each
 read from EPlay's "EPLAY list top N" lines:
 
@@ -68,7 +69,10 @@ def main():
                   display=os.environ.get("EPLAY_SPEED_DISPLAY", ":91"))
     fails = []
     try:
-        st = r.m.name.startswith("STE")
+        st = r.m.name.startswith("ST")	# (the STE: EPLAYST.PRG)
+        if st and not r.m.name.startswith("STE"):
+            fails.append("an ST has no DMA sound: EPlay refuses it (the STE is its 68000)")
+            raise RuntimeError
         prg = os.path.join(r.work, "eplay.prg")
         shutil.copy(os.path.join(TOP, "binary", "eplayst.prg" if st else "eplay.prg"), prg)
         r.put(prg)
@@ -91,8 +95,10 @@ def main():
         x, y, w, h = [int(v) for v in m[-1]]
         bar = x + w + 9		# (the scroll bar's column, beside the work area)
         # (the slider at the top with 40 rows: the track's lower half below it;
-        # the down arrow above the sizer at the column's foot)
-        track, arrow = (bar, y + h * 3 // 4), (bar, y + h - 28)
+        # the down arrow above the sizer at the column's foot: TOS 4's AES has
+        # the sizer in the column, beside the work area; TOS 1 and 3's below it)
+        tos4 = r.m.name.startswith("Falcon")
+        track, arrow = (bar, y + h * 3 // 4), (bar, y + h - (35 if tos4 else 10))
         n0 = len(tops(r))
         hold(r, *track, 100)
         got = settle(r, n0)
@@ -120,6 +126,8 @@ def main():
             print("ok    held: 1.5 s, %d steps (the top %d)" % (len(got), got[-1]))
     except RuntimeError:
         pass
+    except (Exception, SystemExit) as e:	# (EPlay not started: never an ok)
+        fails.append("the rig stopped: %r" % (e,))
     finally:
         r.stop()
     for f in fails:
