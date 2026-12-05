@@ -1,0 +1,3858 @@
+From 3dc4867f045e64516519353329ba890862dc6e1a Mon Sep 17 00:00:00 2001
+From: AERA | Erez Yaary <yaary@me.com>
+Date: Sat, 5 Dec 2026 22:02:46 +0000
+Subject: [PATCH] common/atari: the sound layer, from EPlay
+
+EPlay 1.70's sound for every program that plays sound, EVideo first:
+snd.c/.h (the Falcon's matrix and DMA through the XBIOS, the TT's and
+the STE's 8-bit DMA, an external clock measured, all put back as found),
+sndfb.c and sndxb.h (the XBIOS's sound calls alone), feed.c/.h, feed.S,
+feedfb.c and feedxb.h (the Timer A tick that feeds the ring, or GEM's
+turns where there is no interrupt), ym.c/.h (the YM2149), sndroute.h
+(the codec only on a clock it can play), sndcall.h (the XBIOS's sound
+calls) and xalloc.h.
+
+EVideo's needs, new beside EPlay's rings: snd_formats and
+snd_rate_list (the forms and rates the DMA plays); snd_open_raw and
+snd_raw_ptr (a ring of the caller's size in the DMA's own form, 8-bit
+mono or stereo, 16-bit stereo); snd_pause and snd_resume (the DMA
+stopped, the ring turned so nothing written is lost, the sound given
+back and taken again, the count kept); snd_quiet (silence where the
+program falls behind, a stretch one underrun, its frames in
+snd_silent). snd_played is the clock, as before.
+
+EPlay's own stays in EPlay: its DSP decoder and routing, the FDI, the
+playlist. Weak hooks for those: snd_exit_hook, snd_is_080; and
+snd_connect, snd_open_to, snd_ext_measure for a program's own work at
+the matrix. snd_init answers in no program's words, with snd_fail.
+Names: snd_*, feed_*, ym_*; the XBIOS-only builds' snd_xb_*, feed_xb_*;
+switches SND_XB_ONLY and SND_68000; the tick's code HOT_CODE. README:
+the Sound section.
+
+tests/snd: the routing against a model of the matrix, every Devconnect
+on the external clock checked, the ring's turn and silence against a
+model (make test); RAWT.PRG (make prg, run.py) on an STE, a TT, a
+Falcon and the FireBee stand-in: all passed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01SZeNoDozTmbWt4s2sFN9eL
+---
+ README.md              |   58 ++
+ atari/feed.S           |   52 ++
+ atari/feed.c           |  150 ++++
+ atari/feed.h           |   30 +
+ atari/feedfb.c         |  104 +++
+ atari/feedxb.h         |   19 +
+ atari/snd.c            | 1491 ++++++++++++++++++++++++++++++++++++++++
+ atari/snd.h            |  154 +++++
+ atari/sndcall.h        |   45 ++
+ atari/sndfb.c          |  612 +++++++++++++++++
+ atari/sndroute.h       |   58 ++
+ atari/sndxb.h          |   42 ++
+ atari/xalloc.h         |   24 +
+ atari/ym.c             |  127 ++++
+ atari/ym.h             |   21 +
+ tests/snd/.gitignore   |    1 +
+ tests/snd/Makefile     |   56 ++
+ tests/snd/rawtest.c    |  218 ++++++
+ tests/snd/route.py     |   48 ++
+ tests/snd/run.py       |   70 ++
+ tests/snd/test_raw.c   |  123 ++++
+ tests/snd/test_route.c |  131 ++++
+ 22 files changed, 3634 insertions(+)
+ create mode 100644 atari/feed.S
+ create mode 100644 atari/feed.c
+ create mode 100644 atari/feed.h
+ create mode 100644 atari/feedfb.c
+ create mode 100644 atari/feedxb.h
+ create mode 100644 atari/snd.c
+ create mode 100644 atari/snd.h
+ create mode 100644 atari/sndcall.h
+ create mode 100644 atari/sndfb.c
+ create mode 100644 atari/sndroute.h
+ create mode 100644 atari/sndxb.h
+ create mode 100644 atari/xalloc.h
+ create mode 100644 atari/ym.c
+ create mode 100644 atari/ym.h
+ create mode 100644 tests/snd/.gitignore
+ create mode 100644 tests/snd/Makefile
+ create mode 100644 tests/snd/rawtest.c
+ create mode 100644 tests/snd/route.py
+ create mode 100644 tests/snd/run.py
+ create mode 100644 tests/snd/test_raw.c
+ create mode 100644 tests/snd/test_route.c
+
+diff --git a/README.md b/README.md
+index 168af9e..d19464a 100644
+--- a/README.md
++++ b/README.md
+@@ -474,6 +474,64 @@ resuming the session (`secure_test.py ftps`, all passed: a 4,150 ms handshake ag
+ the TLS built in); the same program on the 1 MB ST through the gateway (`secure_test.py sftp`,
+ `net_test.py`, all passed); without TLS.OVL, "TLS.OVL is missing" and no crash.
+ 
++## Sound (5 Dec 2026, from EPlay)
++
++EPlay's sound layer, for every program that plays sound (EVideo first): `atari/snd.c/.h` (the
++Falcon's matrix and its 16-bit DMA through the XBIOS's sound calls, the TT's and the STE's 8-bit DMA
++at their registers, an external clock on the DSP port measured, and all of it put back as it was
++found), `atari/sndfb.c` (the same calls over the XBIOS's sound calls alone: the FireBee, a Milan's
++GSXB, a Vampire's 68080), `atari/feed.c/.h` and `feed.S` (a tick from the MFP's Timer A that feeds
++the ring from memory, so nothing the sound needs waits on GEM), `atari/feedfb.c` (that tick from
++GEM's turns where there is no interrupt), `atari/ym.c/.h` (the YM2149 written from the tick, the
++keyboard's click and the bell off meanwhile), `atari/sndroute.h` (where the matrix sends a sound:
++the codec only on a clock it can play), `atari/sndcall.h` (the XBIOS's sound calls and their
++numbers) and `atari/xalloc.h` (`Mxalloc` where TOS has it, `Malloc` on a TOS that hasn't: an ST's
++ring). EPlay 1.70's code, the names `snd_*`, `feed_*`, `ym_*`; nothing of EPlay's own is in it (its
++DSP decoder, its playlist, the FDI).
++
++What a program does with it (EVideo's ring: `snd_open_raw`):
++
++| Need | Calls |
++|---|---|
++| the sound, or a clear "busy" | `snd_init(&why)` once at the start: 0 when the machine has no DMA sound (`snd_fail` `SND_FAIL_NODMA`) or the XBIOS's sound is held (`SND_FAIL_BUSY`), `why` a sentence for an alert in the program's own words. Then `snd_take()` before playing: 0 when another program holds the sound system (`Locksnd`); the program says so and does not retry by itself. `snd_give()` when it stops. The sound is held only while it plays |
++| what the machine plays | `snd_formats()`: `SND_S8_MONO`, `SND_S8_STEREO` (signed 8-bit), `SND_S16_STEREO` (16-bit big-endian); a Falcon all three, a TT or an STE the 8-bit two, the XBIOS's sound alone 16-bit stereo. `snd_rate_list(&rates)`: the DMA's own rates, highest first (a Falcon 49,170 to 8,195 Hz, an STE 50,066 to 6,258, a TT down to 12,517, the FireBee 49,170); `snd_open_raw` takes a Falcon's external clock's rate (`snd_ext_rate`, 0: none) as well |
++| a ring of its own, in the DMA's form | `snd_open_raw(rate, form, frames)` (ST RAM, silent, stopped; taken again only for a larger one), then `snd_room()`, `snd_raw_ptr(&n)` (bytes: n frames there before the ring's end) and `snd_wrote(n)`; `snd_play()`; `snd_close()` |
++| the DMA's place as the clock | `snd_played()`: the DMA's frames since the open, 32 bits, only ever up, a plain read outside the tick; brought up to date by `snd_update()` from the tick (`feed_on(tick, hz)`), and where the sound is the XBIOS's alone by `snd_poll()` and `feed_poll()` from GEM's turn (there it steps with the 200 Hz clock between `Buffptr`'s words: 5 ms) |
++| pause and resume | `snd_pause()`: the DMA stopped where it is, the ring turned so that what was written plays first, the sound given back (`snd_give`). `snd_resume()`: taken again (0: another program has it, still paused), set up again (the codec's volume as it was), played on; `snd_played()` kept, `snd_paused()` |
++| silence where it falls behind | `snd_quiet(lead)` from the tick: with fewer than `lead` frames written ahead, silence up to it, never the ring's old sound. A stretch counts once in `snd_underruns` (until the program writes again), its frames in `snd_silent`: the program's own place is `snd_played() - snd_silent` |
++| everything given back | `snd_exit()` at the end (the ring, the matrix's registers, the 8-bit DMA's, the codec's adder); `snd_term()`, `feed_term()` and `ym_term()` from the program's own terminate handler in supervisor mode (`crash.h`), so that a crash leaves no DMA running, no Timer A taken, no sound locked |
++
++EPlay's own rings (`snd_open`: 16-bit frames at the file's rate, `snd_ptr`, resampled to the 8-bit
++DMA's rate by `snd_wrote`; `snd_put8_raw`) are there too; a program uses one kind or the other.
++
++Weak hooks, as `gem_emu.c` does `evnt_multi_emu`: `snd_exit_hook()` runs in `snd_exit` before the
++sound is given back (EPlay's FDI lines put back), `snd_is_080()` says a Vampire's 68080 (EPlay's
++test in its decoder); empty or 0 when the program has none. A program with its own work at the
++matrix (EPlay's DSP and FDI, its `snddsp.c`) has `sndcall.h`, `snd_connect(DSPXMIT, ext, pre)` (its
++play routed as the DMA's are), `snd_open_to(rate, ext, feed)` (the ring to the DSP's receive),
++`snd_ext_measure()`, `snd_rates`/`snd_prescales`, `snd_put_regs()` and `snd_port_digital` (1 when
++something digital is on the DSP port: the codec kept silent on its clock).
++
++Built three ways: `-DSND_XB_ONLY` (the FireBee's build: `sndfb.c` and `feedfb.c` as `snd.o` and
++`feed.o`, no `snd.c`), `-DSND_68000` (an STE's build: `snd.c` with no XBIOS-only path, the 68000's
++way of writing the 8-bit ring), or neither (`snd.c` and `feed.c`, with `sndfb.c` and `feedfb.c` built
++again as `sndxb.o` with `-DSND_XB_IN` and `feedxb.o` with `-DFEED_XB_IN`, chosen at `snd_init`). The
++tick's functions are `HOT_CODE` (`src/hotcode.h`), so a program links with
++`-Wl,--sort-section=name`. The tick runs in an interrupt: no TOS, GEM or VDI call in it.
++
++Tests: `tests/snd` (`make test`): `sndroute.h` against a model of the Falcon's matrix (each
++destination keeps its source until a Devconnect names it; the codec on an FDI's clock plays noise);
++`route.py`, every Devconnect in `snd.c` that names the codec on the external clock through it (a
++program runs it on its own file too: `route.py --plays 2 common/atari/snd.c atari/snddsp.c`); and
++`test_raw.c`, `snd.c`'s own ring turn and `snd_quiet` against a model of the ring (the turn at every
++place for 1, 2 and 4 bytes a frame; a stretch of silence counted once). `make prg` and `run.py`:
++`RAWT.PRG` from `C:\AUTO` on an STE (TOS 1.62), a TT (3.06), a Falcon (4.04) and the FireBee stand-in,
++each form at a rate of the machine's: frames numbered as written, the frame the DMA reads at its
++place against `snd_played()` (within 16 frames, a 200 Hz tick's on the XBIOS's sound alone), before
++a pause and after the resume; the count still and the sound free while paused; `snd_quiet`'s
++silence played, one underrun (5 Dec 2026: all passed). EPlay's rigs play through the rest on the
++Falcon, the STE, the TT and the FireBee stand-in.
++
+ ## Coming next
+ 
+ | Area | Files | Plan |
+diff --git a/atari/feed.S b/atari/feed.S
+new file mode 100644
+index 0000000..ec6acab
+--- /dev/null
++++ b/atari/feed.S
+@@ -0,0 +1,52 @@
++| SPDX-License-Identifier: GPL-2.0-or-later
++| Copyright (C) 2026 AERA | Erez Yaary
++|
++| feed.S - the MFP's Timer A interrupt that feeds the sound (feed.c):
++| the in-service bit cleared at once (TOS runs the MFP in software
++| end-of-interrupt mode), the processor's level lowered to 5 so that the
++| keyboard, the MIDI port and the 200 Hz clock (the MFP's, level 6) are
++| answered while the tick works, and a tick that comes while one runs is
++| left out. The tick is feed_fn, a C function (d0-d1/a0-a1 are its to
++| change; d2/a2 kept as well). It runs on its own stack (feed_stack), not
++| on the one the interrupt came in on: that may be the AES's or the VDI's,
++| deep in a call with little room left, and the YM2612's tick takes some
++| 700 bytes (EPlay 1.18 overran the AES's in a wind_get, 11 Nov 2026).
++| One stack does, as a tick never runs inside another.
++| The ticks that come while one runs are counted (feed_ticks, feed_missed):
++| TOS's own level-6 handlers break into a tick for up to 60 ms, and the
++| next one makes up what they left out (vgmplay.c). Level 6 for the tick
++| instead lost the keyboard's and the mouse's bytes on a stock Falcon.
++
++FEED_STACK = 4096		| the tick's, and an interrupt or two above it
++
++	.text
++	.globl	feed_vec
++feed_vec:
++	bclr	#5,0xfffffa0f.w		| ISRA: Timer A no longer in service
++	addq.l	#1,feed_ticks
++	tst.b	feed_busy
++	bne.s	2f
++	st	feed_busy
++	movem.l	%d0-%d2/%a0-%a2,-(%sp)
++	movea.l	%sp,%a1
++	lea	feed_stack+FEED_STACK,%sp
++	move.l	%a1,-(%sp)		| (the stack it came in on)
++	move.w	#0x2500,%sr
++	movea.l	feed_fn,%a0
++	jsr	(%a0)
++	movea.l	(%sp),%sp
++	movem.l	(%sp)+,%d0-%d2/%a0-%a2
++	sf	feed_busy
++	rte
++2:	addq.l	#1,feed_missed		| (left out: the one before still ran)
++	rte
++
++	.bss
++	.globl	feed_busy, feed_fn, feed_ticks, feed_missed
++	.even
++feed_fn:	.skip	4
++feed_ticks:	.skip	4
++feed_missed:	.skip	4
++feed_busy:	.skip	2
++	.even
++feed_stack:	.skip	FEED_STACK
+diff --git a/atari/feed.c b/atari/feed.c
+new file mode 100644
+index 0000000..2b18094
+--- /dev/null
++++ b/atari/feed.c
+@@ -0,0 +1,150 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * feed.c - Timer A as the sound's tick (feed.h). The MFP is set directly,
++ * in supervisor mode with interrupts off: the timer's vector ($134), its
++ * control and data, and its enable and mask bits are kept and put back
++ * as they were. 2457600 Hz / 16 / 154: 997 ticks a second; / 64 / 154:
++ * 249.
++ */
++#include "tos.h"
++#include "hotcode.h"
++#include "feed.h"
++#include "snd.h"
++#ifdef SND_XB_ON
++#include "feedxb.h"
++#define FX(call) do { if (snd_xb) return call; } while (0)
++#define FXV(call) do { if (snd_xb) { call; return; } } while (0)
++#else
++#define FX(call) do { } while (0)
++#define FXV(call) do { } while (0)
++#endif
++
++#pragma GCC diagnostic ignored "-Warray-bounds"	/* fixed hardware addresses */
++
++#define MFP(o)	(*(volatile unsigned char *)(0xfffffa00L + (o)))
++#define IERA	MFP(0x07)
++#define IPRA	MFP(0x0b)
++#define IMRA	MFP(0x13)
++#define TACR	MFP(0x19)
++#define TADR	MFP(0x1f)
++#define TA_VEC	(*(void * volatile *)0x134L)
++#define TA_BIT	0x20
++
++extern void feed_vec(void);
++extern void (*feed_fn)(void);
++extern volatile short feed_busy;
++
++static void *old_vec;
++static unsigned char old_cr, old_ier, old_imr, cr, dr;
++static int on;
++
++static unsigned short sr_off(void)
++{
++	unsigned short sr;
++	__asm__ volatile("move.w %%sr,%0\n\tori.w #0x0700,%%sr" : "=d"(sr) : : "cc");
++	return sr;
++}
++
++static void sr_back(unsigned short sr)
++{
++	__asm__ volatile("move.w %0,%%sr" : : "d"(sr) : "cc");
++}
++
++static long take(void)
++{
++	unsigned short sr = sr_off();
++	old_vec = TA_VEC;
++	old_cr = TACR;
++	old_ier = IERA & TA_BIT;
++	old_imr = IMRA & TA_BIT;
++	TACR = 0;
++	TA_VEC = (void *)feed_vec;
++	TADR = dr;
++	IPRA = (unsigned char)~TA_BIT;		/* (a pending one dropped) */
++	IERA |= TA_BIT;
++	IMRA |= TA_BIT;
++	TACR = cr;				/* delay mode: /16 or /64 */
++	sr_back(sr);
++	return 0;
++}
++
++static long give_back(void)
++{
++	unsigned short sr = sr_off();
++	TACR = 0;
++	IERA = (IERA & ~TA_BIT) | old_ier;
++	IMRA = (IMRA & ~TA_BIT) | old_imr;
++	IPRA = (unsigned char)~TA_BIT;
++	TA_VEC = old_vec;
++	TACR = old_cr;
++	sr_back(sr);
++	return 0;
++}
++
++/* the time since feed_t0 (in the tick), from Timer A's count down and the
++   ticks that came meanwhile (each left out: feed_missed), in microseconds */
++static unsigned char t0;
++static long m0;
++
++HOT_CODE("00feed_t0")
++void feed_t0(void)
++{
++	FXV(feed_xb_t0());
++	t0 = TADR;
++	m0 = feed_missed;
++}
++
++HOT_CODE("01feed_us")
++long feed_us(void)
++{
++	FX(feed_xb_us());
++	unsigned char t = TADR;
++	/* (at level 6 the next tick waits, pending, instead of being left out) */
++	long n = (feed_missed - m0 + ((IPRA & TA_BIT) != 0)) * dr + t0 - t;
++	return n * (cr == 3 ? 625 : cr == 5 ? 2500 : 3906) / 96;	/* (16, 64 or 100 of 2,457,600 Hz) */
++}
++
++/* the tick taken away from supervisor mode (term.c: EPlay ending however
++   it ends, killed too) */
++void feed_term(void)
++{
++	FXV(feed_xb_term());
++	if (on) {
++		give_back();
++		on = 0;
++	}
++}
++
++void feed_on(void (*tick)(void), int hz)
++{
++	FXV(feed_xb_on(tick, hz));
++	if (on)
++		feed_off();
++	/* 1000 a second: /16 and 154; 500: /64 and 77; 250: /64 and 154;
++	   125: /100 and 196 (125.4) */
++	cr = hz > 500 ? 3 : hz > 125 ? 5 : 6;
++	dr = hz > 250 && hz <= 500 ? 77 : hz > 125 ? 154 : 196;
++	feed_fn = tick;
++	feed_busy = 0;
++	feed_ticks = feed_missed = 0;
++	Supexec(take);
++	on = 1;
++}
++
++/* (GEM's turn) the tick, where it runs from there: the XBIOS's sound
++   alone (feedfb.c); with Timer A, nothing */
++void feed_poll(void)
++{
++	FXV(feed_xb_poll());
++}
++
++void feed_off(void)
++{
++	FXV(feed_xb_off());
++	if (on) {
++		Supexec(give_back);
++		on = 0;
++	}
++
++}
+diff --git a/atari/feed.h b/atari/feed.h
+new file mode 100644
+index 0000000..5979078
+--- /dev/null
++++ b/atari/feed.h
+@@ -0,0 +1,30 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * feed.h - a tick 1000 or 250 times a second from the MFP's Timer A, for
++ * the sound: the tick refills the sound ring from memory, so that the
++ * music doesn't wait for GEM (a menu, the file selector, a dialog, another
++ * program). The tick runs in an interrupt: no TOS, GEM or VDI call in it,
++ * only memory, the DMA's registers and the DSP's host port.
++ */
++#ifndef FEED_H
++#define FEED_H
++
++/* Timer A taken (its vector and registers kept), hz 1000 or 250: each
++   tick costs the stock Falcon's 68030 tens of microseconds, so the
++   slower where it is enough */
++void feed_on(void (*tick)(void), int hz);
++
++void feed_off(void);			/* given back as they were */
++void feed_term(void);			/* (the same, from supervisor mode: term.c) */
++/* (GEM's turn) the tick run once from here where there is no interrupt:
++   the XBIOS's sound alone (feedfb.c); else nothing */
++void feed_poll(void);
++/* since feed_on: the ticks that came, and those left out because the one
++   before still ran (the tick too slow for its rate) */
++extern volatile long feed_ticks, feed_missed;
++/* (in the tick) its start marked; the microseconds since */
++void feed_t0(void);
++long feed_us(void);
++
++#endif
+diff --git a/atari/feedfb.c b/atari/feedfb.c
+new file mode 100644
+index 0000000..015d4e3
+--- /dev/null
++++ b/atari/feedfb.c
+@@ -0,0 +1,104 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * feedfb.c - the tick where the sound is the XBIOS's alone (EPLAYFB.PRG's
++ * feed.h; EPLAY.PRG's feedxb.o): no interrupt at all. mxPlay's way on the
++ * FireBee (its plugins "100% system friendly, not a single HW access":
++ * Timer A only in its ARAnyM build, whose DMA pointer runs away): the
++ * XBIOS plays a ring of two seconds, and GEM's turns refill it. Each turn
++ * (feed_poll, from play_step: the window's, a dialog's, the file dialog's)
++ * runs the tick once, in supervisor mode by Supexec, after snd_poll has
++ * asked Buffptr where the sound plays. No vector, no MFP register, no
++ * Xbtimer: 1.38's FireBee went to a black screen at each Pause, seek and
++ * track's end with the tick on Timer A (the tester, 15 Nov 2026), and
++ * mxPlay's notes warn of the same from a player that takes the OS's
++ * vectors or timers. The time in the tick from the 200 Hz clock alone.
++ */
++#include "tos.h"
++#include "feed.h"
++#include "snd.h"
++#ifdef FEED_XB_IN
++/* (EPLAY.PRG's: this file built again as feedxb.o, feed.c giving its calls
++   to these where the sound is the XBIOS's alone: snd_xb) */
++#include "feedxb.h"
++#define feed_t0 feed_xb_t0
++#define feed_us feed_xb_us
++#define feed_term feed_xb_term
++#define feed_on feed_xb_on
++#define feed_off feed_xb_off
++#define feed_poll feed_xb_poll
++#else
++volatile long feed_ticks, feed_missed;
++#endif
++
++#pragma GCC diagnostic ignored "-Warray-bounds"	/* (a system variable's fixed address) */
++#define HZ200 (*(volatile unsigned long *)0x4baL)
++
++static void (*fn)(void);
++static int on, busy;
++static long rate;
++static unsigned long h0, t0;
++
++static long fb_mark(void)
++{
++	h0 = HZ200;
++	return 0;
++}
++
++/* (supervisor mode) the ticks the rate would have had since feed_on, for
++   whoever counts them (feed_ticks), and the tick */
++static long fb_run(void)
++{
++	int k;
++	feed_ticks = (long)((HZ200 - h0) * (unsigned long)rate / 200);
++	/* (play.c's tick puts 1,024 frames at most, the Falcon's Timer A's
++	   way; here a turn fills all the ring's room, so the tick again
++	   until it puts nothing: the Falcon's tick code left as it was, where
++	   its place in the 68030's cache counts) */
++	for (k = 0; k < 256; k++) {
++		long w = snd_written();
++		fn();
++		if (snd_written() == w)
++			break;
++	}
++	return 0;
++}
++
++void feed_poll(void)
++{
++	if (on && !busy) {
++		busy = 1;
++		Supexec(fb_run);
++		busy = 0;
++	}
++}
++
++/* (in the tick: supervisor mode) */
++void feed_t0(void)
++{
++	t0 = HZ200;
++}
++
++long feed_us(void)
++{
++	return (long)(HZ200 - t0) * 5000;
++}
++
++void feed_term(void)
++{
++	on = 0;
++}
++
++void feed_on(void (*tick)(void), int hz)
++{
++	fn = tick;
++	rate = hz;
++	feed_ticks = feed_missed = 0;
++	Supexec(fb_mark);
++	on = 1;
++}
++
++void feed_off(void)
++{
++	on = 0;
++}
+diff --git a/atari/feedxb.h b/atari/feedxb.h
+new file mode 100644
+index 0000000..9d8ba1b
+--- /dev/null
++++ b/atari/feedxb.h
+@@ -0,0 +1,19 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * feedxb.h - feed.h's calls with no interrupt, in EPLAY.PRG (feedfb.c
++ * built again as feedxb.o): where the sound is the XBIOS's alone (snd_xb:
++ * a FireBee's, a Milan's), feed.c gives each call to these, and the tick
++ * runs from GEM's turns (feed_xb_poll), so that nothing touches the MFP.
++ */
++#ifndef FEEDXB_H
++#define FEEDXB_H
++
++void feed_xb_t0(void);
++long feed_xb_us(void);
++void feed_xb_term(void);
++void feed_xb_on(void (*tick)(void), int hz);
++void feed_xb_off(void);
++void feed_xb_poll(void);
++
++#endif
+diff --git a/atari/snd.c b/atari/snd.c
+new file mode 100644
+index 0000000..e8111fe
+--- /dev/null
++++ b/atari/snd.c
+@@ -0,0 +1,1491 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * snd.c - the Falcon's sound (snd.h), through its XBIOS: Locksnd,
++ * Devconnect, Soundcmd, Setbuffer, Setmode, Buffoper and Buffptr. The
++ * ring is in ST RAM (Mxalloc mode 0: the DMA reads nothing else); the
++ * matrix's registers ($FF8930 on) are kept at the start and written back
++ * at the end, since the XBIOS can't say what they were (the FDI's program
++ * sets them at boot).
++ */
++#include <stdio.h>
++#include <string.h>
++#include "tos.h"
++#include "hotcode.h"
++#include "snd.h"
++#include "sndcall.h"
++#include "sndroute.h"
++#ifdef SND_XB_ON
++#include "sndxb.h"
++#endif
++#include "xalloc.h"
++
++int snd_xb_want;		/* the rigs' SNDXBIOS=1 (prefs.c, before snd_init) */
++int snd_fail;			/* why snd_init answered 0 (SND_FAIL_*), for the program's own words */
++#ifdef SND_XB_ON
++/* a Vampire's 68080: the program's own test where it has one (EPlay's
++   ui/cmp3.c), weak here: 0 (gem.c's way with evnt_multi_emu) */
++int snd_is_080(void) __attribute__((weak));
++int snd_is_080(void)
++{
++	return 0;
++}
++#endif
++#ifdef SND_XB_ON
++int snd_xb;			/* (phase 11, step 4) the XBIOS's calls alone: sndxb.o */
++#define XB(call) do { if (snd_xb) return call; } while (0)
++#define XBV(call) do { if (snd_xb) { call; return; } } while (0)
++
++/* (GEM's turn) where the XBIOS's sound is: the tick's count put right */
++void snd_poll(void)
++{
++	if (snd_xb)
++		snd_xb_poll();
++}
++#else
++#define XB(call) do { } while (0)
++#define XBV(call) do { } while (0)
++#endif
++
++#pragma GCC diagnostic ignored "-Warray-bounds"	/* fixed hardware addresses */
++
++/* the XBIOS's sound calls */
++static long x_setbuffer(short reg, void *beg, void *end)
++{
++	register long r __asm__("d0");
++	__asm__ volatile("move.l %3,-(%%sp)\n\tmove.l %2,-(%%sp)\n\tmove.w %1,-(%%sp)\n\t"
++			 "move.w #131,-(%%sp)\n\ttrap #14\n\tlea 12(%%sp),%%sp"
++			 : "=r"(r) : "r"(reg), "r"(beg), "r"(end) : TRAP_CLOBBER);
++	return r;
++}
++#define RING_MAX	24585L	/* frames: half a second at the Falcon's fastest (393 KB of ST RAM, four tracks: as one track's two seconds were) */
++
++long snd_ext_rate;
++
++static int locked, ext_measured;
++static int dac_mute, dac_away;	/* the codec: the volume's mute; away, the sound on the port alone (sndroute.h) */
++/* (TRACKS, four stereo tracks a frame: sndcall.h) */
++#define FW		(2 * TRACKS)	/* a frame's words to the DAC */
++/* the ring's frame now: FW words to the DAC (its four tracks), or 2 to
++   the DSP (snd_open_feed: one track, through the matrix to its receive) */
++int snd_fw = FW;
++static int fw_shift = 4;	/* (bytes a frame, as a shift: 16, or 4) */
++static long dirty;		/* bytes of the ring a feed wrote densely: the DAC's silent
++				   tracks to clear there before it plays four again */
++static short *ring;		/* ST RAM: the ring that plays (ring_own, or the program's: snd_open_raw) */
++static short *ring_own;		/* (snd_open's, taken once) */
++static long ring_n;		/* frames */
++static long room_guard = 1024;	/* frames kept free behind the DMA (snd_room) */
++static char cvt8;		/* the 8-bit DMA's ring filled from 16-bit frames (snd_open), not raw */
++int snd_raw;			/* the ring the program's own, in the DMA's form (snd_open_raw) */
++static volatile long wpos, written, played;	/* the next frame to write; totals */
++static long last_ppos;
++static volatile int playing;
++long snd_underruns;
++long snd_first_under = -1;	/* frames played at the first underrun (-1: none) */
++long snd_least_lead = -1;	/* the fewest frames written ahead, past the first second */
++
++/* ---- the TT's and the STE's sound (EPlay's phase 6, 7 Nov 2026): 8-bit
++   stereo DMA, no matrix, no XBIOS sound calls: its registers at $FF8900
++   set directly. A frame two bytes (left, right) in a ring in ST RAM. The
++   music comes in as 16-bit frames at the file's rate (snd_ptr's staging
++   buffer, as on the Falcon) and snd_wrote puts it at the DMA's rate: on a
++   TT interpolated and dithered to 8 bits, on an STE the nearest sample.
++   played and written count the DMA's frames; snd_played and snd_written
++   give them as the file's (play.c's time) */
++int snd_dma8;			/* the TT's or STE's sound */
++int snd_dma8_interp;		/* interpolate and dither (a 68030), else the nearest sample */
++#define D8(o)	(*(volatile unsigned char *)(0xffff8900L + (o)))
++#define RING8_MAX	25033L	/* frames: half a second at 50,066 Hz (50 KB) */
++#define STAGE_N		1024	/* the staging buffer's frames */
++static unsigned char *ring8, *ring8_own;
++static short stage[2 * STAGE_N];
++static long in8, out8;		/* the file's rate, the DMA's */
++static unsigned long ph8, step8;	/* the position in the file's frames, 16.16; the step a frame out */
++static short h8l, h8r;		/* the file's last frame before stage[0] */
++static long e8l, e8r;		/* the dither's errors carried */
++static unsigned char mode8, keep8[2];
++static const long rates8[] = { 50066, 25033, 12517, 6258 };	/* $FF8921's 3, 2, 1, 0 */
++static int nrates8 = 4;
++static unsigned char *start8, *end8;
++
++static long keep_regs8(void)
++{
++	keep8[0] = D8(0x01);
++	keep8[1] = D8(0x21);
++	return 0;
++}
++
++static long mw_send(void);
++static unsigned short mw_cmd;
++static long put_regs8(void)
++{
++	D8(0x01) = 0;
++	D8(0x21) = keep8[1];
++	if (!snd_dma8_interp) {		/* (the LMC1992 as TOS starts it: 0 dB) */
++		mw_cmd = 0x4c0 | 40;
++		mw_send();
++	}
++	return 0;
++}
++
++static long set8(void)
++{
++	unsigned long a = (unsigned long)start8, b = (unsigned long)end8;
++	D8(0x01) = 0;			/* stopped */
++	D8(0x21) = mode8;		/* stereo, the rate */
++	D8(0x03) = (unsigned char)(a >> 16);
++	D8(0x05) = (unsigned char)(a >> 8);
++	D8(0x07) = (unsigned char)a;
++	D8(0x0f) = (unsigned char)(b >> 16);
++	D8(0x11) = (unsigned char)(b >> 8);
++	D8(0x13) = (unsigned char)b;
++	return 0;
++}
++
++static long go8(void)
++{
++	D8(0x01) = 3;			/* play, round and round */
++	return 0;
++}
++
++static long stop8(void)
++{
++	D8(0x01) = 0;
++	return 0;
++}
++
++/* the DMA's n frames as the file's, rounded down: n a ring's at most.
++   In 32 bits, by in8 / out8 with 12 bits of fraction (r8): the 68000's
++   edition has no 64-bit division (libgcc's is 68020 code: EPLAYST.PRG
++   met an illegal instruction in __udivdi3, 7 Nov 2026). n * r8 < 25,033
++   * 62,830 for files up to 192 kHz */
++static unsigned long r8;
++static unsigned long in_written;	/* the file's frames given to snd_wrote */
++/* a * b by the 68000's mulu.w where both fit 16 bits (gcc otherwise
++   calls libgcc's 32-bit multiply, and folds a C cast back into it) */
++static inline unsigned long mul16(unsigned long a, unsigned long b)
++{
++#if defined(__m68k__)
++	if (a < 65536UL && b < 65536UL) {
++		unsigned long p = a;
++		__asm__("mulu.w\t%1,%0" : "+d"(p) : "d"(b) : "cc");
++		return p;
++	}
++#endif
++	return a * b;
++}
++
++static long as_in(long n)
++{
++	if (out8 == in8)
++		return n;
++	return (long)(mul16((unsigned long)n, r8) >> 12);	/* (twice a tick on an STE) */
++}
++
++/* a / b by the 68000's divu.w where the quotient fits 16 bits, else
++   libgcc's division (a tick's, on the STE) */
++static inline unsigned long div16(unsigned long a, unsigned short b)
++{
++#if defined(__m68k__)
++	if (b && (a >> 16) < b) {
++		unsigned long q = a;
++		__asm__("divu.w\t%1,%0" : "+d"(q) : "dm"(b) : "cc");
++		return q & 0xffffUL;
++	}
++#endif
++	return a / b;
++}
++
++#define in_for(n) as_in(n)		/* the file's frames that fill n of the DMA's */
++
++/* a 16-bit sample to 8 bits: with its error carried to the next (a
++   first-order noise shaping: the error's power moved up, out of the
++   middle of what is heard), or cut */
++HOT_CODE("29to8")
++static unsigned char to8(long v, long *e, int dither)
++{
++	long w;
++	if (dither) {
++		v += *e;
++		w = v < -32768 ? -32768 : v > 32767 ? 32767 : v;
++		w = (w + 128) >> 8;
++		if (w > 127)
++			w = 127;
++		*e = v - (w << 8);
++		if (*e > 32767 || *e < -32768)
++			*e = 0;
++		return (unsigned char)w;
++	}
++	return (unsigned char)(v >> 8);
++}
++
++/* k of the file's frames in stage[] to the ring at the DMA's rate: the
++   frames made */
++HOT_CODE("28put8")
++static long put8(long k)
++{
++	long made = 0;
++	const short *x = stage;
++	unsigned char *r = ring8 + 2 * wpos;
++	unsigned char *rend = ring8 + 2 * ring_n;
++	unsigned long p = ph8, lim = (unsigned long)k << 16;
++	if (snd_dma8_interp) {
++		while (p < lim) {
++			long i = (long)(p >> 16), f = (long)(p & 0xffff), al, ar, bl, br;
++			if (i == 0) {
++				al = h8l;
++				ar = h8r;
++			} else {
++				al = x[2 * i - 2];
++				ar = x[2 * i - 1];
++			}
++			bl = x[2 * i];
++			br = x[2 * i + 1];
++			*r++ = to8(al + (((bl - al) * f) >> 16), &e8l, 1);
++			*r++ = to8(ar + (((br - ar) * f) >> 16), &e8r, 1);
++			if (r >= rend)
++				r = ring8;
++			made++;
++			p += step8;
++		}
++	} else {
++		while (p < lim) {
++			long i = (long)(p >> 16);
++			*r++ = (unsigned char)(x[2 * i] >> 8);
++			*r++ = (unsigned char)(x[2 * i + 1] >> 8);
++			if (r >= rend)
++				r = ring8;
++			made++;
++			p += step8;
++		}
++	}
++	ph8 = p - lim;
++	if (k > 0) {
++		h8l = x[2 * k - 2];
++		h8r = x[2 * k - 1];
++	}
++	return made;
++}
++
++/* the 68000's way (an STE): the file's bytes straight into the ring, no
++   staging and no 16-bit pass: for 8 bits out a sample's top byte is all
++   there is to take (ol and orr: the left's and right's top bytes in a
++   frame of bpf bytes; x 0x80 for unsigned 8-bit WAV). The nearest frame
++   at the DMA's rate: a 16-bit fraction a frame out, the file's frames
++   stepped through by adds (no multiply, no shift: the 68000's are slow).
++   A frame passed over past nin is owed to the next call (skip8). The
++   file's frames taken back, at most nin */
++static unsigned long skip8;
++static unsigned short frac8;
++/* (a whole frame stepped in the assembly too: the STE's edition alone, its
++   rate lowered; the 68030's is as it was, where the ticks' code sits) */
++#ifdef SND_68000
++#define PUT8_WHOLE 1
++#else
++#define PUT8_WHOLE 0
++#endif
++
++HOT_CODE("27snd_put8_raw")
++long snd_put8_raw(const unsigned char *src, long nin, int bpf, int ol, int orr, unsigned char x)
++{
++	XB(snd_xb_put8_raw(src, nin, bpf, ol, orr, x));
++	unsigned char *r = ring8 + 2 * wpos, *rend = ring8 + 2 * ring_n;
++	unsigned short f = frac8, st = (unsigned short)step8;
++	long whole = (long)(step8 >> 16), wb = (long)mul16((unsigned long)whole, (unsigned long)bpf), room = ring_n - (written - played) - 1024, made = 0,
++	     k = 0;
++	const unsigned char *sp = src;
++	while (skip8 && k < nin) {	/* (owed from the last call) */
++		sp += bpf;
++		k++;
++		skip8--;
++	}
++#if defined(__m68k__)
++	/* the common case in assembly: signed samples (not 8-bit WAV), at or
++	   below the DMA's rate (no whole frame stepped over), or up to twice
++	   it (one: a rate lowered, the 68000 behind). What fits is
++	   worked out first (to the ring's end, and while the file's frames
++	   last), so the loop holds no test but the fraction's carry: for
++	   16-bit stereo one movep.w (the two top bytes, two apart) and one
++	   move.w a frame, else two byte moves. Hatari's STE profile (7 Nov
++	   2026, a CD's 44.1 kHz at 50,066 Hz): the loop with its tests took
++	   101 cycles a frame, 63 % of the 68000 */
++	while (!x && (PUT8_WHOLE ? whole <= 1 : !whole) && made < room && k < nin) {
++		const unsigned char *a2 = sp + ol;
++		long left = nin - k, n, run;
++		unsigned short d = (unsigned short)(orr - ol);
++		unsigned long lim;
++		short cnt;
++		if (left > 16384)
++			left = 16384;	/* (left << 16 within 32 bits) */
++		/* outputs j = 0.. at f + j st while under left << 16; with a
++		   whole frame stepped (a rate lowered: 44.1 kHz at 25,033 Hz),
++		   output j's frame is 2 j at most */
++		lim = ((unsigned long)left << 16) - f - 1;
++		n = PUT8_WHOLE && whole ? (left - 1) / 2 + 1 : (long)div16(lim, st) + 1;
++		if (n > room - made)
++			n = room - made;
++		run = (long)(rend - r) / 2;
++		if (n > run)
++			n = run;
++		if (n > 32767)
++			n = 32767;
++		if (n <= 0)
++			break;
++		cnt = (short)(n - 1);
++		if (PUT8_WHOLE && whole) {
++			/* (a frame and the fraction's: one more where it carries) */
++			if (d == 2)
++				__asm__ volatile("1:\tmovep.w\t0(%0),%%d0\n"
++						 "\tmove.w\t%%d0,(%1)+\n"
++						 "\tadda.w\t%5,%0\n"
++						 "\tadd.w\t%4,%2\n"
++						 "\tbcc.s\t2f\n"
++						 "\tadda.w\t%5,%0\n"
++						 "2:\tdbra\t%3,1b"
++						 : "+a"(a2), "+a"(r), "+d"(f), "+d"(cnt)
++						 : "d"(st), "d"((short)bpf)
++						 : "d0", "cc", "memory");
++			else
++				__asm__ volatile("1:\tmove.b\t(%0),(%1)+\n"
++						 "\tmove.b\t0(%0,%6.w),(%1)+\n"
++						 "\tadda.w\t%5,%0\n"
++						 "\tadd.w\t%4,%2\n"
++						 "\tbcc.s\t2f\n"
++						 "\tadda.w\t%5,%0\n"
++						 "2:\tdbra\t%3,1b"
++						 : "+a"(a2), "+a"(r), "+d"(f), "+d"(cnt)
++						 : "d"(st), "d"((short)bpf), "d"(d)
++						 : "cc", "memory");
++		} else if (d == 2 && n >= 2) {
++			/* (two frames a pass: half the dbra's; an odd one first) */
++			if (n & 1)
++				__asm__ volatile("\tmovep.w\t0(%0),%%d0\n"
++						 "\tmove.w\t%%d0,(%1)+\n"
++						 "\tadd.w\t%3,%2\n"
++						 "\tbcc.s\t2f\n"
++						 "\tadda.w\t%4,%0\n"
++						 "2:"
++						 : "+a"(a2), "+a"(r), "+d"(f)
++						 : "d"(st), "d"((short)bpf)
++						 : "d0", "cc", "memory");
++			cnt = (short)(n / 2 - 1);
++			__asm__ volatile("1:\tmovep.w\t0(%0),%%d0\n"
++					 "\tmove.w\t%%d0,(%1)+\n"
++					 "\tadd.w\t%4,%2\n"
++					 "\tbcc.s\t2f\n"
++					 "\tadda.w\t%5,%0\n"
++					 "2:\tmovep.w\t0(%0),%%d0\n"
++					 "\tmove.w\t%%d0,(%1)+\n"
++					 "\tadd.w\t%4,%2\n"
++					 "\tbcc.s\t3f\n"
++					 "\tadda.w\t%5,%0\n"
++					 "3:\tdbra\t%3,1b"
++					 : "+a"(a2), "+a"(r), "+d"(f), "+d"(cnt)
++					 : "d"(st), "d"((short)bpf)
++					 : "d0", "cc", "memory");
++		} else if (d == 2)
++			__asm__ volatile("1:\tmovep.w\t0(%0),%%d0\n"
++					 "\tmove.w\t%%d0,(%1)+\n"
++					 "\tadd.w\t%4,%2\n"
++					 "\tbcc.s\t2f\n"
++					 "\tadda.w\t%5,%0\n"
++					 "2:\tdbra\t%3,1b"
++					 : "+a"(a2), "+a"(r), "+d"(f), "+d"(cnt)
++					 : "d"(st), "d"((short)bpf)
++					 : "d0", "cc", "memory");
++		else
++			__asm__ volatile("1:\tmove.b\t(%0),(%1)+\n"
++					 "\tmove.b\t0(%0,%6.w),(%1)+\n"
++					 "\tadd.w\t%4,%2\n"
++					 "\tbcc.s\t2f\n"
++					 "\tadda.w\t%5,%0\n"
++					 "2:\tdbra\t%3,1b"
++					 : "+a"(a2), "+a"(r), "+d"(f), "+d"(cnt)
++					 : "d"(st), "d"((short)bpf), "d"(d)
++					 : "cc", "memory");
++		if (r >= rend)
++			r = ring8;
++		made += n;
++		{
++			/* the file's frames passed: by a shift where a frame is 2 or
++			   4 bytes, else one division a run */
++			unsigned long pb = (unsigned long)(a2 - ol - sp);
++			long used = bpf == 4 ? (long)(pb >> 2) : bpf == 2 ? (long)(pb >> 1) : (long)(pb / (unsigned)bpf);
++			k += used;
++			sp += pb;
++		}
++	}
++#endif
++	while (made < room && k < nin) {
++		unsigned short o = f;
++		*r++ = (unsigned char)(sp[ol] ^ x);
++		*r++ = (unsigned char)(sp[orr] ^ x);
++		if (r >= rend)
++			r = ring8;
++		made++;
++		f = (unsigned short)(f + st);
++		sp += wb;
++		k += whole;
++		if (f < o) {		/* (the fraction carried: a frame more) */
++			sp += bpf;
++			k++;
++		}
++	}
++	if (k > nin) {
++		skip8 = (unsigned long)(k - nin);
++		k = nin;
++	}
++	frac8 = f;
++	wpos += made;
++	if (wpos >= ring_n)
++		wpos -= ring_n;
++	written += made;
++	in_written += (unsigned long)k;
++	return k;
++}
++
++/* the STE's and TT's volume: the LMC1992's master volume through the
++   Microwire ($FF8922 data, $FF8924 mask): 0 to 40, -80 to 0 dB in 2 dB */
++static long mw_send(void)
++{
++	volatile unsigned short *data = (volatile unsigned short *)0xffff8922L;
++	volatile unsigned short *mask = (volatile unsigned short *)0xffff8924L;
++	int t;
++	for (t = 0; t < 2000 && *mask != 0x07ff; t++)
++		;			/* (the last one out) */
++	*mask = 0x07ff;
++	*data = mw_cmd;
++	return 0;
++}
++
++/* the matrix, as found: $FF8920 (the DMA's mode), $FF8930-$FF893A */
++static unsigned short keep[8];
++static long keep_regs(void)
++{
++	volatile unsigned short *r = (volatile unsigned short *)0xffff8930L;
++	int i;
++	for (i = 0; i < 6; i++)
++		keep[i] = r[i];
++	keep[6] = *(volatile unsigned short *)0xffff8920L;
++	return 0;
++}
++long snd_put_regs(void)
++{
++	volatile unsigned short *r = (volatile unsigned short *)0xffff8930L;
++	int i;
++	for (i = 0; i < 6; i++)
++		r[i] = keep[i];
++	*(volatile unsigned short *)0xffff8920L = keep[6];
++	return 0;
++}
++
++/* where the DMA plays now, as a frame of the ring */
++static long pos_once(void)
++{
++	long p[4];
++	Buffptr(p);
++	if (p[0] < (long)ring || p[0] > (long)(ring + snd_fw * ring_n))
++		return -1;
++	return (p[0] - (long)ring) / (2 * snd_fw) % ring_n;
++}
++
++/* the DMA's counter is read a byte at a time, and a read as it moves on
++   can be torn (a carry between two bytes: 256 frames or 64K bytes out,
++   seen in Hatari as a whole ring counted twice): two reads that agree
++   (within 256 frames, the ring's wrap allowed) are taken; -1 if none */
++static long play_pos(void)
++{
++	long a = pos_once(), b;
++	int i;
++	for (i = 0; i < 4; i++) {
++		long d;
++		b = pos_once();
++		d = b - a;
++		if (d < 0)
++			d += ring_n;
++		if (a >= 0 && b >= 0 && d < 256)
++			return b;
++		a = b;
++	}
++	return -1;
++}
++
++const long snd_rates[SND_RATES] = { 49170, 32780, 24585, 19668, 16390, 12292, 9834, 8195 };
++const short snd_prescales[SND_RATES] = { 1, 2, 3, 4, 5, 7, 9, 11 };
++
++short snd_ext_pre = 1;	/* the external clock's prescale (snd_open) */
++
++/* the DMA's rate on the external clock at prescale pre: started over
++   silence (a short part of the ring, cleared: 64 KB; the rest is played
++   only once written), and how far it gets in 200 ms, its position read
++   all the while and the steps added up: 0.2 read it only at the start
++   and the end, and a clock past 41 MHz (82 kHz at prescale 1: 45.1584
++   MHz is 88.2) went round the 16384 frames in 200 ms and was taken for
++   a slow one. 0: it doesn't move */
++/* the time it takes, from the MFP's Timer A (free while nothing plays:
++   feed.c takes it then) counting down at 2,457,600 / 200 = 12,288 Hz,
++   256 counts a round, read as the loop goes: the 200 Hz clock lost its
++   steps on the owner's Falcon (0.11: every clock measured 3 to 4 % fast, the
++   FDI's 48 kHz as 49,679 Hz), someone's interrupts holding Timer C's
++   off for more than its 5 ms; Timer A's count goes on, and a round is
++   20 ms. Timer A in use by another program (its control not 0, or its
++   interrupt enabled: its handler would be called each round): the 200 Hz
++   clock, as before */
++#define TA_CR	(*(volatile unsigned char *)0xfffffa19L)
++#define TA_DR	(*(volatile unsigned char *)0xfffffa1fL)
++#define TA_HZ	12288L
++static long m_n, m_t;		/* frames counted, Timer A's counts (< 0: the 200 Hz clock's ms) */
++int snd_ta_busy;		/* the last measure timed by the 200 Hz clock: Timer A in use */
++int snd_ext_by200;		/* 1: timed by the 200 Hz clock all the same (a second opinion, for the log) */
++
++/* (each wait on Timer A has a limit from the 200 Hz clock, $4BA, read
++   here in supervisor mode: an MFP whose Timer A reads stopped but doesn't
++   count (a Vampire V4SA's new Atari core hung there, its whole machine,
++   15 Nov 2026) is timed by the 200 Hz clock instead, as when Timer A is in
++   use) */
++#define HZ200 (*(volatile unsigned long *)0x4baL)
++int snd_ta_stuck;		/* the last measure found Timer A not counting */
++
++static long m_loop(void)
++{
++	long a, b, d, n = 0, t = 0, t0 = 0;
++	unsigned long h0 = HZ200;
++	unsigned char prev = 0, cur;
++	int ta = !snd_ext_by200 && TA_CR == 0 && !(*(volatile unsigned char *)0xfffffa07L & 0x20);	/* (stopped, its interrupt off) */
++	snd_ta_stuck = 0;
++	if (ta) {
++		TA_DR = 0;		/* (256) */
++		TA_CR = 7;		/* delay mode, / 200 */
++		prev = TA_DR;
++	} else
++		t0 = (long)tos_ms();
++	/* 20 ms first, then 200 counted */
++	for (;;) {
++		if (ta) {
++			cur = TA_DR;
++			t += (unsigned char)(prev - cur);
++			prev = cur;
++			if (t >= TA_HZ / 50)
++				break;
++			if (HZ200 - h0 >= 20) {
++				/* (100 ms and not its 20: Timer A doesn't count) */
++				TA_CR = 0;
++				ta = 0;
++				snd_ta_stuck = 1;
++				t0 = (long)tos_ms();
++			}
++		} else if ((long)tos_ms() - t0 >= 20)
++			break;
++	}
++	t = 0;
++	if (!ta)
++		t0 = (long)tos_ms();
++	h0 = HZ200;		/* (not tos_ms here: its first call measures its clock, counted into Timer A's time) */
++	a = play_pos();
++	do {
++		if (ta) {
++			cur = TA_DR;
++			t += (unsigned char)(prev - cur);
++			prev = cur;
++			if (HZ200 - h0 >= 60) {
++				/* (300 ms and not its 200: the 200 Hz clock's 5 ms
++				   steps from the loop's start) */
++				TA_CR = 0;
++				ta = 0;
++				snd_ta_stuck = 1;
++				t0 = (long)tos_ms() - (long)(HZ200 - h0) * 5;
++			}
++		}
++		if (!ta)
++			t = (long)tos_ms() - t0;
++		b = play_pos();
++		if (a < 0) {
++			a = b;
++			continue;
++		}
++		if (b < 0)
++			continue;
++		d = b - a;
++		if (d < 0)
++			d += ring_n;
++		if (d > ring_n / 2)	/* (a read a little behind: not a step) */
++			continue;
++		n += d;
++		a = b;
++	} while (ta ? t < TA_HZ / 5 : t < 200);
++	if (ta)
++		TA_CR = 0;
++	m_n = n;
++	m_t = ta ? t : -t;
++	snd_ta_busy = !ta;
++	return 0;
++}
++
++int snd_open_to(long rate, int ext, int feed);
++
++static long measure(short pre)
++{
++	snd_ext_pre = pre;
++	/* the codec's output silent while the DMA runs on the external clock:
++	   EPlay's first start was heard as a burst of digital noise (the owner,
++	   11 Nov 2026). The adder off, both channels at their lowest; snd_put_regs
++	   puts $FF8938 and $FF893A back as they were found */
++	Soundcmd(4, 0);			/* (ADDERIN: nothing to the DAC) */
++	Soundcmd(0, 0xf0);		/* (LTATTEN, RTATTEN: 22.5 dB down) */
++	Soundcmd(1, 0xf0);
++	if (!snd_open_to(44100, 1, 2)) {	/* (one track, as 0.17 measured) */
++		Supexec(snd_put_regs);
++		return 0;
++	}
++	ring_n = 16384;
++	memset(ring, 0, (size_t)ring_n * 2 * FW);
++	x_setbuffer(0, ring, ring + snd_fw * ring_n);
++	Buffoper(PLAY_ENABLE | PLAY_REPEAT);
++	Supexec(m_loop);
++	Buffoper(0);
++	snd_close();
++	/* the matrix as it was found again: TOS 4.04 kept the measure's
++	   (the DMA on the external clock, its record input on the DSP's
++	   transmit with the handshake on), and the DSP's first start then
++	   sent no frame for 2 s, until the watchdog's restart put it back
++	   (the hub, 5 Nov 2026, on the owner's TOS; EmuTOS didn't show it) */
++	Supexec(snd_put_regs);
++	if (m_t > 0)
++		return (long)((long long)m_n * TA_HZ / m_t);
++	return m_t < 0 ? m_n * 1000 / -m_t : 0;
++}
++
++long snd_ext_raw;		/* what the first measure found, Hz (for the log) */
++long snd_ext_clock;		/* the clock that makes, Hz */
++/* something at the DSP port takes the sound digitally on its own clock
++   (EPlay's FDI): the codec left silent there (sndroute.h). The program
++   sets it; 0, a clock alone (a CAC): the DAC too on that clock */
++int snd_port_digital;
++int snd_gpio_dir = -1, snd_gpio_data = -1;	/* the DSP port's GPIO ($FF8941, $FF8943) */
++char snd_ext_note[96];		/* what snd_ext_measure tried, for the log */
++
++static long read_gpio(void)
++{
++	snd_gpio_dir = *(volatile unsigned char *)0xffff8941L & 7;
++	snd_gpio_data = *(volatile unsigned char *)0xffff8943L & 7;
++	return 0;
++}
++
++/* the external clock: measured at prescale 1 (rate = clock / 256 / 2),
++   its frequency worked out from that, and the prescale that makes 44.1
++   or 48 kHz of it chosen, then measured again to be sure. The FDI's
++   clock may be 11.2896 MHz (256 x 44.1 kHz: prescale 0), 22.5792 (1) or
++   45.1584 (3), and the same for 48 kHz: 0.1 knew only 22.5792 MHz.
++   Hatari's runs at 50 kHz, a rate no music has: not taken */
++long snd_ext_measure(void)
++{
++	static const long want[2] = { 44100, 48000 };
++	long r = measure(1), clk;
++	int i, k = 0;
++	snd_ext_raw = r;
++	snd_ext_clock = clk = r * 512;
++	snd_ext_pre = 1;
++	snd_ext_note[0] = 0;
++	if (r < 1000)
++		return 0;
++	for (i = 0; i < 2; i++) {
++		long p = (clk + want[i] * 128) / (want[i] * 256) - 1, got, d;
++		if (p < 0 || p > 15)
++			continue;
++		got = clk / 256 / (p + 1);
++		d = got - want[i];
++		if (d < 0)
++			d = -d;
++		if (d > want[i] / 40)		/* (the 200 Hz clock: 2.5 %) */
++			continue;
++		got = p == 1 ? r : measure((short)p);
++		k += snprintf(snd_ext_note + k, sizeof(snd_ext_note) - (size_t)k, "%s%ld Hz at prescale %ld: %ld Hz",
++			      k ? "; " : "", want[i], p, got);
++		if (k >= (int)sizeof(snd_ext_note))
++			k = (int)sizeof(snd_ext_note) - 1;
++		d = got - want[i];
++		if (d < 0)
++			d = -d;
++		if (d <= want[i] / 40) {
++			snd_ext_pre = (short)p;
++			return want[i];
++		}
++	}
++	return 0;
++}
++
++
++/* the sound stopped and the matrix put back from supervisor mode, no
++   XBIOS (term.c: EPlay ending however it ends) */
++void snd_term(void)
++{
++	XBV(snd_xb_term());
++	*(volatile unsigned char *)0xffff8901L = 0;	/* the DMA's play off */
++	if (snd_dma8)
++		return;
++	if (locked) {
++		snd_put_regs();
++		Unlocksnd();	/* (term.c: EPlay ending however it ends, a crash too) */
++		locked = 0;
++	}
++}
++
++int snd_init(const char **why)
++{
++	long snd = get_cookie(0x5F534E44L);	/* _SND: bit 2 the codec, 4 the matrix */
++#ifdef SND_XB_ON
++	if (snd_xb_want || get_cookie(0x5F43465FL) || ((get_cookie(0x5F4D4348L) >> 16) > 3 && (snd & 0x20)) ||
++	    snd_is_080()) {
++		/* (no Atari sound hardware of its own: a Milan's GSXB; or a
++		   FireBee running EPLAY.PRG, its _SND $27 taken for a TT's 8-bit
++		   DMA before, which isn't there, the tester's log, 14 Nov 2026;
++		   or a Vampire's 68080: a V4SA says Falcon, _SND $17, but its
++		   sound doesn't answer at the registers, and plays through the
++		   XBIOS's calls, its tester, 18 Nov 2026) */
++		snd_xb = 1;
++		return snd_xb_init(why);
++	}
++#endif
++	if ((snd & 0x14) != 0x14) {
++		/* the TT's or the STE's 8-bit DMA (_SND bit 1) */
++		if (!(snd & 2)) {
++			*why = "No DMA sound: a Falcon, a TT or an STE is needed.";
++			snd_fail = SND_FAIL_NODMA;
++			return 0;
++		}
++		snd_dma8 = 1;
++		/* a 68020 or better interpolates (a TT); the 68000 takes the
++		   nearest sample. A TT's DMA has no 6,258 Hz */
++		snd_dma8_interp = get_cookie(0x5F435055L) >= 20;	/* '_CPU' */
++		if ((get_cookie(0x5F4D4348L) >> 16) == 2)		/* '_MCH': a TT */
++			nrates8 = 3;
++		Supexec(keep_regs8);
++		return 1;
++	}
++	/* the sound system only while the program plays (snd_take, snd_give: a
++	   tester, 9 Nov 2026, found it held while nothing played, so no other
++	   player could have it): taken now for the clock's measure, given back */
++	if (snd_take())		/* (it measures the clock, once) */
++		snd_give();
++	return 1;
++}
++
++/* the sound system (Locksnd) for this program alone, the matrix as found kept to
++   put back: 1, or 0 when another program has it */
++int snd_take(void)
++{
++	XB(snd_xb_take());
++	if (snd_dma8 || locked)
++		return 1;
++	if (Locksnd() != 1)
++		return 0;
++	locked = 1;
++	Supexec(keep_regs);
++	if (!ext_measured) {		/* (another program had it at the start) */
++		Supexec(read_gpio);
++		snd_ext_rate = snd_ext_measure();
++		ext_measured = 1;
++	}
++	return 1;
++}
++
++/* the matrix as it was found, and the sound system given back */
++void snd_give(void)
++{
++	XBV(snd_xb_give());
++	if (snd_dma8 || !locked)
++		return;
++	dac_away = 0;		/* (the adder put back as found, with the rest) */
++	Supexec(snd_put_regs);
++	Unlocksnd();
++	locked = 0;
++}
++
++/* what the program changed at the DSP port beyond the matrix, put back
++   before the sound is given back (EPlay's FDI lines, its fdi.c); weak
++   here: nothing (gem.c's way with evnt_multi_emu) */
++void snd_exit_hook(void) __attribute__((weak));
++void snd_exit_hook(void)
++{
++}
++
++void snd_exit(void)
++{
++	XBV(snd_xb_exit());
++	snd_close();
++	if (snd_dma8) {
++		Supexec(put_regs8);
++		return;
++	}
++	snd_exit_hook();	/* (the program's own at the port, put back: EPlay's FDI lines) */
++	snd_give();
++}
++
++/* Settings' Output (play.c sets them for each play): DSP leaves the
++   external clock out, FDI takes it at any ratio the resampler reaches */
++int snd_ext_use = 1;
++
++long snd_rate_for(long rate, int *ext)
++{
++	XB(snd_xb_rate_for(rate, ext));
++	long best = snd_rates[0], d, bd = 1L << 30;
++	unsigned i;
++	*ext = 0;
++	if (snd_dma8) {
++		/* the lowest at or above the file's (it's resampled up to it),
++		   else the highest: 44.1 and 48 kHz at 50,066, 22.05 at 25,033;
++		   none above snd_dma8_max (a rate lowered: the CPU behind) */
++		int j;
++		best = 0;
++		for (j = 0; j < nrates8; j++) {
++			if (snd_dma8_max && rates8[j] > snd_dma8_max && j < nrates8 - 1)
++				continue;
++			if (!best || rates8[j] >= rate)
++				best = rates8[j];
++		}
++		return best;
++	}
++	if (snd_ext_use && snd_ext_rate && (rate - snd_ext_rate < snd_ext_rate / 100 && snd_ext_rate - rate < snd_ext_rate / 100)) {
++		*ext = 1;
++		return snd_ext_rate;
++	}
++	for (i = 0; i < sizeof(snd_rates) / sizeof(snd_rates[0]); i++) {
++		d = rate > snd_rates[i] ? rate - snd_rates[i] : snd_rates[i] - rate;
++		if (d < bd) {
++			bd = d;
++			best = snd_rates[i];
++		}
++	}
++	return best;
++}
++
++int snd_open(long rate, int ext)
++{
++	XB(snd_xb_open(rate, ext));
++	return snd_open_to(rate, ext, 0);
++}
++
++long snd_in_rate;		/* the file's rate, for the 8-bit DMA's resampling (play.c sets it) */
++long snd_dma8_max;		/* the 8-bit DMA's highest rate for this track (0: its own) */
++
++static int open8(long rate)
++{
++	int j;
++	if (!ring8_own) {
++		/* ST RAM: Mxalloc where GEMDOS has it (TOS 2 and on), else
++		   Malloc, which an STE's TOS gives from ST RAM, all it has */
++		unsigned char *p = x_alloc(RING8_MAX * 2, 0);
++		if ((long)p == -32)	/* (EINVFN: a GEMDOS without Mxalloc) */
++			p = (unsigned char *)Malloc(RING8_MAX * 2);
++		if ((long)p <= 0)
++			return 0;
++		ring8_own = p;
++	}
++	ring8 = ring8_own;
++	cvt8 = 1;
++	snd_raw = 0;
++	room_guard = 1024;
++	mode8 = 3;
++	for (j = 0; j < nrates8; j++)
++		if (rates8[j] == rate)
++			mode8 = (unsigned char)(3 - j);
++	out8 = rate;
++	in8 = snd_in_rate > 0 ? snd_in_rate : rate;
++	/* 16.16, in 32 bits: the whole part, then the rest (< out8, so
++	   << 16 stays under 2^32) */
++	step8 = ((unsigned long)(in8 / out8) << 16) + (((unsigned long)(in8 % out8) << 16) / (unsigned long)out8);
++	r8 = ((unsigned long)in8 << 12) / (unsigned long)out8;
++	in_written = 0;
++	ph8 = 1UL << 16;		/* (the first frame out: the file's first, whole) */
++	frac8 = 0;
++	skip8 = 0;
++	h8l = h8r = 0;
++	e8l = e8r = 0;
++	ring_n = rate / 2;
++	if (ring_n > RING8_MAX)
++		ring_n = RING8_MAX;
++	memset(ring8, 0, (size_t)ring_n * 2);
++	start8 = ring8;
++	end8 = ring8 + 2 * ring_n;
++	Supexec(set8);
++	snd_fw = 2;
++	fw_shift = 1;
++	wpos = written = played = 0;
++	last_ppos = 0;
++	playing = 0;
++	snd_underruns = 0;
++	snd_first_under = snd_least_lead = -1;
++	return 1;
++}
++
++int snd_open_to(long rate, int ext, int feed)
++{
++	short pre = 1;
++	unsigned i;
++	if (snd_dma8)
++		return feed ? 0 : open8(rate);
++	if (!ring_own) {
++		long n = RING_MAX;
++		short *p = x_alloc(n * 2 * FW, 0);
++		if ((long)p <= 0)
++			return 0;
++		memset(p, 0, (size_t)n * 2 * FW);	/* (the three silent tracks: once) */
++		ring_own = p;
++		ring_n = n;
++	}
++	ring = ring_own;
++	snd_raw = 0;
++	room_guard = 1024;
++	if (ext)
++		pre = snd_ext_pre;
++	else
++		for (i = 0; i < sizeof(snd_rates) / sizeof(snd_rates[0]); i++)
++			if (snd_rates[i] == rate)
++				pre = snd_prescales[i];
++	Buffoper(0);
++	/* (not cleared: the DMA starts once a quarter of a second is
++	   written, and plays only what was) */
++	/* the ring half a second long at this rate (the DMA's end is the ring's):
++	   the queue in TT RAM holds the file ahead, the ring the tick's */
++	ring_n = rate / 2;
++	if (ring_n > RING_MAX)
++		ring_n = RING_MAX;
++	if (feed == 3) {
++		/* the synth's blocks to the DSP (snd_open_gms): two stereo
++		   tracks, 4 words a frame, into its receive (four, 8 words, were
++		   too many interrupts for its SSI); the ring a whole number of
++		   blocks (128 frames), so that none is split */
++		snd_fw = 4;
++		fw_shift = 3;
++		ring_n -= ring_n % 128;
++		if (dirty < ring_n * 8)
++			dirty = ring_n * 8;	/* (the DAC's silent tracks to clear before it plays four again) */
++		Settracks(1, 0);
++		Setmontracks(0);
++		Setmode(STEREO16);
++		Devconnect(DMAPLAY, DSPRECV, ext ? CLKEXT : CLK25M, pre, NO_SHAKE);
++	} else if (feed) {
++		snd_fw = 2;
++		fw_shift = 2;
++		if (dirty < ring_n * 4)
++			dirty = ring_n * 4;
++		Settracks(0, 0);
++		Setmontracks(0);
++		Setmode(STEREO16);
++		/* (2: an external clock measured, on one track to the DAC and
++		   the port, as up to 0.18: with the four tracks, 0.25 read the
++		   FDI's input clock at 44.1 kHz as 38,593 Hz, 7/8 of it, on
++		   the owner's Falcon, where 0.12 to 0.17 read 44,089 to 44,135) */
++		Devconnect(DMAPLAY, feed == 2 ? DAC | EXTOUT : DSPRECV, ext ? CLKEXT : CLK25M, pre, NO_SHAKE);
++	} else {
++		snd_fw = FW;
++		fw_shift = 4;
++		if (dirty) {
++			memset(ring, 0, (size_t)dirty);	/* (the silent tracks again: a feed's
++							   frames were 4 bytes) */
++			dirty = 0;
++		}
++		Settracks(TRACKS - 1, 0);
++		Setmontracks(0);	/* (the DAC: the first) */
++		Setmode(STEREO16);
++		/* (a WAV or AIFF at its own rate on the FDI's clock: the port
++		   alone, as an MP3 there. The DAC too played it as digital
++		   noise at the Falcon's analogue output: 3 Dec 2026) */
++		snd_route(DMAPLAY, ext, snd_port_digital, pre);
++	}
++	x_setbuffer(0, ring, ring + snd_fw * ring_n);
++	wpos = written = played = 0;
++	last_ppos = 0;
++	playing = 0;
++	snd_underruns = 0;
++	snd_first_under = snd_least_lead = -1;
++	return 1;
++}
++
++/* the Falcon's own output: att steps of 1.5 dB down (0..15), both
++   channels; mute: the DAC's adder off (the matrix's sound no longer to
++   it), on again as it was found. ($FF8938 and $FF893A: put back with the
++   rest of the matrix at the end) */
++#define LTATTEN 0
++#define RTATTEN 1
++#define ADDERIN 4
++static short adder_found = -1;
++int snd_adder_adc;		/* 1 while a VGM plays on the YM2149 (ym.c): the ADC added too */
++
++static void adder_set(void)
++{
++	if (adder_found < 0) {
++		adder_found = (short)(Soundcmd(ADDERIN, -1) & 3);
++		if (!adder_found)
++			adder_found = 2;		/* (the matrix) */
++	}
++	Soundcmd(ADDERIN, dac_mute || dac_away ? 0 : adder_found | snd_adder_adc);
++}
++
++static void sr_connect(int src, int dst, int clk, int pre)
++{
++	Devconnect(src, dst, clk, pre, NO_SHAKE);
++}
++
++static void sr_dac_away(int away)
++{
++	dac_away = away;
++	adder_set();
++}
++
++/* (a program's own play at the matrix: EPlay's DSP) src (DSPXMIT) to the
++   codec and the port, or the port alone with the codec silent, as the
++   DMA's own plays go (sndroute.h) */
++void snd_connect(int src, int ext, int pre)
++{
++	snd_route(src, ext, snd_port_digital, pre);
++}
++
++/* the codec no longer away (the YM2149 heard through it, ym.c: its own
++   adder set; a volume after must keep it) */
++void snd_dac_back(void)
++{
++	dac_away = 0;
++}
++
++static int vol_att = -1;	/* (the codec's last, for snd_resume) */
++
++void snd_dac_volume(int att, int mute)
++{
++	XBV(snd_xb_dac_volume(att, mute));
++	if (snd_dma8) {
++		/* the STE (the 68000's way, no gain on the samples): its LMC1992;
++		   EPlay's steps of 1.5 dB as its 2 dB, silent at the bottom. A TT
++		   takes play.c's gain on the samples (snd_dma8_interp) */
++		if (!snd_dma8_interp) {
++			int d = mute ? 0 : 40 - (3 * att + 2) / 4;
++			mw_cmd = (unsigned short)(0x4c0 | (d < 0 ? 0 : d));
++			Supexec(mw_send);
++		}
++		return;
++	}
++	if (!locked)
++		return;
++	if (att > 15)
++		att = 15;	/* (the codec's most, 22.5 dB: play.c puts the rest on the samples) */
++	vol_att = att;
++	Soundcmd(LTATTEN, (att & 15) << 4);
++	Soundcmd(RTATTEN, (att & 15) << 4);
++	dac_mute = mute;
++	adder_set();
++}
++
++void snd_close(void)
++{
++	XBV(snd_xb_close());
++	if (snd_dma8) {
++		if (ring8)
++			Supexec(stop8);
++		playing = 0;
++		return;
++	}
++	if (ring) {
++		Buffoper(0);
++		playing = 0;
++	}
++}
++
++long snd_ring_frames(void)
++{
++	XB(snd_xb_ring_frames());
++	return ring_n;
++}
++
++/* where the DMA plays now, from its counter's three bytes ($FF8909,
++   $FF890B, $FF890D: supervisor mode, so from the tick only), two reads
++   that agree as play_pos's; -1 if none */
++static long hw_once(void)
++{
++	volatile unsigned char *c = (volatile unsigned char *)0xffff8909L;
++	long a = (long)c[0] << 16 | (long)c[2] << 8 | c[4];
++	if (snd_dma8) {
++		if (a < (long)ring8 || a > (long)ring8 + (ring_n << fw_shift))
++			return -1;
++		a = (a - (long)ring8) >> fw_shift;	/* (2 bytes a frame, or 1: mono) */
++		return a >= ring_n ? a - ring_n : a;
++	}
++	if (a < (long)ring || a > (long)ring + (ring_n << fw_shift))
++		return -1;
++	a = (a - (long)ring) >> fw_shift;	/* (a frame's bytes; no division: the tick's) */
++	return a >= ring_n ? a - ring_n : a;
++}
++
++static long hw_pos(void)
++{
++	long a = hw_once(), b;
++	int i;
++	for (i = 0; i < 4; i++) {
++		long d;
++		b = hw_once();
++		d = b - a;
++		if (d < 0)
++			d += ring_n;
++		if (a >= 0 && b >= 0 && d < 256)
++			return b;
++		a = b;
++	}
++	return -1;
++}
++
++/* the frames played, from the DMA's position (the tick, a thousand times
++   a second: it must be asked at least once a ring) */
++HOT_CODE("20snd_update")
++void snd_update(void)
++{
++	XBV(snd_xb_update());
++	long p, d;
++	if (!playing)
++		return;
++	p = hw_pos();
++	if (p < 0)
++		return;			/* (no reading to trust: next time) */
++	d = p - last_ppos;
++	if (d < 0)
++		d += ring_n;
++	if (d > ring_n - 256)
++		d = 0;			/* (a little behind: still the same place) */
++	if (!d)
++		return;
++	last_ppos = p;
++	if (played + d > written) {	/* past what was written: it played old sound */
++		if (!snd_underruns++)
++			snd_first_under = played;
++		written = played + d;
++		wpos = p;
++	}
++	played += d;
++	if (played > ring_n / 2) {		/* (the first second: the start's) */
++		long lead = written - played;
++		if (snd_least_lead < 0 || lead < snd_least_lead)
++			snd_least_lead = lead;
++	}
++}
++
++HOT_CODE("24snd_played")
++long snd_played(void)
++{
++	XB(snd_xb_played());
++	/* (the file's frames written, less the DMA's lead as the file's) */
++	return cvt8 ? (long)in_written - as_in(written - played) : played;
++}
++
++HOT_CODE("25snd_written")
++long snd_written(void)
++{
++	XB(snd_xb_written());
++	return cvt8 ? (long)in_written : written;
++}
++
++HOT_CODE("21snd_room")
++long snd_room(void)
++{
++	XB(snd_xb_room());
++	long r = ring_n - (written - played) - room_guard;	/* a guard behind the DMA */
++	if (cvt8 && r > 0) {
++		r = in_for(r) - 1;	/* (the file's frames that fill it, one spare for the step) */
++		if (r > STAGE_N)
++			r = STAGE_N;
++	}
++	return r > 0 ? r : 0;
++}
++
++HOT_CODE("22snd_ptr")
++short *snd_ptr(long *n)
++{
++	XB(snd_xb_ptr(n));
++	if (cvt8) {
++		*n = STAGE_N;
++		return stage;
++	}
++	*n = ring_n - wpos;
++	return ring + snd_fw * wpos;
++}
++
++HOT_CODE("23snd_wrote")
++void snd_wrote(long n)
++{
++	XBV(snd_xb_wrote(n));
++	if (cvt8) {
++		long m = put8(n);
++		in_written += (unsigned long)n;
++		wpos += m;
++		if (wpos >= ring_n)
++			wpos -= ring_n;
++		written += m;
++		return;
++	}
++	wpos += n;
++	if (wpos >= ring_n)
++		wpos -= ring_n;
++	written += n;
++}
++
++void snd_write(const short *frames, long n)
++{
++	XBV(snd_xb_write(frames, n));
++	while (n > 0) {
++		long k;
++		short *p = snd_ptr(&k);
++		if (k > n)
++			k = n;
++		long i;
++		for (i = 0; i < k; i++, p += snd_fw, frames += 2) {
++			p[0] = frames[0];
++			p[1] = frames[1];
++		}
++		snd_wrote(k);
++		n -= k;
++	}
++}
++
++void snd_play(void)
++{
++	XBV(snd_xb_play());
++	if (!playing) {
++		/* the DMA starts at the ring's start; Buffptr, until it has,
++		   may still say where the last one stopped (snd_ext_measure's) */
++		last_ppos = 0;
++		if (snd_dma8)
++			Supexec(go8);
++		else
++			Buffoper(PLAY_ENABLE | PLAY_REPEAT);
++		playing = 1;
++	}
++}
++
++HOT_CODE("26snd_playing")
++int snd_playing(void)
++{
++	XB(snd_xb_playing());
++	return playing;
++}
++
++/* ---- the program's own ring (5 Dec 2026, for EVideo): its size, the
++   DMA's own form, the rates and forms the machine plays, pause and resume
++   that give the sound back, and silence where the program falls behind.
++   EPlay's rings (snd_open) don't use it */
++
++int snd_formats(void)
++{
++	XB(snd_xb_formats());
++	if (snd_dma8)
++		return SND_S8_MONO | SND_S8_STEREO;
++	return SND_S8_MONO | SND_S8_STEREO | SND_S16_STEREO;
++}
++
++int snd_rate_list(const long **rates)
++{
++	XB(snd_xb_rate_list(rates));
++	if (snd_dma8) {
++		*rates = rates8;
++		return nrates8;
++	}
++	*rates = snd_rates;
++	return SND_RATES;
++}
++
++static void *raw_buf;		/* ST RAM, the program's ring; raw_bytes long */
++static long raw_bytes, raw_rate;
++static int raw_form, raw_ext, raw_paused, raw_was_playing;
++static short raw_pre;
++static long quiet_w;		/* written when snd_quiet last put silence in */
++static char raw_quiet;		/* a stretch of silence going on (snd_quiet) */
++long snd_silent;		/* frames of silence snd_quiet put in */
++
++/* the hardware set to play the ring, from its start: at the open and at
++   snd_resume (another program may have had the sound meanwhile) */
++static void raw_hw(void)
++{
++	if (snd_dma8) {
++		int j;
++		mode8 = 3;
++		for (j = 0; j < nrates8; j++)
++			if (rates8[j] == raw_rate)
++				mode8 = (unsigned char)(3 - j);
++		if (raw_form == SND_S8_MONO)
++			mode8 |= 0x80;
++		ring8 = raw_buf;
++		start8 = ring8;
++		end8 = ring8 + (ring_n << fw_shift);
++		Supexec(set8);
++		return;
++	}
++	ring = raw_buf;
++	Buffoper(0);
++	Settracks(0, 0);
++	Setmontracks(0);
++	Setmode(raw_form == SND_S16_STEREO ? STEREO16 : raw_form == SND_S8_STEREO ? STEREO8 : MONO8);
++	snd_route(DMAPLAY, raw_ext, snd_port_digital, raw_pre);
++	x_setbuffer(0, ring, (char *)ring + (ring_n << fw_shift));
++}
++
++int snd_open_raw(long rate, int form, long frames)
++{
++	XB(snd_xb_open_raw(rate, form, frames));
++	const long *r;
++	int n = snd_rate_list(&r), j, sh;
++	long bytes;
++	raw_ext = 0;
++	raw_pre = 0;
++	for (j = 0; j < n; j++)
++		if (r[j] == rate)
++			raw_pre = snd_dma8 ? 1 : snd_prescales[j];
++	if (!snd_dma8 && !raw_pre && snd_ext_use && snd_ext_rate && rate == snd_ext_rate) {
++		raw_ext = 1;		/* (the external clock, as it measured) */
++		raw_pre = snd_ext_pre;
++	}
++	if (!raw_pre || !(snd_formats() & form) || frames < 256)
++		return 0;
++	sh = form == SND_S16_STEREO ? 2 : form == SND_S8_STEREO ? 1 : 0;
++	bytes = frames << sh;
++	if (raw_bytes < bytes) {
++		void *p;
++		if (raw_buf)
++			Mfree(raw_buf);
++		raw_buf = 0;
++		raw_bytes = 0;
++		p = x_alloc(bytes, 0);	/* (ST RAM: what the DMA reads) */
++		if ((long)p == -32)	/* (EINVFN: a GEMDOS without Mxalloc) */
++			p = (void *)Malloc(bytes);
++		if ((long)p <= 0)
++			return 0;
++		raw_buf = p;
++		raw_bytes = bytes;
++	}
++	snd_close();
++	memset(raw_buf, 0, (size_t)bytes);	/* (signed: 0 is silence) */
++	raw_rate = rate;
++	raw_form = form;
++	snd_raw = 1;
++	cvt8 = 0;
++	fw_shift = sh;
++	snd_fw = 2;			/* (not snd_ptr's: snd_raw_ptr gives the bytes) */
++	ring_n = frames;
++	room_guard = frames / 8 < 1024 ? frames / 8 : 1024;
++	raw_hw();
++	wpos = written = played = 0;
++	last_ppos = 0;
++	playing = 0;
++	raw_paused = 0;
++	raw_quiet = 0;
++	snd_silent = 0;
++	snd_underruns = 0;
++	snd_first_under = snd_least_lead = -1;
++	return 1;
++}
++
++void *snd_raw_ptr(long *n)
++{
++	XB(snd_xb_raw_ptr(n));
++	*n = ring_n - wpos;
++	return (char *)raw_buf + (wpos << fw_shift);
++}
++
++/* the ring turned in place by k of its n bytes (three reversals), so
++   that byte k comes first: where the DMA starts again */
++static void ring_rev(unsigned char *a, unsigned char *b)
++{
++	while (a < --b) {
++		unsigned char t = *a;
++		*a++ = *b;
++		*b = t;
++	}
++}
++
++static void ring_turn(unsigned char *p, long n, long k)
++{
++	if (k <= 0 || k >= n)
++		return;
++	ring_rev(p, p + k);
++	ring_rev(p + k, p + n);
++	ring_rev(p, p + n);
++}
++
++/* (supervisor) the DMA's last place read, then stopped where it is */
++static long raw_stop(void)
++{
++	snd_update();
++	D8(0x01) &= (unsigned char)~3;	/* (play and repeat off: the Falcon's, the TT's, the STE's) */
++	return 0;
++}
++
++void snd_pause(void)
++{
++	XBV(snd_xb_pause());
++	if (!snd_raw || raw_paused)
++		return;
++	raw_was_playing = playing;
++	if (playing) {
++		Supexec(raw_stop);
++		playing = 0;
++		/* (what the DMA plays next first in the ring: it starts there) */
++		ring_turn(raw_buf, ring_n << fw_shift, last_ppos << fw_shift);
++		wpos -= last_ppos;
++		if (wpos < 0)
++			wpos += ring_n;
++		last_ppos = 0;
++	}
++	raw_paused = 1;
++	snd_give();
++}
++
++int snd_resume(void)
++{
++	XB(snd_xb_resume());
++	if (!snd_raw || !raw_paused)
++		return 1;
++	if (!snd_take())
++		return 0;		/* (another program has the sound: busy) */
++	raw_hw();
++	if (vol_att >= 0 && !snd_dma8)
++		snd_dac_volume(vol_att, dac_mute);	/* (the codec as the program had it) */
++	raw_paused = 0;
++	if (raw_was_playing)
++		snd_play();
++	return 1;
++}
++
++int snd_paused(void)
++{
++	XB(snd_xb_paused());
++	return raw_paused;
++}
++
++void snd_quiet(long lead)
++{
++	XBV(snd_xb_quiet(lead));
++	long k, room;
++	if (!snd_raw)
++		return;
++	if (raw_quiet && written != quiet_w)
++		raw_quiet = 0;		/* (the program wrote since: that stretch over) */
++	room = lead - (written - played);
++	if (room <= 0)
++		return;
++	if (!raw_quiet) {
++		raw_quiet = 1;
++		if (!snd_underruns++)
++			snd_first_under = played;
++	}
++	if (room > ring_n - (written - played) - room_guard)
++		room = ring_n - (written - played) - room_guard;
++	while (room > 0) {
++		k = ring_n - wpos;
++		if (k > room)
++			k = room;
++		memset((char *)raw_buf + (wpos << fw_shift), 0, (size_t)(k << fw_shift));
++		wpos += k;
++		if (wpos >= ring_n)
++			wpos -= ring_n;
++		written += k;
++		snd_silent += k;
++		room -= k;
++	}
++	quiet_w = written;
++}
+diff --git a/atari/snd.h b/atari/snd.h
+new file mode 100644
+index 0000000..3fe3a52
+--- /dev/null
++++ b/atari/snd.h
+@@ -0,0 +1,154 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * snd.h - the Falcon's sound: a ring in ST RAM that the sound DMA plays
++ * round and round, four 16-bit stereo tracks (the music in the first, the
++ * others silent), and the program writing ahead of it;
++ * the matrix (the DMA to the DAC and the DSP port), the clock (the
++ * Falcon's own, or an external one on the DSP port), and both put back as
++ * they were found when the program quits. The TT's and the STE's 8-bit DMA
++ * behind the same calls, and the XBIOS's sound calls alone (sndfb.c) where
++ * there is no Atari sound hardware. From EPlay; the README says how a
++ * program uses it.
++ *
++ * Built three ways: SND_XB_ONLY (sndfb.c as the whole of it: the FireBee),
++ * SND_68000 (snd.c with no XBIOS-only path and the 68000's 8-bit way), or
++ * neither (snd.c, and sndfb.c built again as sndxb.o with SND_XB_IN).
++ */
++#ifndef SND_H
++#define SND_H
++
++/* the sound: 0 when the machine has no DMA sound, or (the XBIOS's alone)
++   another program holds the sound system (Locksnd), with why in why and
++   snd_fail; 1 otherwise, nothing held */
++int snd_init(const char **why);
++extern int snd_fail;
++#define SND_FAIL_NODMA	1	/* no Falcon, TT or STE sound */
++#define SND_FAIL_BUSY	2	/* the sound in use by another program */
++/* the sound through the XBIOS's calls alone, as the FireBee's edition
++   plays it (sndfb.c; with neither switch, sndxb.o as well): a machine
++   with no Atari sound hardware of its own (_MCH past the Falcon's) but
++   the calls (_SND bit 5), a Milan's GSXB; or snd_xb_want (the rigs'
++   SNDXBIOS=1). Its files at 49,170 Hz, resampled on the CPU */
++#if defined(SND_XB_ONLY)
++#define SND_XB 1
++#elif defined(SND_68000)
++#define SND_XB 0
++#else
++#define SND_XB_ON 1
++extern int snd_xb;
++#define SND_XB snd_xb
++#endif
++extern int snd_xb_want;
++void snd_exit(void);
++/* the sound system (Locksnd) while the program plays: 1, or 0 when
++   another program has it (the "busy" answer); snd_give puts the matrix
++   back and lets it go. Take it only while playing */
++int snd_take(void);
++extern int snd_adder_adc;	/* the ADC (the PSG) added to the Falcon's output: a VGM plays (ym.c) */
++void snd_term(void);	/* (supervisor mode: term.c) */
++void snd_give(void);
++
++/* the external clock on the DSP port as the DMA measures it: 0 if none
++   (the FDI's 44100 or 48000 Hz) */
++extern long snd_ext_rate;
++extern int snd_dma8;		/* the TT's or STE's 8-bit DMA sound, not the Falcon's */
++extern int snd_dma8_interp;	/* it interpolates and dithers (a 68030), else the nearest sample */
++extern long snd_in_rate;	/* the file's rate, for the 8-bit DMA's resampling (before snd_open) */
++extern long snd_dma8_max;	/* the 8-bit DMA's highest rate for this track (0: its own; snd_rate_for) */
++/* the STE's way: a file's frames (bpf bytes; the left's and right's top bytes at ol, orr;
++   x 0x80 for unsigned 8-bit) into the ring at the DMA's rate, the nearest; the frames taken */
++long snd_put8_raw(const unsigned char *src, long nin, int bpf, int ol, int orr, unsigned char x);
++extern int snd_ext_use;	/* 0: the external clock not used (the Falcon's own alone) */
++extern int snd_ta_stuck;	/* (with snd_ta_busy) Timer A read stopped but didn't count: the 200 Hz clock's */
++extern int snd_ta_busy;	/* the last measure timed by the 200 Hz clock (Timer A in use), not Timer A */
++extern long snd_ext_raw;	/* the DMA's rate on it at prescale 1, as measured (0: no clock) */
++extern long snd_ext_clock;	/* the clock's frequency from that, Hz */
++extern int snd_gpio_dir, snd_gpio_data;	/* the DSP port's GPIO at the start */
++extern char snd_ext_note[];	/* what the measure tried, for the log */
++void snd_dac_volume(int att, int mute);	/* the Falcon's own output: att * 1.5 dB down; mute: silent */
++
++/* for a program's own work at the matrix beyond this (EPlay's FDI and its
++   DSP's routing: sndcall.h has the XBIOS's calls) */
++extern int snd_port_digital;	/* 1: something digital on the DSP port (an FDI): the codec
++				   kept silent while the external clock plays (sndroute.h) */
++long snd_ext_measure(void);	/* the external clock as the DMA plays at it now, Hz (0: none) */
++extern int snd_ext_by200;	/* that measure timed by the 200 Hz clock all the same */
++extern short snd_ext_pre;	/* the external clock's prescale (snd_open) */
++#define SND_RATES	8
++extern const long snd_rates[SND_RATES];	/* the Falcon's own: 49170, 32780 ... 8195 Hz */
++extern const short snd_prescales[SND_RATES];	/* Devconnect's prescale for each */
++void snd_connect(int src, int ext, int pre);	/* src (sndcall.h's DSPXMIT) to the output as the DMA's
++						   plays go: the codec silent on an FDI's clock */
++long snd_put_regs(void);	/* (supervisor: Supexec) the matrix's registers as they were found */
++/* the ring ready at rate, the DMA to the DAC (feed 0), or to the DSP's
++   receive: one track (1, 2 words a frame) or two (3, 4 words, a whole
++   number of 128-frame blocks); 0 if no ST RAM or (feed) the 8-bit DMA */
++int snd_open_to(long rate, int ext, int feed);
++/* weak hooks, empty unless the program has its own (gem.c's way with
++   evnt_multi_emu) */
++void snd_exit_hook(void);	/* the program's own at the DSP port put back, in snd_exit */
++int snd_is_080(void);		/* a Vampire's 68080: its sound through the XBIOS's calls */
++
++/* the rate to play a file of rate Hz at: exactly, through the external
++   clock or the Falcon's own (49170, 32780, 24585... Hz), else the
++   nearest of them; *ext 1 for the external clock */
++long snd_rate_for(long rate, int *ext);
++
++/* the ring ready at that rate, silent, the DMA stopped: 0 if no ST RAM */
++int snd_open(long rate, int ext);
++void snd_close(void);		/* stopped, the ring given back */
++
++long snd_room(void);		/* frames that can be written now */
++void snd_write(const short *frames, long n);	/* n stereo frames, at most snd_room() */
++short *snd_ptr(long *n);	/* where the next frames go: n frames there before the ring's end */
++extern int snd_fw;		/* the ring's words a frame: 8 (four tracks to the DAC, the music in
++				   the first two), or 2 (the DSP's receive, or the XBIOS's alone) */
++#define SND_STEP snd_fw
++void snd_wrote(long n);		/* n frames put at snd_ptr() */
++void snd_play(void);		/* the DMA started (after the first frames) */
++long snd_played(void);		/* frames played since snd_open */
++void snd_update(void);		/* snd_played brought up to date: from the tick only */
++#if defined(SND_XB_ONLY) || defined(SND_XB_ON)
++void snd_poll(void);		/* (the XBIOS's sound alone: GEM's turn) the tick's count put right from Buffptr */
++#endif
++extern long snd_underruns;	/* times the DMA came past what was written */
++extern long snd_first_under;	/* frames played at the first (-1: none) */
++extern long snd_least_lead;	/* the fewest frames written ahead after the first second (-1: none yet) */
++long snd_written(void);
++long snd_ring_frames(void);
++int snd_playing(void);
++
++/* ---- a program's own ring (EVideo's), in the DMA's own form, of the
++   size it chooses: snd_open_raw in place of snd_open, snd_raw_ptr in place
++   of snd_ptr; snd_room, snd_wrote, snd_play, snd_played, snd_close as
++   with snd_open's. snd_played counts the DMA's frames since the open,
++   silence and all: the clock */
++#define SND_S8_MONO	1	/* signed 8-bit, a byte a frame */
++#define SND_S8_STEREO	2	/* signed 8-bit, left then right */
++#define SND_S16_STEREO	4	/* 16-bit big-endian, left then right */
++int snd_formats(void);		/* the forms this machine's DMA plays (after snd_init) */
++int snd_rate_list(const long **rates);	/* its own rates, highest first: how many */
++/* the ring, frames long (256 at least), silent, stopped: 0 for a rate not
++   in the list (nor the external clock's, snd_ext_rate), a form not in
++   snd_formats, or no ST RAM. Taken again only when a larger one is asked */
++int snd_open_raw(long rate, int form, long frames);
++extern int snd_raw;		/* 1: the ring is snd_open_raw's */
++void *snd_raw_ptr(long *n);	/* where the next frames go: n before the ring's end */
++/* the DMA stopped where it is and the sound given back (snd_give), the
++   ring turned so that what was written and not yet played plays first;
++   snd_resume takes the sound again (0: another program has it, still
++   paused), sets it up again (the codec's volume as it was) and plays on.
++   snd_played kept */
++void snd_pause(void);
++int snd_resume(void);
++int snd_paused(void);
++/* (from the tick) fewer than lead frames written ahead: silence put in up
++   to lead. A stretch of it counts once in snd_underruns; its frames in
++   snd_silent, so the program's own place is snd_played() - snd_silent */
++void snd_quiet(long lead);
++extern long snd_silent;
++
++void snd_dac_back(void);	/* the codec no longer away from the sound (ym.c: the YM2149 through it) */
++
++#endif
+diff --git a/atari/sndcall.h b/atari/sndcall.h
+new file mode 100644
+index 0000000..834d156
+--- /dev/null
++++ b/atari/sndcall.h
+@@ -0,0 +1,45 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * sndcall.h - the Falcon's XBIOS sound calls (Locksnd to Gpio) and their
++ * constants, for snd.c and a program's own work at the matrix beyond it
++ * (EPlay's FDI and its DSP's routing). From EPlay's snd.c.
++ */
++#ifndef SNDCALL_H
++#define SNDCALL_H
++
++#include "tos.h"
++
++#define Locksnd()		trap14_w(128)
++#define Unlocksnd()		trap14_w(129)
++#define Soundcmd(m, d)		trap14_w6(130, (m), (d), 0, 0, 0, 0)
++#define Setmode(m)		trap14_ww(132, (m))
++#define Settracks(p, r)		trap14_w6(133, (p), (r), 0, 0, 0, 0)
++#define Setmontracks(t)		trap14_ww(134, (t))
++#define Buffoper(m)		trap14_ww(136, (m))
++#define Devconnect(s, d, c, p, h) trap14_w6(139, (s), (d), (c), (p), (h), 0)
++#define Buffptr(p)		trap14_wl(141, (long)(p))
++#define Dsptristate(x, r)	trap14_w6(137, (x), (r), 0, 0, 0, 0)
++#define Gpio(m, d)		trap14_w6(138, (m), (d), 0, 0, 0, 0)
++
++#define DMAPLAY		0
++#define DSPXMIT		1
++#define DSPRECV		2
++#define EXTOUT		4
++#define DAC		8
++#define CLK25M		0
++#define CLKEXT		1
++#define NO_SHAKE	1
++#define STEREO8		0	/* (Setmode's) */
++#define STEREO16	1
++#define MONO8		2
++#define PLAY_ENABLE	1
++#define PLAY_REPEAT	2
++
++/* four stereo tracks a frame, the music in the first: with one, the DMA
++   put the left channel in the DSP port's other six slots as well, heard on
++   the Analog 8's channels 3 to 8 (EPlay 0.19, a left-right test). The other
++   three are zeros, written once when the ring is taken */
++#define TRACKS		4
++
++#endif
+diff --git a/atari/sndfb.c b/atari/sndfb.c
+new file mode 100644
+index 0000000..ae471b2
+--- /dev/null
++++ b/atari/sndfb.c
+@@ -0,0 +1,612 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * sndfb.c - the FireBee's sound (EPLAYFB.PRG): snd.h's calls over the
++ * XBIOS's sound calls, which FireTOS gives over the FireBee's AC'97 codec
++ * (FBPROBE 2, the tester's FireBee, 13 Nov 2026: Locksnd, Sndstatus,
++ * Setmode, Devconnect, Setbuffer and Buffoper answered, and Buffptr moved
++ * through the buffer at 49,170, 32,780, 24,585 and 12,292 Hz). No register
++ * of the Falcon's sound is there (they read $FF00 and $FFFF), so nothing is
++ * read or written but through the calls.
++ *
++ * A ring of 16-bit stereo frames in ST RAM (Mxalloc mode 0), 12 seconds
++ * long (two until 1.61), played looping (Buffoper's repeat), as mxPlay's on the FireBee.
++ * The tick has no interrupt here (feedfb.c): GEM's turns run it, and fill
++ * the ring's room each time (all but the quarter behind where it plays,
++ * snd_room), so that nine seconds pass before a turn held up (a menu held
++ * down, the system's file selector) is heard. Where
++ * it plays: the tick (in supervisor mode, by Supexec) calls no XBIOS (in
++ * 1.31 to 1.34 its Buffptr from Timer A's interrupt rebooted the FireBee
++ * at a GEM action, the tester, 13 Nov 2026), so it counts the frames by
++ * the 200 Hz clock (_hz_200) at the rate, and the turn before it
++ * (snd_poll) asks Buffptr and puts right what that has drifted. Always at 49,170 Hz: play.c
++ * resamples a file to it on
++ * the CPU. The volume through Soundcmd's attenuation, as the Falcon's.
++ * What the Falcon's snd.c measures and sets beyond that (the external
++ * clock, the FDI, the matrix, the 8-bit DMA) is answered as absent.
++ */
++#include <string.h>
++#include "tos.h"
++#include "snd.h"
++#include "xalloc.h"
++
++#ifdef SND_XB_IN
++/* (EPLAY.PRG's: this file built again as sndxb.o for a machine with no
++   Atari sound of its own but the XBIOS's sound calls, a Milan's GSXB
++   (phase 11, step 4); its calls snd_xb_*, snd.c's chosen at its start
++   (snd_xb), the variables snd.c's) */
++#include "sndxb.h"
++#define snd_init snd_xb_init
++#define snd_take snd_xb_take
++#define snd_give snd_xb_give
++#define snd_exit snd_xb_exit
++#define snd_term snd_xb_term
++#define snd_rate_for snd_xb_rate_for
++#define snd_put8_raw snd_xb_put8_raw
++#define snd_open snd_xb_open
++#define snd_dac_volume snd_xb_dac_volume
++#define snd_close snd_xb_close
++#define snd_ring_frames snd_xb_ring_frames
++#define snd_update snd_xb_update
++#define snd_poll snd_xb_poll
++#define snd_played snd_xb_played
++#define snd_written snd_xb_written
++#define snd_room snd_xb_room
++#define snd_ptr snd_xb_ptr
++#define snd_wrote snd_xb_wrote
++#define snd_write snd_xb_write
++#define snd_play snd_xb_play
++#define snd_playing snd_xb_playing
++#define snd_formats snd_xb_formats
++#define snd_rate_list snd_xb_rate_list
++#define snd_open_raw snd_xb_open_raw
++#define snd_raw_ptr snd_xb_raw_ptr
++#define snd_pause snd_xb_pause
++#define snd_resume snd_xb_resume
++#define snd_paused snd_xb_paused
++#define snd_quiet snd_xb_quiet
++#endif
++
++#define OUT_RATE 49170L
++#define PRESCALE 1		/* (Devconnect's: 49,170 Hz at the 25 MHz clock) */
++/* (12 s, not 2: GEM's turns fill it, and a menu held down holds them, the
++   ring then played round again, its old sound heard from 1.5 s on; 12 s,
++   as a file is read ahead, a fault reported 27 Nov 2026. 2.4 MB of ST
++   RAM; the volume is the codec's attenuation, so nothing waits on what is
++   written ahead but a level past its 22.5 dB) */
++#define RING_S 12
++#define RING_MAX (49170L * RING_S)
++
++#ifndef SND_XB_IN
++int snd_adder_adc;
++long snd_ext_rate;
++int snd_dma8, snd_dma8_interp;
++long snd_in_rate, snd_dma8_max;
++int snd_ext_use;
++int snd_ta_busy, snd_ta_stuck;
++long snd_ext_raw, snd_ext_clock;
++int snd_gpio_dir = -1, snd_gpio_data = -1;
++char snd_ext_note[96];
++int snd_fw = 2;
++long snd_underruns, snd_first_under = -1, snd_least_lead = -1;
++int snd_xb_want;
++int snd_fail;
++int snd_raw;
++long snd_silent;
++#endif
++
++static short *ring, *ring_own;	/* (the one that plays: ring_own, or the program's, snd_open_raw) */
++static volatile long ring_n, wpos, written, played;
++static long pos0;
++static int raw;			/* the ring the program's own (snd_open_raw) */		/* played when the DMA last started at the ring's start (snd_resume) */
++static int was_reset;		/* (Sndstatus's reset done, at the first open) */
++static volatile int playing;
++static int locked;
++/* (the tick's count: the 200 Hz clock when it last ran, its remainder;
++   where Buffptr said it plays, a frame of the ring, -1 for no word) */
++static volatile unsigned long hz_last;
++static volatile long hz_acc, hw_p = -1;
++#define HZ200 (*(volatile unsigned long *)0x4baL)
++
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Warray-bounds"	/* (a system variable's fixed address) */
++static long hz_read(void)
++{
++	return (long)HZ200;	/* (supervisor mode: Supexec) */
++}
++#pragma GCC diagnostic pop
++
++/* XBIOS: Setbuffer (131) a word and two longs; Soundcmd (130) three words;
++   the arguments in registers (one addressed by %sp would move as they are
++   pushed) */
++static long xb_wwll(short fn, short a, long b, long c)
++{
++	register long r __asm__("d0");
++	__asm__ volatile("move.l %4,-(%%sp)\n\tmove.l %3,-(%%sp)\n\tmove.w %2,-(%%sp)\n\tmove.w %1,-(%%sp)\n\t"
++			 "trap #14\n\tlea 12(%%sp),%%sp"
++			 : "=r"(r) : "r"(fn), "r"(a), "r"(b), "r"(c) : TRAP_CLOBBER);
++	return r;
++}
++
++static long xb_www(short fn, short a, short b)
++{
++	register long r __asm__("d0");
++	__asm__ volatile("move.w %3,-(%%sp)\n\tmove.w %2,-(%%sp)\n\tmove.w %1,-(%%sp)\n\ttrap #14\n\taddq.l #6,%%sp"
++			 : "=r"(r) : "r"(fn), "r"(a), "r"(b) : TRAP_CLOBBER);
++	return r;
++}
++
++#define x_locksnd()		trap14_w(128)
++#define x_unlocksnd()		trap14_w(129)
++#define x_soundcmd(m, d)	xb_www(130, (m), (d))
++#define x_setbuffer(r, b, e)	xb_wwll(131, (r), (long)(b), (long)(e))
++#define x_setmode(m)		trap14_ww(132, (m))
++#define x_buffoper(m)		trap14_ww(136, (m))
++#define x_sndstatus(m)		trap14_ww(140, (m))
++#define x_buffptr(p)		trap14_wl(141, (long)(p))
++#define x_devconnect(s, d, c, p, h) trap14_w6(139, (s), (d), (c), (p), (h), 0)
++
++int snd_init(const char **why)
++{
++	/* the XBIOS's sound there and free: Locksnd answers 1 */
++	if (x_locksnd() != 1) {
++		*why = "The sound is in use by another program.";
++		snd_fail = SND_FAIL_BUSY;
++		return 0;
++	}
++	x_unlocksnd();
++	return 1;
++}
++
++int snd_take(void)
++{
++	if (locked)
++		return 1;
++	if (x_locksnd() != 1)
++		return 0;
++	locked = 1;
++	return 1;
++}
++
++void snd_give(void)
++{
++	if (!locked)
++		return;
++	x_unlocksnd();
++	locked = 0;
++}
++
++void snd_exit(void)
++{
++	snd_close();
++	snd_give();
++}
++
++/* (supervisor mode, EPlay ending however it ends: term.c) the play off */
++void snd_term(void)
++{
++	if (playing)
++		x_buffoper(0);
++	playing = 0;
++	if (locked) {
++		x_unlocksnd();	/* (a crash too: the sound not left locked) */
++		locked = 0;
++	}
++}
++
++#ifdef SND_XB_IN
++/* (EPLAY.PRG's, the XBIOS's sound alone: a rate of the Falcon's own, as a
++   VGM's chips are made at, played at it, Devconnect's prescale; any other
++   at 49,170 Hz, resampled by play.c. The FireBee's edition keeps 49,170
++   alone, what its tester's FireTOS was heard at) */
++static const long xb_rates[8] = { 49170, 32780, 24585, 19668, 16390, 12292, 9834, 8195 };
++static const short xb_pre[8] = { 1, 2, 3, 4, 5, 7, 9, 11 };
++static long out_rate = OUT_RATE;
++static short out_pre = PRESCALE;
++#undef OUT_RATE
++#define OUT_RATE out_rate
++#undef PRESCALE
++#define PRESCALE out_pre
++#endif
++
++long snd_rate_for(long rate, int *ext)
++{
++	*ext = 0;
++#ifdef SND_XB_IN
++	{
++		int i;
++		for (i = 0; i < 8; i++)
++			if (rate == xb_rates[i])
++				return rate;
++	}
++#endif
++	(void)rate;
++	return 49170L;
++}
++
++long snd_put8_raw(const unsigned char *src, long nin, int bpf, int ol, int orr, unsigned char x)
++{
++	(void)src; (void)bpf; (void)ol; (void)orr; (void)x;
++	return nin;
++}
++
++int snd_open(long rate, int ext)
++{
++	(void)ext;
++#ifdef SND_XB_IN
++	{
++		int i;
++		out_rate = 49170L;
++		out_pre = 1;
++		for (i = 0; i < 8; i++)
++			if (rate == xb_rates[i]) {
++				out_rate = rate;
++				out_pre = xb_pre[i];
++			}
++	}
++#endif
++	if (!ring_own) {
++		short *p = x_alloc(RING_MAX * 4, 0);	/* (ST RAM: where the sound's DMA reads) */
++		if ((long)p <= 0)
++			return 0;
++		ring_own = p;
++	}
++	ring = ring_own;
++	raw = snd_raw = 0;
++	pos0 = 0;
++	ring_n = rate * RING_S;
++	if (ring_n > RING_MAX)
++		ring_n = RING_MAX;
++	memset(ring, 0, (size_t)ring_n * 4);
++	x_buffoper(0);
++	/* (reset: as FBPROBE 2 began each; the first open's alone: a FireBee
++	   tester heard "a little unnecessary beep at automatic transition"
++	   from one file to the next, 17 Nov 2026, and an AC'97 codec's reset
++	   is heard) */
++	if (!was_reset) {
++		x_sndstatus(1);
++		was_reset = 1;
++	}
++	x_setmode(1);			/* 16-bit stereo */
++	x_devconnect(0, 8, 0, PRESCALE, 1);	/* DMA play to the DAC, 25 MHz clock, no handshake */
++	x_setbuffer(0, ring, ring + 2 * ring_n);
++	snd_fw = 2;			/* (EPLAY.PRG's variable too: 16-bit stereo, no tracks) */
++	wpos = written = played = 0;
++	playing = 0;
++	hw_p = -1;
++	snd_underruns = 0;
++	snd_first_under = snd_least_lead = -1;
++	return 1;
++}
++
++void snd_dac_volume(int att, int mute)
++{
++	if (!locked)
++		return;
++	if (att > 15)
++		att = 15;	/* (the codec's most, 22.5 dB: play.c puts the rest on the samples) */
++	x_soundcmd(0, (short)(((mute ? 15 : att) & 15) << 4));	/* LTATTEN */
++	x_soundcmd(1, (short)(((mute ? 15 : att) & 15) << 4));	/* RTATTEN */
++}
++
++void snd_close(void)
++{
++	if (ring && playing)
++		x_buffoper(0);
++	playing = 0;
++}
++
++long snd_ring_frames(void)
++{
++	return ring_n;
++}
++
++/* where it plays now, from Buffptr: -1 if it says nothing to trust */
++static long hw_pos(void)
++{
++	long p[4] = { 0, 0, 0, 0 }, a;
++	if (x_buffptr(p))
++		return -1;
++	a = p[0];
++	if (a < (long)ring || a > (long)(ring + 2 * ring_n))
++		return -1;
++	a = (a - (long)ring) >> 2;
++	return a >= ring_n ? a - ring_n : a;
++}
++
++/* the frames played: the tick's (supervisor mode, by Supexec: no XBIOS),
++   from where Buffptr said the sound plays (snd_poll, just before, in the
++   same GEM turn), the 200 Hz clock counting the rings it went round in a
++   turn held up past a ring; with no word from Buffptr, the clock alone */
++void snd_update(void)
++{
++	unsigned long h;
++	long d, est;
++	if (!playing)
++		return;
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Warray-bounds"	/* (a system variable's fixed address) */
++	h = HZ200;
++#pragma GCC diagnostic pop
++	hz_acc += (long)(h - hz_last) * OUT_RATE;
++	hz_last = h;
++	est = hz_acc / 200;
++	hz_acc -= est * 200;
++	if (hw_p >= 0) {
++		d = hw_p - (played - pos0) % ring_n;
++		if (d < 0)
++			d += ring_n;
++		if (d > ring_n - 512 && est < ring_n / 2)
++			d = 0;		/* (a little behind: still the same place) */
++		while (est - d > ring_n / 2)
++			d += ring_n;	/* (a whole ring went by meanwhile) */
++		hw_p = -1;
++	} else
++		d = est;
++	if (d <= 0)
++		return;
++	if (played + d > written) {
++		if (!snd_underruns++)
++			snd_first_under = played;
++		written = played + d;
++		wpos = (played + d - pos0) % ring_n;	/* (where the DMA is now) */
++	}
++	played += d;
++	if (played > ring_n / 4) {
++		long lead = written - played;
++		if (snd_least_lead < 0 || lead < snd_least_lead)
++			snd_least_lead = lead;
++	}
++}
++
++/* (GEM's turn, before the tick: feed_poll) where the DMA is, from Buffptr */
++void snd_poll(void)
++{
++	hw_p = playing ? hw_pos() : -1;
++}
++
++long snd_played(void)
++{
++	return played;
++}
++
++long snd_written(void)
++{
++	return written;
++}
++
++long snd_room(void)
++{
++	/* (a quarter of the ring kept behind where Buffptr says it plays: how
++	   far ahead of that a FireBee's or a Milan's driver has already read
++	   isn't known, and mxPlay keeps a whole second; the ring still holds
++	   a second and a half ahead) */
++	long r = ring_n - (written - played) - ring_n / 4;
++	return r > 0 ? r : 0;
++}
++
++short *snd_ptr(long *n)
++{
++	*n = ring_n - wpos;
++	return ring + 2 * wpos;
++}
++
++void snd_wrote(long n)
++{
++	wpos += n;
++	if (wpos >= ring_n)
++		wpos -= ring_n;
++	written += n;
++}
++
++void snd_write(const short *frames, long n)
++{
++	while (n > 0) {
++		long k, i;
++		short *p = snd_ptr(&k);
++		if (k > n)
++			k = n;
++		for (i = 0; i < k; i++, p += 2, frames += 2) {
++			p[0] = frames[0];
++			p[1] = frames[1];
++		}
++		snd_wrote(k);
++		n -= k;
++	}
++}
++
++void snd_play(void)
++{
++	if (!playing) {
++		hz_last = (unsigned long)Supexec(hz_read);
++		hz_acc = 0;
++		hw_p = -1;
++		x_buffoper(3);		/* play, looping */
++		playing = 1;
++	}
++}
++
++int snd_playing(void)
++{
++	return playing;
++}
++
++/* ---- the program's own ring (5 Dec 2026, for EVideo; snd.h): 16-bit
++   stereo, the form the XBIOS's sound alone is sure of, at its rates */
++
++#ifdef SND_XB_IN
++#define N_RATES 8
++#define RATES xb_rates
++#else
++static const long one_rate[1] = { 49170 };
++#define N_RATES 1
++#define RATES one_rate
++#endif
++
++int snd_formats(void)
++{
++	return SND_S16_STEREO;
++}
++
++int snd_rate_list(const long **rates)
++{
++	*rates = RATES;
++	return N_RATES;
++}
++
++static long raw_bytes;
++static short *raw_buf;
++static int raw_paused, raw_was_playing;
++static long quiet_w;		/* written when snd_quiet last put silence in */
++static char raw_quiet;
++
++/* (at the open, and at snd_resume) the XBIOS's sound set to play the ring */
++static void raw_hw(void)
++{
++	x_buffoper(0);
++	x_setmode(1);			/* 16-bit stereo */
++	x_devconnect(0, 8, 0, PRESCALE, 1);
++	x_setbuffer(0, ring, ring + 2 * ring_n);
++}
++
++int snd_open_raw(long rate, int form, long frames)
++{
++	int j, ok = 0;
++	for (j = 0; j < N_RATES; j++)
++		if (RATES[j] == rate)
++			ok = 1;
++	if (!ok || form != SND_S16_STEREO || frames < 256)
++		return 0;
++	if (raw_bytes < frames * 4) {
++		short *p;
++		if (raw_buf)
++			Mfree(raw_buf);
++		raw_buf = 0;
++		raw_bytes = 0;
++		p = x_alloc(frames * 4, 0);	/* (ST RAM) */
++		if ((long)p <= 0)
++			return 0;
++		raw_buf = p;
++		raw_bytes = frames * 4;
++	}
++	snd_close();
++#ifdef SND_XB_IN
++	out_rate = rate;
++	out_pre = 1;
++	for (j = 0; j < N_RATES; j++)
++		if (xb_rates[j] == rate)
++			out_pre = xb_pre[j];
++#endif
++	if (!was_reset) {
++		x_sndstatus(1);
++		was_reset = 1;
++	}
++	ring = raw_buf;
++	ring_n = frames;
++	memset(ring, 0, (size_t)frames * 4);
++	raw_hw();
++	raw = snd_raw = 1;
++	snd_fw = 2;
++	wpos = written = played = pos0 = 0;
++	playing = 0;
++	hw_p = -1;
++	raw_paused = 0;
++	raw_quiet = 0;
++	snd_silent = 0;
++	snd_underruns = 0;
++	snd_first_under = snd_least_lead = -1;
++	return 1;
++}
++
++void *snd_raw_ptr(long *n)
++{
++	*n = ring_n - wpos;
++	return ring + 2 * wpos;
++}
++
++static void ring_rev(unsigned char *a, unsigned char *b)
++{
++	while (a < --b) {
++		unsigned char t = *a;
++		*a++ = *b;
++		*b = t;
++	}
++}
++
++void snd_pause(void)
++{
++	long k;
++	if (!raw || raw_paused)
++		return;
++	raw_was_playing = playing;
++	if (playing) {
++		snd_poll();		/* (Buffptr's word, then the count up to it) */
++		Supexec((long (*)(void))snd_update);
++		x_buffoper(0);
++		playing = 0;
++		/* (what it plays next first in the ring: the DMA starts there) */
++		k = (played - pos0) % ring_n;
++		if (k > 0) {
++			unsigned char *p = (unsigned char *)ring;
++			ring_rev(p, p + 4 * k);
++			ring_rev(p + 4 * k, p + 4 * ring_n);
++			ring_rev(p, p + 4 * ring_n);
++		}
++		wpos -= k;
++		if (wpos < 0)
++			wpos += ring_n;
++		pos0 = played;
++	}
++	raw_paused = 1;
++	snd_give();
++}
++
++int snd_resume(void)
++{
++	if (!raw || !raw_paused)
++		return 1;
++	if (!snd_take())
++		return 0;
++	raw_hw();
++	raw_paused = 0;
++	if (raw_was_playing)
++		snd_play();
++	return 1;
++}
++
++int snd_paused(void)
++{
++	return raw_paused;
++}
++
++void snd_quiet(long lead)
++{
++	long k, room;
++	if (!raw)
++		return;
++	if (raw_quiet && written != quiet_w)
++		raw_quiet = 0;		/* (the program wrote since: that stretch over) */
++	room = lead - (written - played);
++	if (room <= 0)
++		return;
++	if (!raw_quiet) {
++		raw_quiet = 1;
++		if (!snd_underruns++)
++			snd_first_under = played;
++	}
++	if (room > snd_room())
++		room = snd_room();
++	while (room > 0) {
++		k = ring_n - wpos;
++		if (k > room)
++			k = room;
++		memset(ring + 2 * wpos, 0, (size_t)k * 4);
++		wpos += k;
++		if (wpos >= ring_n)
++			wpos -= ring_n;
++		written += k;
++		snd_silent += k;
++		room -= k;
++	}
++	quiet_w = written;
++}
+diff --git a/atari/sndroute.h b/atari/sndroute.h
+new file mode 100644
+index 0000000..186ab48
+--- /dev/null
++++ b/atari/sndroute.h
+@@ -0,0 +1,58 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * sndroute.h - where the matrix sends the sound: the Falcon's own output
++ * (the codec, DAC) or the DSP port alone (EXTOUT).
++ *
++ * The codec runs on the clock the matrix gives it. On the Falcon's own
++ * clock it plays the sound; on the FDI's clock (44.1 or 48 kHz from its
++ * receiver) it plays white noise (0.9, an MP3; 3 Dec 2026, a WAV or AIFF
++ * played by the DMA at its own rate). So with the FDI's driver there the
++ * port alone takes a sound on the external clock, whichever way it is
++ * played; an external clock with no FDI's driver (a clock alone, such as
++ * Cubase Audio's CAC: nothing digital to take the port's sound) the codec
++ * too, as Cubase Audio plays there.
++ */
++#ifndef SNDROUTE_H
++#define SNDROUTE_H
++
++/* 1 when the codec takes the sound: ext, the external clock; fdi, the FDI's driver answers */
++static inline int snd_to_dac(int ext, int fdi)
++{
++	return !ext || !fdi;
++}
++
++/* the matrix's numbers (XBIOS Devconnect) */
++#define SR_ADC 3		/* a source: the codec's own input */
++#define SR_EXTOUT 4		/* destinations */
++#define SR_DAC 8
++#define SR_CLK25M 0
++#define SR_CLKEXT 1
++
++/* the includer's: Devconnect(src, dst, clk, pre, NO_SHAKE); the codec's
++   adder told to take nothing (away 1) or as the volume has it (0) */
++static void sr_connect(int src, int dst, int clk, int pre);
++static void sr_dac_away(int away);
++
++/*
++ * The sound from src (the DMA or the DSP) to the matrix. The matrix keeps
++ * each destination's source until a Devconnect names that destination:
++ * src sent to the port alone left the codec taking what it took before,
++ * the DMA or the DSP of an earlier play on the Falcon's clock, now on the
++ * FDI's, and the Falcon's analogue output gave noise still (1.69, 4 Dec
++ * 2026). So where the codec can't take the sound it is given the ADC, on
++ * the Falcon's own clock, and its adder takes nothing: silent.
++ */
++static inline void snd_route(int src, int ext, int fdi, int pre)
++{
++	if (snd_to_dac(ext, fdi)) {
++		sr_connect(src, SR_DAC | SR_EXTOUT, ext ? SR_CLKEXT : SR_CLK25M, pre);
++		sr_dac_away(0);
++	} else {
++		sr_connect(SR_ADC, SR_DAC, SR_CLK25M, 1);
++		sr_dac_away(1);
++		sr_connect(src, SR_EXTOUT, SR_CLKEXT, pre);
++	}
++}
++
++#endif
+diff --git a/atari/sndxb.h b/atari/sndxb.h
+new file mode 100644
+index 0000000..8d36734
+--- /dev/null
++++ b/atari/sndxb.h
+@@ -0,0 +1,42 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * sndxb.h - snd.h's calls over the XBIOS's sound calls alone, in the Atari
++ * program (sndfb.c built again as sndxb.o, with SND_XB_IN), for a machine with
++ * no Atari sound hardware but those calls (a Milan's GSXB): snd.c gives
++ * each call to these when snd_xb is set, at its start.
++ */
++#ifndef SNDXB_H
++#define SNDXB_H
++
++int snd_xb_init(const char **why);
++int snd_xb_take(void);
++void snd_xb_give(void);
++void snd_xb_exit(void);
++void snd_xb_term(void);
++long snd_xb_rate_for(long rate, int *ext);
++long snd_xb_put8_raw(const unsigned char *src, long nin, int bpf, int ol, int orr, unsigned char x);
++int snd_xb_open(long rate, int ext);
++void snd_xb_dac_volume(int att, int mute);
++void snd_xb_close(void);
++long snd_xb_ring_frames(void);
++void snd_xb_update(void);
++void snd_xb_poll(void);
++long snd_xb_played(void);
++long snd_xb_written(void);
++long snd_xb_room(void);
++short *snd_xb_ptr(long *n);
++void snd_xb_wrote(long n);
++void snd_xb_write(const short *frames, long n);
++void snd_xb_play(void);
++int snd_xb_playing(void);
++int snd_xb_formats(void);
++int snd_xb_rate_list(const long **rates);
++int snd_xb_open_raw(long rate, int form, long frames);
++void *snd_xb_raw_ptr(long *n);
++void snd_xb_pause(void);
++int snd_xb_resume(void);
++int snd_xb_paused(void);
++void snd_xb_quiet(long lead);
++
++#endif
+diff --git a/atari/xalloc.h b/atari/xalloc.h
+new file mode 100644
+index 0000000..a38b867
+--- /dev/null
++++ b/atari/xalloc.h
+@@ -0,0 +1,24 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * xalloc.h - Mxalloc where GEMDOS has it, Malloc where it hasn't: TOS 1.x
++ * (an ST's 1.04, an STE's 1.62) answers Mxalloc with EINVFN (-32), and
++ * EPlay 1.38 and before took that for no memory at all on a real STE ("the
++ * list full at 0 files"; EmuTOS has Mxalloc, so the rigs never saw it until
++ * they ran on the owner's TOS 1.62, 15 Nov 2026). There all RAM is ST RAM: mode
++ * 0 and 3 are Malloc's; mode 1 (TT RAM alone) has none.
++ */
++#ifndef XALLOC_H
++#define XALLOC_H
++
++#include "tos.h"
++
++static inline void *x_alloc(long n, int mode)
++{
++	void *p = Mxalloc(n, mode);
++	if ((long)p == -32)
++		p = (mode & 3) == 1 ? 0 : Malloc(n);
++	return p;
++}
++
++#endif
+diff --git a/atari/ym.c b/atari/ym.c
+new file mode 100644
+index 0000000..12df571
+--- /dev/null
++++ b/atari/ym.c
+@@ -0,0 +1,127 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * ym.c - the Atari's YM2149 for a VGM file (ym.h). The chip at $FF8800
++ * (the register chosen, and read) and $FF8802 (written); each write with
++ * the processor's interrupts off, so that nothing else's choice of
++ * register comes between.
++ */
++#include "tos.h"
++#include "hotcode.h"
++#include "ym.h"
++#include "snd.h"
++
++#pragma GCC diagnostic ignored "-Warray-bounds"	/* fixed hardware addresses */
++
++#define PSG_SEL (*(volatile unsigned char *)0xffff8800L)
++#define PSG_WR (*(volatile unsigned char *)0xffff8802L)
++#define CONTERM (*(volatile unsigned char *)0x484L)
++
++#define Soundcmd(m, d) trap14_w6(130, (m), (d), 0, 0, 0, 0)
++#define ADDERIN 4
++#define ADCINPUT 5
++
++static unsigned char ports;		/* register 7's bits 6 and 7, as found */
++static unsigned char conterm_was;
++static short adder_was = -1, adc_was = -1;
++static int on;
++
++static unsigned short sr_off(void)
++{
++	unsigned short sr;
++	__asm__ volatile("move.w %%sr,%0\n\tori.w #0x0700,%%sr" : "=d"(sr) : : "cc");
++	return sr;
++}
++
++static void sr_back(unsigned short sr)
++{
++	__asm__ volatile("move.w %0,%%sr" : : "d"(sr) : "cc");
++}
++
++HOT_CODE("60ym_write")
++void ym_write(int reg, int val)
++{
++	unsigned short sr;
++	if (reg < 0 || reg > 13)
++		return;
++	if (reg == 7)
++		val = (val & 0x3f) | ports;
++	sr = sr_off();
++	PSG_SEL = (unsigned char)reg;
++	PSG_WR = (unsigned char)val;
++	sr_back(sr);
++}
++
++static long quiet(void)
++{
++	int r;
++	for (r = 8; r <= 10; r++)
++		ym_write(r, 0);
++	ym_write(7, 0x3f);
++	return 0;
++}
++
++static long begin(void)
++{
++	unsigned short sr = sr_off();
++	PSG_SEL = 7;
++	ports = PSG_SEL & 0xc0;
++	sr_back(sr);
++	conterm_was = CONTERM;
++	CONTERM = conterm_was & ~5;	/* (the key click and the bell off) */
++	quiet();
++	on = 1;
++	return 0;
++}
++
++static long end(void)
++{
++	quiet();
++	if (on)
++		CONTERM = (CONTERM & ~5) | (conterm_was & 5);
++	on = 0;
++	return 0;
++}
++
++static int falcon(void)
++{
++	long m = get_cookie(0x5F4D4348L);	/* _MCH */
++	return (m >> 16) == 3;
++}
++
++void ym_begin(void)
++{
++	Supexec(begin);
++	if (falcon()) {
++		/* the PSG heard through the codec: its ADC input both sides,
++		   added to the DAC's (the matrix's sound kept) */
++		adc_was = (short)(Soundcmd(ADCINPUT, -1) & 3);
++		adder_was = (short)(Soundcmd(ADDERIN, -1) & 3);
++		Soundcmd(ADCINPUT, 3);
++		Soundcmd(ADDERIN, 1 | (adder_was & 2));
++		snd_adder_adc = 1;
++		snd_dac_back();	/* (after a play on the FDI's clock: the adder its own again, 4 Dec 2026) */
++	}
++}
++
++void ym_silence(void)
++{
++	Supexec(quiet);
++}
++
++void ym_end(void)
++{
++	Supexec(end);
++	if (adc_was >= 0) {
++		Soundcmd(ADCINPUT, adc_was);
++		Soundcmd(ADDERIN, adder_was);
++		adc_was = adder_was = -1;
++	}
++	snd_adder_adc = 0;
++}
++
++void ym_term(void)
++{
++	if (on)
++		end();
++}
+diff --git a/atari/ym.h b/atari/ym.h
+new file mode 100644
+index 0000000..e9865a4
+--- /dev/null
++++ b/atari/ym.h
+@@ -0,0 +1,21 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * ym.h - the Atari's own YM2149 for a VGM file (phase 9): its registers 0
++ * to 13 written from the tick (feed.h), register 7's I/O bits (the
++ * floppy's and the printer's ports) kept as the machine has them, and 14
++ * and 15 never touched. While it plays the keyboard's click and the bell
++ * are off (TOS sounds them on the same chip), and on a Falcon the chip is
++ * heard through the codec (its ADC input set to the PSG, added to the
++ * DAC's output); all put back as they were at the end.
++ */
++#ifndef YM_H
++#define YM_H
++
++void ym_begin(void);		/* (from GEM) the chip silent, ready */
++void ym_write(int reg, int val);	/* (from the tick, in supervisor mode) */
++void ym_silence(void);		/* (from GEM) the volumes 0, the tones off */
++void ym_end(void);		/* (from GEM) silent, the machine's own again */
++void ym_term(void);		/* (supervisor: term.c) silent, however EPlay ends */
++
++#endif
+diff --git a/tests/snd/.gitignore b/tests/snd/.gitignore
+new file mode 100644
+index 0000000..567609b
+--- /dev/null
++++ b/tests/snd/.gitignore
+@@ -0,0 +1 @@
++build/
+diff --git a/tests/snd/Makefile b/tests/snd/Makefile
+new file mode 100644
+index 0000000..75b5762
+--- /dev/null
++++ b/tests/snd/Makefile
+@@ -0,0 +1,56 @@
++# SPDX-License-Identifier: GPL-2.0-or-later
++# Copyright (C) 2026 AERA | Erez Yaary
++# atari/sndroute.h's routing against a model of the Falcon's matrix;
++# snd_open_raw's ring turned at a pause and its silence (test_raw.c); and
++# every Devconnect in atari/snd.c that names the codec on the external
++# clock through it: make test. A program with its own work at the matrix
++# runs route.py on its file as well (EPlay: route.py --plays 2
++# common/atari/snd.c atari/snddsp.c)
++B := build
++$(B)/test_route: test_route.c ../../atari/sndroute.h | $(B)
++	cc -O2 -Wall -Wextra -fsanitize=address,undefined -I../../atari -o $@ test_route.c
++$(B)/raw.c: ../../atari/snd.c | $(B)
++	sed -n -e '/^static void ring_rev(/,/^}/p' -e '/^static void ring_turn(/,/^}/p' \
++		-e '/^void snd_quiet(/,/^}/p' $< > $@
++$(B)/test_raw: test_raw.c $(B)/raw.c
++	cc -O2 -Wall -Wextra -fsanitize=address,undefined -o $@ test_raw.c
++$(B):
++	mkdir -p $@
++test: $(B)/test_route $(B)/test_raw
++	./$(B)/test_route
++	./$(B)/test_raw
++	python3 route.py ../../atari/snd.c
++clean:
++	rm -rf $(B)
++.PHONY: test clean
++
++# RAWT.PRG, snd_open_raw on the machine: make prg, then python3 run.py
++# (an STE with TOS 1.62 and a Falcon with TOS 4.04, machines.py's)
++CROSS   ?= m68k-linux-gnu-
++GCCINC  := $(shell $(CROSS)gcc -print-file-name=include 2>/dev/null)
++A       := ../../atari
++TCFLAGS := -m68000 -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-pic -fno-pie \
++           -fno-tree-loop-distribute-patterns -fno-store-merging -fdisable-tree-bswap -fno-asynchronous-unwind-tables \
++           -Wall -nostdinc -isystem $(GCCINC) -I$(A)/include -I$(A) -I../../src
++TLDFLAGS := -m68000 -nostdlib -static -no-pie -Wl,--emit-relocs -Wl,-T,$(A)/link.ld \
++            -Wl,--build-id=none -Wl,-z,noexecstack -Wl,--no-warn-rwx-segments
++T       := $(B)/atari
++TWARN   := -Wextra -Wno-unused-parameter -Werror
++prg: $(T)/RAWT.PRG
++$(T)/RAWT.PRG: $(T)/rawt.elf ../../tools/elf2tos.py
++	python3 ../../tools/elf2tos.py $< $@
++$(T)/rawt.elf: $(T)/crt0.o $(T)/rawtest.o $(T)/snd.o $(T)/sndxb.o $(T)/tos.o $(T)/libc.o $(T)/nf.o
++	$(CROSS)gcc $(TLDFLAGS) -o $@ $^ -lgcc
++$(T)/rawtest.o: rawtest.c $(A)/snd.h | $(T)
++	$(CROSS)gcc $(TCFLAGS) $(TWARN) -c -o $@ $<
++$(T)/sndxb.o: $(A)/sndfb.c $(A)/snd.h | $(T)
++	$(CROSS)gcc $(TCFLAGS) $(TWARN) -DSND_XB_IN -c -o $@ $<
++$(T)/snd.o: $(A)/snd.c $(A)/snd.h | $(T)
++	$(CROSS)gcc $(TCFLAGS) $(TWARN) -c -o $@ $<
++$(T)/%.o: $(A)/%.c | $(T)
++	$(CROSS)gcc $(TCFLAGS) -c -o $@ $<
++$(T)/%.o: $(A)/%.S | $(T)
++	$(CROSS)gcc -m68000 -c -o $@ $<
++$(T):
++	mkdir -p $@
++.PHONY: prg
+diff --git a/tests/snd/rawtest.c b/tests/snd/rawtest.c
+new file mode 100644
+index 0000000..1361bf4
+--- /dev/null
++++ b/tests/snd/rawtest.c
+@@ -0,0 +1,218 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * rawtest.c - RAWT.PRG, a program's own ring (snd_open_raw) on the
++ * machine: run from C:\AUTO by run.py, its findings on the emulator's
++ * console (NatFeats). Each form the machine takes, at one of its rates:
++ * frames numbered as written (a sample the frame's number, as 16 or 8
++ * bits), so that what the DMA reads at its place says which frame it
++ * plays; that must be the counter's (snd_played), within a few frames,
++ * before a pause, after the resume (the ring turned) and on. The counter
++ * keeps to the rate and stands still while paused, and the sound system
++ * is free then (Locksnd answers another program); with nothing written,
++ * snd_quiet's silence is what plays, one underrun.
++ */
++#include <stdio.h>
++#include <string.h>
++#include "tos.h"
++#include "snd.h"
++#include "sndcall.h"
++
++static char line[220];
++static int fails;
++
++static void say(const char *s)
++{
++	nf_debug(s);
++	nf_debug("\n");
++}
++
++static void check(int ok, const char *what)
++{
++	snprintf(line, sizeof(line), "RAWT %s %s", ok ? "ok  " : "FAIL", what);
++	say(line);
++	fails += !ok;
++}
++
++static long dma_addr;
++static long read_dma(void)
++{
++	volatile unsigned char *c = (volatile unsigned char *)0xffff8909L;
++	snd_update();
++	dma_addr = (long)c[0] << 16 | (long)c[2] << 8 | c[4];
++	return 0;
++}
++
++static int form_sh(int form)
++{
++	return form == SND_S16_STEREO ? 2 : form == SND_S8_STEREO ? 1 : 0;
++}
++
++static unsigned char *ring_at;	/* the ring's start, from the first snd_raw_ptr */
++static long wf;			/* frames written */
++
++static void fill(int form)
++{
++	long room = snd_room(), n, i;
++	int sh = form_sh(form);
++	while (room > 0) {
++		unsigned char *p = snd_raw_ptr(&n);
++		if (n > room)
++			n = room;
++		for (i = 0; i < n; i++, wf++) {
++			if (sh == 2) {
++				p[0] = p[2] = (unsigned char)(wf >> 8);
++				p[1] = p[3] = (unsigned char)wf;
++				p += 4;
++			} else if (sh == 1) {
++				p[0] = (unsigned char)(wf >> 8);	/* (the number in 16 bits) */
++				p[1] = (unsigned char)wf;
++				p += 2;
++			} else
++				*p++ = (unsigned char)wf;
++		}
++		snd_wrote(n);
++		room -= n;
++	}
++}
++
++/* the frame number the DMA reads now, less the counter's: 0 when they agree */
++static long lag(int form, long ring_n)
++{
++	int sh = form_sh(form);
++	long off, pl;
++	Supexec(read_dma);
++	pl = snd_played();
++	off = (dma_addr - (long)ring_at) >> sh;
++	if (off < 0 || off >= ring_n)
++		return 99999;
++	{
++		unsigned char *q = ring_at + (off << sh);
++		if (sh >= 1)
++			return (short)((q[0] << 8 | q[1]) - (pl & 0xffff));
++		return (signed char)(q[0] - (unsigned char)pl);
++	}
++}
++
++static long n_read, n_off, last_lag;	/* (readings, those over tol frames out, the last) */
++/* (how far the count may be from the DMA's register: a few frames; the
++   XBIOS's sound alone counts by the 200 Hz clock between Buffptr's words,
++   so a tick's frames there, sndfb.c) */
++static long tol;
++
++static void wait_ticks(long n, int form, long ring_n, int writing, long *worst)
++{
++	u32 t0 = tos_hz200();
++	while ((long)(tos_hz200() - t0) < n) {
++		long l;
++		if (snd_xb)
++			snd_poll();	/* (the XBIOS's sound alone: Buffptr, as a GEM turn asks it) */
++		Supexec(read_dma);
++		if (writing == 1)
++			fill(form);
++		else if (writing == 2)
++			snd_quiet(ring_n / 4);
++		if (worst) {
++			l = lag(form, ring_n);
++			last_lag = l;
++			if (l < 0)
++				l = -l;
++			n_read++;
++			if (l > tol)
++				n_off++;
++			if (l > *worst)
++				*worst = l;
++		}
++	}
++}
++
++static void one(long rate, int form, const char *name)
++{
++	long ring_n = rate / 4, worst = 0, p0, p1, n;
++	char what[120];
++	u32 t0;
++	wf = 0;
++	tol = snd_xb ? rate / 200 + 64 : 16;
++	if (!snd_take()) {
++		check(0, "the sound taken");
++		return;
++	}
++	if (!snd_open_raw(rate, form, ring_n)) {
++		snprintf(what, sizeof(what), "%s at %ld Hz opened", name, rate);
++		check(0, what);
++		return;
++	}
++	ring_at = snd_raw_ptr(&n);
++	fill(form);
++	snd_play();
++	t0 = tos_hz200();
++	n_read = n_off = 0;
++	wait_ticks(200, form, ring_n, 1, &worst);
++	p0 = snd_played();
++	snprintf(what, sizeof(what), "%s at %ld Hz: %ld frames in %ld ticks; the DMA's frame at the count, %ld of %ld readings over %ld out (the most %ld, the last %ld)",
++		 name, rate, p0, (long)(tos_hz200() - t0), n_off, n_read, tol, worst, last_lag);
++	check(p0 > rate * 9 / 10 && p0 < rate * 11 / 10 && n_off * 50 <= n_read && last_lag >= -tol && last_lag <= tol, what);
++	snd_pause();
++	p0 = snd_played();
++	n = 1;
++	if (!snd_dma8) {		/* (the Falcon's: the TT's and STE's have no lock) */
++		n = Locksnd();
++		if (n == 1)
++			Unlocksnd();
++	}
++	wait_ticks(100, form, ring_n, 0, 0);
++	p1 = snd_played();
++	snprintf(what, sizeof(what), "%s paused: the count still (%ld, %ld), the sound free (Locksnd %ld)", name, p0,
++		 p1, n);
++	check(p0 == p1 && snd_paused() && n == 1, what);
++	check(snd_resume() == 1, "resumed");
++	worst = 0;
++	n_read = n_off = 0;
++	wait_ticks(200, form, ring_n, 1, &worst);
++	p1 = snd_played();
++	snprintf(what, sizeof(what), "%s after the resume: %ld frames on; the DMA's frame at the count, %ld of %ld readings over %ld out (the most %ld, the last %ld)",
++		 name, p1 - p0, n_off, n_read, tol, worst, last_lag);
++	check(p1 - p0 > rate * 9 / 10 && p1 - p0 < rate * 11 / 10 && n_off * 50 <= n_read && last_lag >= -tol && last_lag <= tol, what);
++	wait_ticks(200, form, ring_n, 2, 0);
++	{
++		int sh = form_sh(form);
++		unsigned char *q;
++		long off;
++		Supexec(read_dma);
++		off = (dma_addr - (long)ring_at) >> sh;
++		q = ring_at + (off << sh);
++		snprintf(what, sizeof(what), "%s, nothing written: %ld underrun, %ld frames of silence, it plays %d",
++			 name, snd_underruns, snd_silent, q[0]);
++		check(snd_underruns == 1 && snd_silent > rate / 2 && q[0] == 0 && snd_played() - p1 > rate * 9 / 10, what);
++	}
++	snd_close();
++	snd_give();
++}
++
++int main(void)
++{
++	const char *why = "";
++	const long *r;
++	int n, f;
++	nf_on = 1;
++	if (!snd_init(&why)) {
++		check(0, why);
++		say("RAWT done");
++		return 1;
++	}
++	n = snd_rate_list(&r);
++	f = snd_formats();
++	snprintf(line, sizeof(line), "RAWT forms $%x, %d rates from %ld to %ld Hz%s", f, n, r[0], r[n - 1],
++		 snd_xb ? " (the XBIOS's sound alone)" : snd_dma8 ? " (the 8-bit DMA)" : "");
++	say(line);
++	if (f & SND_S16_STEREO)
++		one(r[0], SND_S16_STEREO, "16-bit stereo");
++	if (f & SND_S8_STEREO)
++		one(r[n > 1], SND_S8_STEREO, "8-bit stereo");
++	if (f & SND_S8_MONO)
++		one(r[n > 1], SND_S8_MONO, "8-bit mono");
++	snd_exit();
++	snprintf(line, sizeof(line), "RAWT done: %d failed", fails);
++	say(line);
++	return 0;
++}
+diff --git a/tests/snd/route.py b/tests/snd/route.py
+new file mode 100644
+index 0000000..7b3a646
+--- /dev/null
++++ b/tests/snd/route.py
+@@ -0,0 +1,48 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-2.0-or-later
++# Copyright (C) 2026 AERA | Erez Yaary
++"""Every Devconnect in the files named (atari/snd.c, and a program's own
++work at the matrix: EPlay's snddsp.c) that can play on the external clock
++and names the codec (DAC) goes through snd_to_dac (atari/sndroute.h), but
++for the two that are not the music: the external clock's measure (its
++codec's adder off) and an FDI's lines set as Cubase Audio sets them. A WAV
++or AIFF the DMA played on the FDI's clock went to the codec as well (EPlay
++1.69), and the Falcon's analogue output gave digital noise.
++
++route.py [--plays N] FILE...: at least N plays through snd_route (1): the
++DMA's in snd.c, a program's DSP through snd_connect."""
++import re
++import sys
++
++args_in = sys.argv[1:]
++need = 1
++if args_in[:1] == ["--plays"]:
++    need = int(args_in[1])
++    args_in = args_in[2:]
++files = args_in or ["atari/snd.c"]
++bad = 0
++n = 0
++for fn in files:
++    src = open(fn).read()
++    n += src.count("snd_route(DMAPLAY,") + src.count("snd_connect(DSPXMIT,")
++    for m in re.finditer(r"Devconnect\(([^;]*)\);", src):
++        args = m.group(1)
++        line = "%s:%d" % (fn, src.count("\n", 0, m.start()) + 1)
++        if "DAC" not in args or ("ext" not in args and "CLKEXT" not in args):
++            continue
++        if "snd_to_dac(" in args:
++            print("ok    %s: through snd_to_dac" % line)
++        elif "feed == 2" in args:
++            print("ok    %s: the external clock's measure (the codec's adder off)" % line)
++        elif args.startswith("DSPXMIT, DAC | EXTOUT, CLKEXT, 1,"):
++            print("ok    %s: the FDI's lines set, as Cubase Audio does" % line)
++        else:
++            print("FAIL  %s: the codec on the external clock: %s" % (line, args))
++            bad += 1
++if n < need:
++    print("FAIL  %d plays through snd_route, not %d" % (n, need))
++    bad += 1
++else:
++    print("ok    %d plays through snd_route (the DAC given the ADC, its adder off, on the port alone)" % n)
++print("route: %s" % ("%d failed" % bad if bad else "all passed"))
++sys.exit(1 if bad else 0)
+diff --git a/tests/snd/run.py b/tests/snd/run.py
+new file mode 100644
+index 0000000..6b169dc
+--- /dev/null
++++ b/tests/snd/run.py
+@@ -0,0 +1,70 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-2.0-or-later
++# Copyright (C) 2026 AERA | Erez Yaary
++"""snd_open_raw on the machine: RAWT.PRG (rawtest.c) from C:\\AUTO on each
++machine named (machines.py's; an STE, a TT, a Falcon and the FireBee
++stand-in, the XBIOS's sound alone, by default), its
++findings from the emulator's console. Passes when every line it writes
++is "ok" and it gets to its end.
++
++    make prg && python3 run.py [WORK] [MACHINE ...]
++"""
++import os
++import shutil
++import subprocess
++import sys
++import time
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
++import machines  # noqa: E402
++
++prg = os.path.join(HERE, "build", "atari", "RAWT.PRG")
++
++
++def run(work, spec):
++    hd = os.path.join(work, spec.replace(":", "-"))
++    shutil.rmtree(hd, ignore_errors=True)
++    os.makedirs(os.path.join(hd, "AUTO"))
++    shutil.copy(prg, os.path.join(hd, "AUTO", "RAWT.PRG"))
++    m = machines.Machine(spec, hd)
++    args = ["hatari"] + m.args() + ["--natfeats", "yes", "--fast-forward", "no", "--sound", "44100",
++                                    "--confirm-quit", "no", "--statusbar", "no", "--log-level", "fatal"]
++    env = dict(m.env(), SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
++    h = subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
++                         errors="replace")
++    lines = []
++    t_end = time.time() + 240
++    try:
++        for l in h.stdout:
++            if l.startswith("RAWT"):
++                lines.append(l.rstrip())
++                print("   ", l.rstrip(), flush=True)
++                if l.startswith("RAWT done"):
++                    break
++            if time.time() > t_end:
++                break
++    finally:
++        h.kill()
++        h.wait()
++    return m.describe(), lines
++
++
++def main():
++    a = sys.argv[1:]
++    work = os.path.abspath(a.pop(0) if a and not a[0][0].isupper() else os.path.join(HERE, "build", "work"))
++    failed = 0
++    for spec in a or ["STE", "TT", "Falcon", "FireBee"]:
++        what, lines = run(work, spec)
++        done = any(l.startswith("RAWT done: 0 failed") for l in lines)
++        bad = [l for l in lines if "FAIL" in l]
++        ok = done and not bad
++        print("%s %s: %d checks%s" % ("ok  " if ok else "FAIL", what, sum(1 for l in lines if " ok " in l),
++                                       "" if done else ", no end"), flush=True)
++        failed += not ok
++    print("%d failed" % failed if failed else "all passed")
++    sys.exit(1 if failed else 0)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tests/snd/test_raw.c b/tests/snd/test_raw.c
+new file mode 100644
+index 0000000..f75eb1d
+--- /dev/null
++++ b/tests/snd/test_raw.c
+@@ -0,0 +1,123 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * test_raw.c - a program's own ring (atari/snd.c's snd_open_raw): its
++ * pause turns the ring so that the DMA, which starts again at the ring's
++ * start, plays on from the frame it stopped at, nothing written lost or
++ * played twice; and snd_quiet puts silence ahead of the DMA where the
++ * program falls behind, a stretch counted once, its frames in snd_silent.
++ * snd.c's own ring_rev, ring_turn and snd_quiet (build/raw.c, cut out of
++ * it by the Makefile) against a model of the ring and the DMA.
++ */
++#include <stdio.h>
++#include <string.h>
++
++#define XBV(c) do { } while (0)
++static long wpos, written, played, ring_n, room_guard;
++static int fw_shift, snd_raw;
++static char raw_quiet;
++static long quiet_w;
++static void *raw_buf;
++static long snd_underruns, snd_first_under = -1, snd_silent;
++#include "build/raw.c"
++
++static int fails;
++static void check(int ok, const char *what)
++{
++	printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
++	fails += !ok;
++}
++
++#define N 1000
++static unsigned char buf[N * 4];
++
++/* frames numbered as written (a frame's bytes the number's), the DMA
++   reading from index p; pause at p, the ring turned: the DMA from 0 then
++   reads the same frames on, for every frame size and place */
++static void pause_case(int sh, long p, long lead)
++{
++	long i, k, n = N, start = 0, w;
++	int fb = 1 << sh, ok = 1;
++	char what[96];
++	/* frames start..start+n-1 written over the ring, frame f at f % n */
++	start = 5000 + p;		/* (the frame at index p: what plays next) */
++	for (i = 0; i < n; i++) {
++		long f = start - p + i;	/* (index i's frame, i >= p: those to play) */
++		if (i < p)
++			f += n;		/* (behind the DMA: written ahead, wrapped round) */
++		memset(buf + i * fb, (int)(f & 0xff), (size_t)fb);
++		if (fb > 1)
++			buf[i * fb] = (unsigned char)(f >> 8);
++	}
++	w = (p + lead) % n;		/* the next frame to write */
++	ring_turn(buf, n << sh, p << sh);
++	k = w - p;
++	if (k < 0)
++		k += n;
++	for (i = 0; i < n; i++) {
++		long f = start + i;
++		if (buf[i * fb + (fb > 1)] != (unsigned char)(f & 0xff) ||
++		    (fb > 1 && buf[i * fb] != (unsigned char)(f >> 8)))
++			ok = 0;
++	}
++	snprintf(what, sizeof(what), "pause at %ld of %d, %d bytes a frame: plays on in order, write at %ld", p, N,
++		 fb, k);
++	check(ok && k == lead % n, what);
++}
++
++int main(void)
++{
++	int sh;
++	long ps[] = { 0, 1, 2, 499, 500, 998, 999 };
++	unsigned i;
++	for (sh = 0; sh <= 2; sh++)
++		for (i = 0; i < sizeof(ps) / sizeof(ps[0]); i++)
++			pause_case(sh, ps[i], 300);
++
++	/* snd_quiet: a ring of 1000 frames, 4 bytes a frame, the guard 125 */
++	memset(buf, 0x55, sizeof(buf));
++	raw_buf = buf;
++	ring_n = N;
++	fw_shift = 2;
++	room_guard = N / 8;
++	snd_raw = 1;
++	wpos = 900;
++	written = 900;
++	played = 850;			/* 50 ahead */
++	snd_quiet(40);
++	check(written == 900 && !snd_underruns && !snd_silent, "40 asked, 50 ahead: nothing put in");
++	snd_quiet(200);
++	check(written == 1050 && wpos == 50 && snd_silent == 150 && snd_underruns == 1 && snd_first_under == 850,
++	      "200 asked, 50 ahead: 150 frames of silence across the ring's end, one underrun");
++	{
++		int z = 1;
++		long j;
++		for (j = 900 * 4; j < N * 4; j++)
++			z &= buf[j] == 0;
++		for (j = 0; j < 50 * 4; j++)
++			z &= buf[j] == 0;
++		check(z && buf[50 * 4] == 0x55 && buf[899 * 4 + 3] == 0x55, "the silence where it was put, nothing else");
++	}
++	snd_quiet(200);
++	check(snd_underruns == 1 && snd_silent == 150, "again before the DMA moved: nothing, the same stretch");
++	played = 1000;
++	snd_quiet(200);
++	check(snd_underruns == 1 && snd_silent == 300, "the same stretch: still one underrun, 150 more");
++	played = 1100;
++	written = 1400;			/* (the program wrote again: 300 ahead) */
++	snd_quiet(200);
++	played = 1350;
++	snd_quiet(200);
++	check(snd_underruns == 2, "behind again after catching up: a second underrun");
++	played = 1400;
++	written = 1400;
++	snd_silent = 0;
++	snd_quiet(5000);
++	check(written - played == N - N / 8, "never past the ring less its guard");
++	snd_raw = 0;
++	written = played;
++	snd_quiet(200);
++	check(written == played, "snd_open's ring: nothing");
++	printf("test_raw: %s\n", fails ? "FAILED" : "all passed");
++	return fails != 0;
++}
+diff --git a/tests/snd/test_route.c b/tests/snd/test_route.c
+new file mode 100644
+index 0000000..bebebe7
+--- /dev/null
++++ b/tests/snd/test_route.c
+@@ -0,0 +1,131 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * test_route.c - where the matrix sends the sound (atari/sndroute.h, from EPlay): the
++ * Falcon's own output (the codec) only on its own clock, or on an external
++ * clock with no FDI's driver; on the FDI's clock the DSP port alone, a WAV
++ * or AIFF played by the DMA at its own rate as much as an MP3 (the codec on
++ * the FDI's clock plays white noise).
++ *
++ * Then snd_route against a model of the matrix as the Falcon has it: each
++ * destination keeps its source until a Devconnect names that destination,
++ * each source its clock. The codec plays noise when its adder takes the
++ * matrix and the DAC's source runs on the FDI's clock. EPlay 1.69 sent the sound
++ * to the port alone and left the DAC on the source it had: after a play
++ * on the Falcon's clock the codec still took the DMA, now on the FDI's
++ * clock, and the Falcon's analogue output gave noise (the owner, 4 Dec
++ * 2026). The model plays 1.69's way first and must find that noise.
++ */
++#include <stdio.h>
++#include "sndroute.h"
++
++#define DMAPLAY 0
++#define DSPXMIT 1
++
++static int dest_src[4] = { 0, 0, 0, 0 };	/* DMAREC, DSPRECV, EXTOUT, DAC: the source each takes (TOS's start: the DMA) */
++static int src_clk[4];				/* each source's clock */
++static int adder_on = 1;			/* the codec's adder takes the matrix */
++
++static void sr_connect(int src, int dst, int clk, int pre)
++{
++	int b;
++	(void)pre;
++	src_clk[src] = clk;
++	for (b = 0; b < 4; b++)
++		if (dst & (1 << b))
++			dest_src[b] = src;
++}
++
++static void sr_dac_away(int away)
++{
++	adder_on = !away;
++}
++
++/* 1.69's: the port alone, the DAC left as it was */
++static void route_169(int src, int ext, int fdi, int pre)
++{
++	sr_connect(src, snd_to_dac(ext, fdi) ? SR_DAC | SR_EXTOUT : SR_EXTOUT, ext ? SR_CLKEXT : SR_CLK25M, pre);
++}
++
++/* the Falcon's analogue output: noise when the codec takes a source on the external clock */
++static int noise(void)
++{
++	return adder_on && src_clk[dest_src[3]] == SR_CLKEXT;
++}
++
++static void reset(void)
++{
++	int i;
++	for (i = 0; i < 4; i++) {
++		dest_src[i] = 0;
++		src_clk[i] = SR_CLK25M;
++	}
++	adder_on = 1;
++}
++
++int main(void)
++{
++	static const struct {
++		int ext, fdi, dac;
++		const char *what;
++	} t[] = {
++		{ 0, 0, 1, "the Falcon's clock, no FDI: the codec" },
++		{ 0, 1, 1, "the Falcon's clock, the FDI there (a rate it hasn't): the codec" },
++		{ 1, 0, 1, "an external clock alone (a CAC): the codec, as Cubase Audio" },
++		{ 1, 1, 0, "the FDI's clock (a WAV, an AIFF or an MP3 at 44.1 or 48 kHz): the port alone" },
++	};
++	int i, bad = 0;
++	for (i = 0; i < (int)(sizeof(t) / sizeof(t[0])); i++) {
++		int got = snd_to_dac(t[i].ext, t[i].fdi);
++		printf("%s  %s\n", got == t[i].dac ? "ok  " : "FAIL", t[i].what);
++		bad += got != t[i].dac;
++	}
++	{
++		/* plays one after another: src, ext, fdi */
++		static const struct {
++			int n, p[3][3];
++			const char *what;
++		} q[] = {
++			{ 2, { { DMAPLAY, 0, 1 }, { DMAPLAY, 1, 1 } }, "a WAV on the Falcon's clock, then a WAV on the FDI's" },
++			{ 2, { { DSPXMIT, 0, 1 }, { DMAPLAY, 1, 1 } }, "an MP3 resampled, then a WAV on the FDI's clock" },
++			{ 2, { { DMAPLAY, 0, 1 }, { DSPXMIT, 1, 1 } }, "a WAV on the Falcon's clock, then an MP3 on the FDI's" },
++			{ 3, { { DMAPLAY, 1, 1 }, { DSPXMIT, 1, 1 }, { DMAPLAY, 1, 1 } }, "the FDI's clock throughout" },
++		};
++		for (i = 0; i < (int)(sizeof(q) / sizeof(q[0])); i++) {
++			int k, n169, n;
++			reset();
++			for (k = 0; k < q[i].n; k++)
++				route_169(q[i].p[k][0], q[i].p[k][1], q[i].p[k][2], 1);
++			n169 = noise();
++			reset();
++			for (k = 0; k < q[i].n; k++)
++				snd_route(q[i].p[k][0], q[i].p[k][1], q[i].p[k][2], 1);
++			n = noise();
++			printf("%s  %s: silent (1.69's way: %s)\n", n ? "FAIL" : "ok  ", q[i].what, n169 ? "noise" : "silent");
++			bad += n;
++			if (i == 0 && !n169) {
++				printf("FAIL  the model doesn't show 1.69's noise\n");
++				bad++;
++			}
++		}
++		/* and back on the Falcon's clock: the codec takes the sound again */
++		reset();
++		snd_route(DMAPLAY, 1, 1, 1);
++		snd_route(DMAPLAY, 0, 1, 1);
++		{
++			int ok = adder_on && dest_src[3] == DMAPLAY && src_clk[DMAPLAY] == SR_CLK25M;
++			printf("%s  the FDI's clock, then the Falcon's: the codec plays the DMA again\n", ok ? "ok  " : "FAIL");
++			bad += !ok;
++		}
++		reset();
++		snd_route(DSPXMIT, 1, 1, 1);
++		snd_route(DSPXMIT, 1, 0, 1);
++		{
++			int ok = adder_on && dest_src[3] == DSPXMIT;
++			printf("%s  an external clock with no FDI (a CAC): the codec too, as Cubase Audio\n", ok ? "ok  " : "FAIL");
++			bad += !ok;
++		}
++	}
++	printf(bad ? "test_route: %d failed\n" : "test_route: all passed\n", bad);
++	return bad != 0;
++}
+-- 
+2.43.0
+
