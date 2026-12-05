@@ -1562,13 +1562,18 @@ the queue's ring and the list both taken).
     - **SNDH**, the ST's chip music: its 68000 replay code run on the YM2149, without the
       timers and vectors it takes for itself while GEM runs (mxPlay's own plugin is unsteady
       for that reason).
-    Accelerated machines (decided 5 Dec 2026: EPlay's present architecture, the synth's rule):
-    MOD and XM mixed by the processor where it is fast enough (a 68060, a 68080, the FireBee; a
-    CT60 Falcon too), in 16 bits, and on the DSP through the DMA on a 68030 Falcon; one mixer in
-    C, the DSP's checked against it bit for bit, as the decoder's. SNDH, proposed: the machines
+    Accelerated machines (5 Dec 2026: EPlay's present architecture, as MP3's and VGM's): MOD and
+    XM on the Falcon's DSP through the DMA wherever there is one, a CT60 Falcon too; mixed by the
+    processor, in 16 bits, only where there is none (a 68060 without a Falcon, a 68080, the
+    FireBee); one mixer in C, the DSP's checked against it bit for bit, as the decoder's. (A CT60
+    mixing on its 68060 would put a quarter of the words over the Falcon's bus, the points
+    copied for the DSP being 8 words a frame to the output's 2, with 16-bit points and more
+    voices: to be looked at if the DSP's way runs short of voices there.) SNDH (the owner, 5 Dec
+    2026): the machines
     with a YM2149 (ST, STE, TT, Falcon; the 68060 with care for MOVEP, which it traps, and for
-    replay code that writes itself), the FireBee later (no YM2149, and ColdFire can't run the
-    68000 replay code: an interpreter and a YM emulator); the 68080's sound looked at first.
+    replay code that writes itself), the FireBee later (no YM2149: the chip is there already as
+    `aycpu.c`, VGM's YM2149 made on the processor; but ColdFire can't run the 68000 replay code:
+    an interpreter that hands its YM writes to aycpu.c); the 68080's sound looked at first.
     Each is put to the owner as a phase, with its scope, before the work starts.
 
 ## Phase 6 closed: EPlay 1.0 (8 Nov 2026)
