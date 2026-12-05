@@ -13,6 +13,8 @@ read from EPlay's "EPLAY list top N" lines:
   track  a click (100 ms) on the scroll bar's track below the slider: one
          page, the list's top one line short of a window further down
   arrow  a click (100 ms) on the down arrow: one line
+  clicks five separate clicks (100 ms) on the same arrow, 0.6 s apart, then
+         0.15 s apart: a line each
   held   the down arrow held 1.5 s: the AES's repeats still come (more
          than one step), at most one each 60 ms
 
@@ -31,7 +33,8 @@ TOP = os.path.join(HERE, "..", "..")
 sys.path.insert(0, HERE)
 import speed  # noqa: E402  (EPlay's Rig)
 
-FILES = 40
+FILES = 60
+CLICKS = 5
 
 
 def tops(r):
@@ -116,6 +119,21 @@ def main():
             fails.append("arrow: a click gave tops %s, wanted [%d]" % (got, page + 1))
         else:
             print("ok    arrow: a click, one line (the top %d)" % got[0])
+        # (separate short clicks on that same arrow, each its own line: a
+        # click on the same arrow as the last could be taken for the last
+        # press's echo and dropped, 5 Dec 2026)
+        for gap in (0.6, 0.15):
+            n0, at = len(tops(r)), (tops(r) or [page])[-1]
+            for _ in range(CLICKS):
+                hold(r, *arrow, 100)
+                time.sleep(gap)
+            got = settle(r, n0)
+            r.shot("3-clicks-%d" % int(gap * 1000))
+            want = list(range(at + 1, at + 1 + CLICKS))
+            if got != want:
+                fails.append("clicks: %d on the arrow %.2f s apart gave tops %s, wanted %s" % (CLICKS, gap, got, want))
+            else:
+                print("ok    clicks: %d on the arrow %.2f s apart, one line each (the top %d)" % (CLICKS, gap, got[-1]))
         n0 = len(tops(r))
         hold(r, *arrow, int(os.environ.get("SCROLL_HOLD", "1500")))
         got = settle(r, n0)
