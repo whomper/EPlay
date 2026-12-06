@@ -1,0 +1,1387 @@
+From 73f62fa4f455333097ae3832fe68e63c73cd3bd2 Mon Sep 17 00:00:00 2001
+From: AERA | Erez Yaary <yaary@me.com>
+Date: Sun, 6 Dec 2026 08:50:22 +0000
+Subject: [PATCH] common/ui/transport: a player's controls, from EPlay's bar
+
+For EVideo (the hub's request of 6 Dec 2026), so that its strip draws the
+controls EPlay's bar draws: Previous, 10 s back, Play/Pause, 10 s forward
+and Next round the middle, sized from the font's cell; the times either
+side of the position; the speaker and the volume. Moved from EPlay's
+ui/bar.c as it is, so EPlay draws its bar byte for byte as before: the
+pens (the theme on 65536 colours, a standard palette's own or the nearest
+on 256, the nearest of 16, black and white on a mono screen), the masks
+(the triangles, the 10 s signs drawn by hand for square and flat pixels),
+the layout and what a click hits, and the drawing with one cache of the
+VDI's attributes.
+
+What is new beside the move: TPC_MONO, black and white on any screen (the
+question of EVideo's strip on 16 and 4 colours, open with the owner,
+either way); tp_area and tp_hit by TP_* rather than EPlay's own numbers;
+and a volume out of 0 drawn without dividing by it.
+
+tests/transport: the layout and the hits at a VGA's cell and a low
+resolution's, the masks, the pens on 2, 16, 256 and 65536 colours and in
+black and white, what each state draws (paused, playing, held, the
+first and last file, no length, a stream), the clip and the attribute
+cache, against a VDI into memory; 87 checks, ASan and UBSan. EPlay's
+tests/hatari/bar_shots.py took its bar before and after the move on
+Falcon-4:256 with NVDI, Falcon-4:16, Falcon:65536 and the STE's mono
+(TOS 4.04 and 1.62), empty, paused and playing: the same, pixel for pixel.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01SZeNoDozTmbWt4s2sFN9eL
+---
+ common/README.md                        |   1 +
+ common/tests/transport/Makefile         |  17 +
+ common/tests/transport/stub/tos.h       |   7 +
+ common/tests/transport/stub/ui.h        |  13 +
+ common/tests/transport/test_transport.c | 466 ++++++++++++++++
+ common/ui/transport.c                   | 672 ++++++++++++++++++++++++
+ common/ui/transport.h                   | 113 ++++
+ 7 files changed, 1289 insertions(+)
+ create mode 100644 common/tests/transport/Makefile
+ create mode 100644 common/tests/transport/stub/tos.h
+ create mode 100644 common/tests/transport/stub/ui.h
+ create mode 100644 common/tests/transport/test_transport.c
+ create mode 100644 common/ui/transport.c
+ create mode 100644 common/ui/transport.h
+
+diff --git a/common/README.md b/common/README.md
+index d19464a..49040c3 100644
+--- a/common/README.md
++++ b/common/README.md
+@@ -89,6 +89,7 @@ These had drifted between the apps; each is now the most complete copy, with eve
+ | `src/conn.c/.h` | EFTP + EMail | one API: `conn_open(name, host, port, bufsize, sec, err, errlen)` with `bufsize` 0 for `conn_bufsize` (16 KB; EMail lowers it on a small Atari); `SEC_STARTTLS`; EFTP's Stop (`conn_stop`), raw reads (`conn_read`: 0 = closed, -1 = timeout/stopped), `conn_pending`, `conn_close_flush`; ECal's handshake timing; a block-buffered log flushed at each milestone, capped at 256 KB (`conn_log_max`) with a roll-over to `NAME.OLD` (9 Nov 2026; `conn_log_size = pf_handle_size` gives the size from the open handle, else one `pf_size` a run; apps need `pf_seek`, `pf_remove`, `pf_rename`, `pf_size` in `plat.h`), and `conn_log_start("NAME x.y")`, one start line an app may write (`tests/loghold`) |
+ | `src/translate.c/.h` | translation service (7 Nov 2026, standards/TRANSLATION-SERVICE.md) | the client of the Pi's translategate: `translate_status`, `translate_languages`, `translate_piece` (one request of up to 8 KB UTF-8), and `translate_atari` (Atari text in and out, split at paragraph ends, a turn before each piece, nothing partial on a failure). Plain HTTP/1.0 on `conn.c`; an app calls it only with Translate On. The text and the answer never reach `conn_logfile`. Tests: `tests/translate` (stand-in network, 83 checks). 4.3 KB on a 68000 |
+ | `ui/badge.c/.h` | EPlay (its bar's badges, 0.27) | a small boxed label in the system font's 6 x 6 ("44.1 KHZ", "DSP", the Hebrew keyboard's badge), so every app's badges look alike: made once as its text changes into a one-plane form from the Line-A font's glyphs, box and all, and drawn with one transparent raster copy (on a stock Falcon 750 us against the VDI's 4,950). `badge_init(vdi_h, text_h)`, `badge_draw(&b, x, y, rh, s, pen, clip)`; where the font isn't TOS's the text is the VDI's (`badge_vdi` says so). Tests: `tests/badge` (the form on the build machine; `BADGECMP.PRG` against the VDI's own drawing, byte for byte) |
++| `ui/transport.c/.h` | EPlay (its bar's controls; for EVideo, 6 Dec 2026) | a player's controls, so every player's look and work alike: Previous, 10 s back, Play/Pause, 10 s forward and Next round the middle (their size from the font's cell, `ch`), the times either side of the position, the speaker and the volume. `tp_colours(flags)` takes the pens (`tp_pen[TP_BAR]` .. `TP_HDR`): the theme in pens 16 to 22 on 65536 colours (`tp_colours_back()` gives them back), a standard palette's own or the nearest on 256, the nearest of 16, black and white on a mono screen or with `TPC_MONO` on any; `tp_init(pool, words, sysfont)` the ST RAM its masks are drawn from (about 100 words at a VGA's cell) and the app's switch to the system font for the times; `tp_layout(&controls, &volume)`, `tp_area`, `tp_hit(x, y)` (`TP_PREV` .. `TP_VOL`), `tp_pos_at(x)` (0 to 1000), `tp_vol_at(x, max)`; `tp_begin(&clip)`, `tp_draw(TPP_PLAY \| TPP_NAV \| TPP_TIME \| TPP_VOL, &state)` with the state in a `TP_STATE` (playing, loaded, can_prev, can_next, can_skip, the button held, live; the place and the length in ms; the volume and its most), `tp_end()`. One cache of the VDI's attributes: an app drawing round them uses `tp_box`, `tp_line`, `tp_text` or calls `tp_forget()`. `tp_mask_disc` and `tp_mask_draw` for an app's own round signs. Tests: `tests/transport` (the layout, the masks, the pens, what each state draws, against a VDI into memory; ASan and UBSan); EPlay's `tests/hatari/bar_shots.py` (its bar the same, pixel for pixel, before and after the move, on Falcon-4:256, Falcon-4:16, Falcon:65536 and the STE's mono) |
+ | `ui/textsel.c/.h` | text selection in a read-only view (7 Nov 2026, EMail's "Translate..." on highlighted words) | a model with no AES or VDI call: the selection as logical (line, column) pairs, press/double/triple click/drag/Shift+click, the lines to redraw (`ts_dirty`), the screen runs of a line (`ts_rects`, with the app's `runs` for a mixed Hebrew/Latin line), `ts_inside` for the right-click, `ts_text` (a wrapped line joined with a space), a generation number so a selection of rebuilt lines is never drawn, `ts_autoscroll`. The app gives `line`, `col_at`, `x_of` callbacks, so fixed grids, proportional and vector fonts fit. Tests: `tests/textsel` |
+ 
+ An app provides `net_close_wait()` in its `plat.h` (declared; the code is in `atari/net_tos.c`).
+diff --git a/common/tests/transport/Makefile b/common/tests/transport/Makefile
+new file mode 100644
+index 0000000..cb0a573
+--- /dev/null
++++ b/common/tests/transport/Makefile
+@@ -0,0 +1,17 @@
++# SPDX-License-Identifier: GPL-2.0-or-later
++# Copyright (C) 2026 AERA | Erez Yaary
++# ui/transport.c, a player's controls, on the build machine against a stand-in
++# VDI that draws into memory, with AddressSanitizer and UndefinedBehaviorSanitizer:
++# make test. Its pixels on the Atari: EPlay's tests/hatari/bar_shots.py, its bar
++# before and after the move compared byte for byte (6 Dec 2026)
++CFLAGS := -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
++          -Istub -I../../ui -I../../atari
++build/test_transport: test_transport.c ../../ui/transport.c ../../ui/transport.h | build
++	cc $(CFLAGS) -o $@ test_transport.c ../../ui/transport.c
++build:
++	mkdir -p $@
++test: build/test_transport
++	./build/test_transport
++clean:
++	rm -rf build
++.PHONY: test clean
+diff --git a/common/tests/transport/stub/tos.h b/common/tests/transport/stub/tos.h
+new file mode 100644
+index 0000000..d32eb7e
+--- /dev/null
++++ b/common/tests/transport/stub/tos.h
+@@ -0,0 +1,7 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/* the GEMDOS calls transport.c makes (xalloc.h's), for the host test */
++#include <stdlib.h>
++#define Mxalloc(n, mode) malloc((size_t)(n))
++#define Malloc(n) malloc((size_t)(n))
++#define Mfree(p) free(p)
+diff --git a/common/tests/transport/stub/ui.h b/common/tests/transport/stub/ui.h
+new file mode 100644
+index 0000000..b5e8426
+--- /dev/null
++++ b/common/tests/transport/stub/ui.h
+@@ -0,0 +1,13 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/* the host test's stand-in for an app's ui.h: what gemui.h asks of it */
++#ifndef STUB_UI_H
++#define STUB_UI_H
++typedef struct {
++	short x, y, w, h;
++} GRECT;
++#define TX_BOLD 1
++#define TX_INVERSE 2
++#define TX_LTR 4
++#define TX_DIM 8
++#endif
+diff --git a/common/tests/transport/test_transport.c b/common/tests/transport/test_transport.c
+new file mode 100644
+index 0000000..955c5a1
+--- /dev/null
++++ b/common/tests/transport/test_transport.c
+@@ -0,0 +1,466 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * test_transport.c - ui/transport.c on the build machine: the layout and
++ * what a click hits, at a VGA's cell (8 by 16) and a low resolution's
++ * (8 by 8); the masks; the pens on 2, 16, 256 and 65536 colours and in
++ * black and white; and the controls drawn by a stand-in VDI into memory,
++ * a byte a pixel: which pen each button takes in each state, the clip, the
++ * times and the attribute cache.
++ */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "transport.h"
++#include "text.h"
++#include "dialog.h"
++
++short vdi_h = 1, cw = 8, ch = 16, planes = 4;
++
++static int fails, checks;
++
++static void check(int ok, const char *what)
++{
++	checks++;
++	if (!ok) {
++		fails++;
++		printf("FAIL %s\n", what);
++	}
++}
++
++/* ---- the stand-in VDI: a 640 by 480 screen, a byte a pixel ---- */
++
++#define SW 640
++#define SH 480
++static unsigned char fb[SH][SW];
++static short clip[4] = { 0, 0, SW - 1, SH - 1 };
++static short f_col, l_col, t_col, t_fx, wr_mode;
++static int n_vsf_color, n_vq_color, n_text;
++static short pal[256][3];
++static struct { short x, y, pen; char s[16]; } texts[16];
++
++static void put(int x, int y, short pen)
++{
++	if (x >= clip[0] && x <= clip[2] && y >= clip[1] && y <= clip[3] && x >= 0 && y >= 0 && x < SW && y < SH)
++		fb[y][x] = (unsigned char)pen;
++}
++
++void vswr_mode(short h, short mode) { (void)h; wr_mode = mode; }
++void vsf_interior(short h, short style) { (void)h; (void)style; }
++void vsf_style(short h, short idx) { (void)h; (void)idx; }
++void vsf_color(short h, short color) { (void)h; f_col = color; n_vsf_color++; }
++void vsf_perimeter(short h, short on) { (void)h; (void)on; }
++void vsl_color(short h, short color) { (void)h; l_col = color; }
++void vsl_type(short h, short type) { (void)h; (void)type; }
++void vst_color(short h, short color) { (void)h; t_col = color; }
++void vst_effects(short h, short fx) { (void)h; t_fx = fx; }
++
++void vr_recfl(short h, const short *p)
++{
++	int x, y;
++	(void)h;
++	for (y = p[1]; y <= p[3]; y++)
++		for (x = p[0]; x <= p[2]; x++)
++			put(x, y, f_col);
++}
++
++void v_pline(short h, short n, const short *p)
++{
++	int x, y;
++	(void)h;
++	(void)n;
++	for (y = p[1] < p[3] ? p[1] : p[3]; y <= (p[1] < p[3] ? p[3] : p[1]); y++)
++		for (x = p[0] < p[2] ? p[0] : p[2]; x <= (p[0] < p[2] ? p[2] : p[0]); x++)
++			put(x, y, l_col);
++}
++
++void vrt_cpyfm(short h, short mode, const short *p, MFDB *src, MFDB *dst, const short *colors)
++{
++	int x, y;
++	const unsigned short *bits = src->fd_addr;
++	(void)h;
++	(void)dst;
++	check(mode == 2, "a mask is drawn transparent");
++	for (y = 0; y <= p[3] - p[1]; y++)
++		for (x = 0; x <= p[2] - p[0]; x++) {
++			int sx = p[0] + x, sy = p[1] + y;
++			if (bits[sy * src->fd_wdwidth + (sx >> 4)] & (0x8000 >> (sx & 15)))
++				put(p[4] + x, p[5] + y, colors[0]);
++		}
++}
++
++void vs_color(short h, short i, const short *rgb) { (void)h; memcpy(pal[i], rgb, sizeof(pal[i])); }
++void vq_color(short h, short i, short *rgb) { (void)h; memcpy(rgb, pal[i], sizeof(pal[i])); n_vq_color++; }
++
++void text_clip(short h, const short *r) { (void)h; memcpy(clip, r, sizeof(clip)); }
++void text_noclip(short h) { (void)h; clip[0] = clip[1] = 0; clip[2] = SW - 1; clip[3] = SH - 1; }
++
++void text_n(short h, short x, short y, const char *s, long n)
++{
++	(void)h;
++	if (n_text < 16) {
++		texts[n_text].x = x;
++		texts[n_text].y = y;
++		texts[n_text].pen = t_col;
++		snprintf(texts[n_text].s, sizeof(texts[n_text].s), "%.*s", (int)n, s);
++	}
++	n_text++;
++}
++
++/* (a 16-colour screen's: its own pens, apart from the bar's 1) */
++short pen_nearest(short h, short npens, short r, short g, short b, int text)
++{
++	(void)h;
++	(void)g;
++	(void)b;
++	(void)text;
++	return (short)(2 + r % (npens - 2));
++}
++
++static int n_sys;
++static void sysfont(void) { n_sys++; }
++
++/* ---- helpers ---- */
++
++static unsigned short pool[2048];
++
++static void clear(void)
++{
++	memset(fb, 0, sizeof(fb));
++	n_text = 0;
++}
++
++static long count(const GRECT *r, short pen)
++{
++	long n = 0;
++	int x, y;
++	for (y = r->y; y < r->y + r->h; y++)
++		for (x = r->x; x < r->x + r->w; x++)
++			n += fb[y][x] == pen;
++	return n;
++}
++
++static long count_outside(const GRECT *r)
++{
++	long n = 0;
++	int x, y;
++	for (y = 0; y < SH; y++)
++		for (x = 0; x < SW; x++)
++			if (fb[y][x] && !(x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h))
++				n++;
++	return n;
++}
++
++static int is(const GRECT *r, short x, short y, short w, short h)
++{
++	return r->x == x && r->y == y && r->w == w && r->h == h;
++}
++
++static const char *find_text(const char *s, short *x, short *pen)
++{
++	int i;
++	for (i = 0; i < n_text && i < 16; i++)
++		if (!strcmp(texts[i].s, s)) {
++			*x = texts[i].x;
++			*pen = texts[i].pen;
++			return texts[i].s;
++		}
++	return 0;
++}
++
++static void set_pens(void)
++{
++	tp_pen[TP_BAR] = 1;
++	tp_pen[TP_TXT] = 2;
++	tp_pen[TP_DIM] = 3;
++	tp_pen[TP_ACC] = 4;
++	tp_pen[TP_TRK] = 5;
++	tp_pen[TP_ALT] = 6;
++	tp_pen[TP_HDR] = 7;
++}
++
++/* ---- the cases ---- */
++
++static const GRECT ctl = { 200, 100, 240, 60 }, vol = { 460, 100, 100, 60 }, all = { 200, 100, 360, 60 };
++
++static void test_layout_vga(void)
++{
++	GRECT r;
++	cw = 8;
++	ch = 16;
++	tp_init(pool, 2048, 0);
++	tp_layout(&ctl, &vol);
++	/* rad 13, bw 22, the middle at 320, the buttons' top at 106 */
++	tp_area(TP_PLAY, &r);
++	check(is(&r, 307, 106, 26, 26), "VGA: Play/Pause, 26 round, in the middle");
++	tp_area(TP_BACK, &r);
++	check(is(&r, 279, 108, 22, 22), "VGA: 10 s back, left of it");
++	tp_area(TP_FWD, &r);
++	check(is(&r, 339, 108, 22, 22), "VGA: 10 s forward, right of it");
++	tp_area(TP_PREV, &r);
++	check(is(&r, 251, 108, 22, 22), "VGA: Previous, a button further out");
++	tp_area(TP_NEXT, &r);
++	check(is(&r, 367, 108, 22, 22), "VGA: Next, a button further out");
++	tp_area(-TPP_NAV, &r);
++	check(is(&r, 251, 108, 138, 22), "VGA: the buttons' row, Previous to Next");
++	tp_area(TP_VOL, &r);
++	check(is(&r, 460, 141, 100, 10), "VGA: the speaker and the volume");
++	tp_area(TP_POS, &r);
++	check(is(&r, 200, 138, 240, 16), "VGA: the times and the position, a line");
++	tp_area(TP_NONE, &r);
++	check(is(&r, 200, 100, 240, 60), "VGA: the whole of the controls");
++
++	check(tp_hit(320, 119) == TP_PLAY, "VGA: a click in Play/Pause");
++	check(tp_hit(251, 108) == TP_PREV && tp_hit(272, 129) == TP_PREV, "VGA: Previous, corner to corner");
++	check(tp_hit(273, 119) == TP_NONE, "VGA: between Previous and 10 s back, nothing");
++	check(tp_hit(290, 119) == TP_BACK && tp_hit(350, 119) == TP_FWD && tp_hit(378, 119) == TP_NEXT,
++	      "VGA: the other buttons");
++	check(tp_hit(320, 145) == TP_POS && tp_hit(241, 145) == TP_POS, "VGA: the track, and a little either side");
++	check(tp_hit(230, 145) == TP_NONE, "VGA: the elapsed time is not the track");
++	check(tp_hit(500, 146) == TP_VOL && tp_hit(476, 139) == TP_VOL, "VGA: the volume, a little bigger than it looks");
++	check(tp_hit(470, 146) == TP_NONE, "VGA: the speaker is not the volume");
++	check(tp_pos_at(244) == 0 && tp_pos_at(320) == 500 && tp_pos_at(396) == 1000, "VGA: the track's 0 to 1000");
++	check(tp_pos_at(100) == 0 && tp_pos_at(600) == 1000, "VGA: past the track's ends, its ends");
++	check(tp_vol_at(478, 16) == 0 && tp_vol_at(519, 16) == 8 && tp_vol_at(560, 16) == 16, "VGA: the volume's 0 to 16");
++	check(tp_vol_at(300, 16) == 0 && tp_vol_at(630, 16) == 16, "VGA: past the volume's ends, its ends");
++}
++
++static void test_layout_low(void)
++{
++	GRECT r;
++	cw = 8;
++	ch = 8;
++	tp_init(pool, 2048, 0);
++	tp_layout(&ctl, &vol);
++	/* rad 7, bw 11, the 10 s buttons 18 wide for the "10" in flat pixels */
++	tp_area(TP_PLAY, &r);
++	check(is(&r, 313, 106, 14, 14), "low: Play/Pause, 14 round");
++	tp_area(TP_BACK, &r);
++	check(is(&r, 289, 108, 18, 11), "low: 10 s back, 18 wide");
++	tp_area(TP_FWD, &r);
++	check(is(&r, 333, 108, 18, 11), "low: 10 s forward, 18 wide");
++	tp_area(TP_PREV, &r);
++	check(is(&r, 272, 108, 11, 11) || (printf("  %d %d %d %d\n", r.x, r.y, r.w, r.h), 0), "low: Previous");
++	cw = 8;
++	ch = 16;
++}
++
++static void test_masks(void)
++{
++	TP_MASK m;
++	int x, y, ok = 1, n = 0;
++	tp_init(pool, 2048, 0);
++	tp_layout(&ctl, &vol);
++	check(tp_mask_disc(&m, 13) && m.w == 26 && m.h == 26 && m.wpl == 2, "a disc of 13: 26 by 26, 2 words a line");
++	for (y = 0; y < 26; y++)
++		for (x = 0; x < 26; x++) {
++			int a = !!(m.bits[y * 2 + (x >> 4)] & (0x8000 >> (x & 15)));
++			int b = !!(m.bits[y * 2 + ((25 - x) >> 4)] & (0x8000 >> ((25 - x) & 15)));
++			int c = !!(m.bits[(25 - y) * 2 + (x >> 4)] & (0x8000 >> (x & 15)));
++			ok &= a == b && a == c;
++			n += a;
++		}
++	check(ok, "the disc: the same left and right, top and bottom");
++	check(n == 500, "the disc: 500 pixels (its rows 6 to 24 wide)");
++	check(!(m.bits[0] & 0x8000) && !(m.bits[13 * 2] & 0x8000) && (m.bits[13 * 2] & 0x4000),
++	      "the disc: its corner clear, its side's middle a pixel in");
++	/* a pool too small: no mask, and drawing one draws nothing */
++	tp_init(pool, 10, 0);
++	check(!tp_mask_disc(&m, 13) && !m.bits, "a pool too small: no mask");
++	clear();
++	tp_begin(&ctl);
++	tp_mask_draw(&m, 10, 10, 4);
++	tp_end();
++	check(count_outside(&(GRECT){ 0, 0, 0, 0 }) == 0, "a mask with no bits draws nothing");
++	tp_init(0, 0, 0);
++	tp_layout(&ctl, &vol);
++	{
++		TP_STATE s = { 0, 1, 1, 1, 1, TP_NONE, 0, 1000, 40000, 8, 16 };
++		set_pens();
++		clear();
++		tp_begin(&ctl);
++		tp_draw(TPP_ALL, &s);
++		tp_end();
++		check(1, "no pool at all: the controls drawn without their signs, no crash");
++	}
++}
++
++static void test_pens(void)
++{
++	int i, ok;
++	short was[TP_PENS][3];
++	planes = 1;
++	tp_colours(0);
++	check(tp_mono && tp_pen[TP_BAR] == 1 && tp_pen[TP_TXT] == 0 && tp_pen[TP_ACC] == 0 && tp_pen[TP_HDR] == 1,
++	      "2 colours: black and white");
++	planes = 4;
++	tp_colours(0);
++	check(!tp_mono && tp_pen[TP_BAR] == 1 && tp_pen[TP_TXT] == 0, "16 colours: the bar black, its text white");
++	check(tp_pen[TP_DIM] != tp_pen[TP_BAR] && tp_pen[TP_ACC] != tp_pen[TP_BAR] && tp_pen[TP_TRK] != tp_pen[TP_ACC],
++	      "16 colours: dim, accent and track apart from the bar");
++	tp_colours(TPC_MONO);
++	check(tp_mono && tp_pen[TP_BAR] == 1 && tp_pen[TP_TXT] == 0, "16 colours with TPC_MONO: black and white");
++	planes = 8;
++	n_vq_color = 0;
++	tp_colours(TPC_MONO);
++	check(tp_mono && n_vq_color == 0, "256 colours with TPC_MONO: black and white, no palette read");
++	/* a palette none of the standard ones: the nearest of its pens */
++	for (i = 0; i < 256; i++)
++		pal[i][0] = pal[i][1] = pal[i][2] = (short)(i * 1000 / 255);
++	tp_colours(0);
++	check(!tp_mono && n_vq_color >= 256, "256 colours: the screen's palette read");
++	ok = 1;
++	for (i = 0; i < TP_PENS; i++)
++		ok &= tp_pen[i] >= 0 && tp_pen[i] < 256;
++	check(ok && tp_pen[TP_BAR] != tp_pen[TP_TXT] && tp_pen[TP_ACC] != tp_pen[TP_BAR],
++	      "256 colours: pens of the screen's, text and accent apart from the bar");
++	tp_colours_back();
++	planes = 16;
++	for (i = 0; i < TP_PENS; i++) {
++		pal[16 + i][0] = (short)(i * 10);
++		pal[16 + i][1] = (short)(i * 20);
++		pal[16 + i][2] = (short)(i * 30);
++		memcpy(was[i], pal[16 + i], sizeof(was[i]));
++	}
++	tp_colours(0);
++	check(tp_pen[TP_BAR] == 16 && tp_pen[TP_HDR] == 22, "65536 colours: the theme in pens 16 to 22");
++	check(pal[16][0] == 114 && pal[16][1] == 133 && pal[16][2] == 188 && pal[19][0] == 247,
++	      "65536 colours: the theme's colours set");
++	tp_colours_back();
++	ok = 1;
++	for (i = 0; i < TP_PENS; i++)
++		ok &= !memcmp(was[i], pal[16 + i], sizeof(was[i]));
++	check(ok, "65536 colours: the pens given back as they were");
++	planes = 4;
++}
++
++static void test_draw(void)
++{
++	GRECT r, play, prev, next, back, track;
++	short x, pen;
++	TP_STATE s = { 0, 1, 0, 1, 1, TP_NONE, 0, 10000, 40000, 8, 16 };
++	cw = 8;
++	ch = 16;
++	tp_init(pool, 2048, sysfont);
++	tp_layout(&ctl, &vol);
++	set_pens();
++	tp_area(TP_PLAY, &play);
++	tp_area(TP_PREV, &prev);
++	tp_area(TP_NEXT, &next);
++	tp_area(TP_BACK, &back);
++	track = (GRECT){ 244, 144, 152, 4 };
++
++	/* paused at 0:10 of 0:40, the first file: Previous dim */
++	clear();
++	tp_skip_drawn = -1;
++	tp_begin(&all);
++	tp_draw(TPP_ALL, &s);
++	tp_end();
++	check(count(&play, 4) > 80 && count(&play, 4) + count(&play, 1) == 26 * 26, "paused: Play in the accent on the bar");
++	r = (GRECT){ 316, 106, 1, 26 };
++	x = (short)count(&r, 4);
++	r.x = 324;
++	check(x > 2 * count(&r, 4) && count(&r, 4) > 0, "paused: Play's triangle points right");
++	check(count(&prev, 3) > 20 && count(&prev, 2) == 0, "the first file: Previous dim");
++	check(count(&next, 2) > 20 && count(&next, 3) == 0, "a next file: Next bright");
++	check(count(&back, 2) > 20 && tp_skip_drawn == 1, "a length: the 10 s buttons bright, and said so");
++	check(find_text("0:10", &x, &pen) && pen == 3 && (x & 7) == 0 && x + 4 * 8 <= 244 - 4,
++	      "the time played, dim, on a character's place, left of the track");
++	check(find_text("0:40", &x, &pen) && pen == 3 && x >= 396 + 4, "the length, dim, right of the track");
++	check(n_sys >= 2, "the system font asked for before the times");
++	r = (GRECT){ 244, 144, 38, 4 };
++	check(count(&r, 4) == 38 * 4, "the position: a quarter of the track in the accent");
++	r = (GRECT){ 282, 145, 114, 2 };
++	check(count(&r, 5) == 114 * 2, "the rest of the track in its own pen");
++	r = (GRECT){ 478, 144, 41, 4 };
++	check(count(&r, 4) == 41 * 4, "the volume at 8 of 16: half of it in the accent");
++	r = (GRECT){ 460, 136, 18, 20 };
++	check(count(&r, 2) > 10, "the speaker in the text's pen");
++	check(count_outside(&all) == 0, "nothing drawn outside the controls and the volume");
++
++	/* playing, the second file: Pause's two bars */
++	s.playing = 1;
++	s.can_prev = 1;
++	clear();
++	tp_begin(&ctl);
++	tp_draw(TPP_PLAY | TPP_NAV, &s);
++	tp_end();
++	check(count(&play, 4) == 2 * 4 * 14, "playing: Pause's two bars, 4 by 14");
++	check(count(&prev, 2) > 20, "a previous file: Previous bright");
++	s.held = TP_PLAY;
++	clear();
++	tp_begin(&ctl);
++	tp_draw(TPP_PLAY, &s);
++	tp_end();
++	check(count(&play, 2) == 2 * 4 * 14 && count(&play, 4) == 0, "held: Play/Pause white");
++	s.held = TP_NEXT;
++	clear();
++	tp_begin(&ctl);
++	tp_draw(TPP_NAV, &s);
++	tp_end();
++	check(count(&next, 4) > 20 && count(&next, 2) == 0, "held: Next in the accent");
++	s.held = TP_NONE;
++
++	/* a clip round Play/Pause alone: nothing else drawn, the 10 s
++	   buttons not said to be drawn */
++	clear();
++	tp_skip_drawn = -1;
++	tp_begin(&play);
++	tp_draw(TPP_ALL, &s);
++	tp_end();
++	check(count_outside(&play) == 0 && count(&play, 1) > 0, "a clip: only what is in it");
++	check(tp_skip_drawn == -1, "a clip without the 10 s buttons: tp_skip_drawn as it was");
++
++	/* no length: the 10 s buttons dim */
++	s.can_skip = 0;
++	clear();
++	tp_begin(&ctl);
++	tp_draw(TPP_NAV, &s);
++	tp_end();
++	check(count(&back, 3) > 20 && count(&back, 2) == 0 && tp_skip_drawn == 0, "no length: the 10 s buttons dim");
++
++	/* a stream: the time since it began and "Live" */
++	s.live = 1;
++	s.at_ms = 125000;
++	clear();
++	tp_begin(&ctl);
++	tp_draw(TPP_TIME, &s);
++	tp_end();
++	check(find_text("2:05", &x, &pen) && find_text("Live", &x, &pen), "a stream: 2:05 and Live");
++	check(count(&track, 4) == 0, "a stream: no position");
++	s.live = 0;
++
++	/* no volume at all: drawn, nothing divided by it */
++	s.vol = 0;
++	s.vol_max = 0;
++	clear();
++	tp_begin(&all);
++	tp_draw(TPP_VOL, &s);
++	tp_end();
++	check(1, "a volume out of 0: no crash");
++	s.vol_max = 16;
++
++	/* the attribute cache: a pen set once while it holds */
++	n_vsf_color = 0;
++	tp_begin(&ctl);
++	tp_box(0, 0, 4, 4, 9, 0);
++	tp_box(4, 0, 4, 4, 9, 0);
++	tp_box(8, 0, 4, 4, 8, 0);
++	check(n_vsf_color == 2, "a fill pen set once while it holds");
++	tp_forget();
++	tp_box(0, 0, 4, 4, 8, 0);
++	check(n_vsf_color == 3, "tp_forget: the pen set again");
++	tp_end();
++	check(wr_mode == 2, "tp_begin: transparent writing");
++}
++
++int main(void)
++{
++	test_layout_vga();
++	test_layout_low();
++	test_masks();
++	test_pens();
++	test_draw();
++	printf("%s: %d of %d checks\n", fails ? "FAIL" : "ok", checks - fails, checks);
++	return fails != 0;
++}
+diff --git a/common/ui/transport.c b/common/ui/transport.c
+new file mode 100644
+index 0000000..76ebbff
+--- /dev/null
++++ b/common/ui/transport.c
+@@ -0,0 +1,672 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * transport.c - a player's controls (transport.h), from EPlay's bar.c.
++ */
++#include <string.h>
++#include <stdio.h>
++#include "transport.h"
++#include "text.h"
++#include "dialog.h"
++#include "xalloc.h"
++
++short tp_pen[TP_PENS];
++int tp_mono;
++int tp_skip_drawn = -1;
++GRECT tp_clip;
++
++#define p_bar tp_pen[TP_BAR]
++#define p_txt tp_pen[TP_TXT]
++#define p_dim tp_pen[TP_DIM]
++#define p_acc tp_pen[TP_ACC]
++#define p_trk tp_pen[TP_TRK]
++#define p_alt tp_pen[TP_ALT]
++#define p_hdr tp_pen[TP_HDR]
++
++static unsigned short *pool;
++static long pool_words, pool_used;
++static void (*sys_font)(void);
++
++void tp_init(unsigned short *p, long words, void (*sysfont)(void))
++{
++	pool = p;
++	pool_words = p ? words : 0;
++	sys_font = sysfont;
++}
++
++/* ---- the pens ---- */
++
++static int themed;
++static short saved[TP_PENS][3];
++static const short theme[TP_PENS][3] = {
++	{ 114, 133, 188 },		/* #1d2230 the strip */
++	{ 1000, 1000, 1000 },		/* its text */
++	{ 643, 671, 722 },		/* #a4abb8 dim */
++	{ 247, 714, 1000 },		/* #3fb6ff the accent */
++	{ 290, 318, 380 },		/* #4a5161 the track */
++	{ 945, 953, 965 },		/* #f1f3f6 a list's other rows */
++	{ 290, 322, 384 },		/* #4a5262 a list's header */
++};
++
++static short (*bar_pal)[3];	/* the screen's 256 pens, while they are searched */
++
++/* the nearest of the screen's 256 pens to a theme colour (pen_nearest's
++   weights), not one of the pens in not[0..nn-1] while another is near.
++   A pen is left as soon as its sum passes the best (the green and blue
++   terms not multiplied for most), and not[] looked at only for a pen
++   that is the nearest so far */
++static short nearest256(const short *want, const short *not, int nn)
++{
++	short p, best = 1;
++	long bd = 0x7fffffffL;
++	int k;
++	for (p = 0; p < 256; p++) {
++		const short *c = bar_pal[p];
++		short dr = (short)(c[0] - want[0]), dg, db;
++		long d = 3 * ((long)dr * dr);
++		if (d >= bd)
++			continue;
++		dg = (short)(c[1] - want[1]);
++		d += 4 * ((long)dg * dg);
++		if (d >= bd)
++			continue;
++		db = (short)(c[2] - want[2]);
++		d += 2 * ((long)db * db);
++		if (d >= bd)
++			continue;
++		for (k = 0; k < nn; k++)
++			if (not[k] == p)
++				break;
++		if (k < nn)
++			continue;
++		bd = d;
++		best = p;
++		if (!d)
++			break;
++	}
++	return best;
++}
++
++/* the search's answers on the standard palettes, TOS 4's (NVDI's the
++   same) and EmuTOS's: the pens it finds there and the colours they hold.
++   While a screen's pens still hold those colours, they are taken and the
++   256 reads and the search (32 ms on a stock Falcon, at every start) are
++   left out; a picture that changes them (or a palette of its own) has
++   the 256 searched */
++#define NSTD 2
++static const struct {
++	short pen[TP_PENS];
++	short rgb[TP_PENS][3];
++} std_pal[NSTD] = {
++	{ { 255, 0, 253, 80, 254, 250, 254 },
++	  { { 102, 102, 102 }, { 1000, 1000, 1000 }, { 702, 702, 702 }, { 200, 800, 1000 },
++	    { 302, 302, 302 }, { 949, 949, 949 }, { 302, 302, 302 } } },
++	{ { 29, 0, 21, 73, 26, 17, 26 },
++	  { { 133, 133, 133 }, { 1000, 1000, 1000 }, { 667, 667, 667 }, { 0, 733, 1000 },
++	    { 333, 333, 333 }, { 933, 933, 933 }, { 333, 333, 333 } } },
++};
++
++/* 1 if the screen's pens hold standard palette n's colours */
++static int std_holds(int n)
++{
++	short c[3];
++	int k, j;
++	for (k = 0; k < TP_PENS; k++) {
++		for (j = 0; j < k && std_pal[n].pen[j] != std_pal[n].pen[k]; j++)
++			;
++		if (j < k)
++			continue;	/* (a pen read already) */
++		vq_color(vdi_h, std_pal[n].pen[k], c);
++		if (c[0] != std_pal[n].rgb[k][0] || c[1] != std_pal[n].rgb[k][1] || c[2] != std_pal[n].rgb[k][2])
++			return 0;
++	}
++	return 1;
++}
++
++void tp_colours(int flags)
++{
++	int i;
++	tp_mono = planes < 2 || (flags & TPC_MONO);
++	themed = planes > 8 && !tp_mono;
++	if (planes == 8 && !tp_mono) {
++		short not[3];
++		for (i = 0; i < NSTD && !std_holds(i); i++)
++			;
++		if (i < NSTD) {
++std:
++			p_bar = std_pal[i].pen[0];
++			p_txt = std_pal[i].pen[1];
++			p_dim = std_pal[i].pen[2];
++			p_acc = std_pal[i].pen[3];
++			p_trk = std_pal[i].pen[4];
++			p_alt = std_pal[i].pen[5];
++			p_hdr = std_pal[i].pen[6];
++		} else {
++			/* (taken for the search alone, not kept: 1.5 KB more program
++			   made a stock Falcon's start 20 ms slower, EPlay 1.57's gate) */
++			bar_pal = x_alloc(256L * sizeof *bar_pal, 3);
++			if ((long)bar_pal <= 0) {
++				bar_pal = 0;
++				i = 0;
++				goto std;
++			}
++			for (i = 0; i < 256; i++)
++				vq_color(vdi_h, (short)i, bar_pal[i]);
++			p_bar = nearest256(theme[0], 0, 0);
++			not[0] = p_bar;
++			p_txt = nearest256(theme[1], not, 1);
++			not[1] = p_txt;
++			p_dim = nearest256(theme[2], not, 2);
++			p_acc = nearest256(theme[3], not, 2);
++			not[2] = p_acc;
++			p_trk = nearest256(theme[4], not, 3);
++			p_alt = nearest256(theme[5], not, 1);
++			p_hdr = nearest256(theme[6], not + 1, 1);
++			Mfree(bar_pal);
++			bar_pal = 0;
++		}
++	} else if (themed) {
++		for (i = 0; i < TP_PENS; i++) {
++			vq_color(vdi_h, 16 + i, saved[i]);
++			vs_color(vdi_h, 16 + i, theme[i]);
++		}
++		p_bar = 16;
++		p_txt = 17;
++		p_dim = 18;
++		p_acc = 19;
++		p_trk = 20;
++		p_alt = 21;
++		p_hdr = 22;
++	} else if (tp_mono) {
++		p_bar = 1;
++		p_txt = p_dim = p_acc = p_trk = 0;
++		p_alt = 0;
++		p_hdr = 1;
++	} else {
++		short n = (short)(1 << planes);
++		p_bar = 1;
++		p_txt = 0;
++		p_dim = pen_nearest(vdi_h, n, 643, 671, 722, 0);
++		p_acc = pen_nearest(vdi_h, n, 247, 714, 1000, 0);
++		p_trk = pen_nearest(vdi_h, n, 290, 318, 380, 0);
++		p_alt = 0;
++		p_hdr = pen_nearest(vdi_h, n, 290, 322, 384, 1);
++		if (p_dim == p_bar)
++			p_dim = 0;
++		if (p_acc == p_bar)
++			p_acc = 0;
++		if (p_trk == p_bar || p_trk == p_acc)
++			p_trk = p_dim;
++	}
++}
++
++void tp_colours_back(void)
++{
++	int i;
++	if (themed)
++		for (i = 0; i < TP_PENS; i++)
++			vs_color(vdi_h, 16 + i, saved[i]);
++}
++
++/* ---- the drawing ---- */
++
++static short cur_fill = -1, cur_pat = -1, cur_line = -1, cur_tcol = -1, cur_fx = -1;
++
++void tp_forget(void)
++{
++	cur_fill = cur_pat = cur_line = cur_tcol = cur_fx = -1;
++}
++
++static void rect(GRECT *r, short x, short y, short w, short h)
++{
++	r->x = x;
++	r->y = y;
++	r->w = w;
++	r->h = h;
++}
++
++/* b cut to a; 0 when nothing is left */
++static int cut(const GRECT *a, GRECT *b)
++{
++	short x1 = a->x > b->x ? a->x : b->x, y1 = a->y > b->y ? a->y : b->y;
++	short x2 = a->x + a->w < b->x + b->w ? a->x + a->w : b->x + b->w;
++	short y2 = a->y + a->h < b->y + b->h ? a->y + a->h : b->y + b->h;
++	b->x = x1;
++	b->y = y1;
++	b->w = x2 - x1;
++	b->h = y2 - y1;
++	return x2 > x1 && y2 > y1;
++}
++
++void tp_begin(const GRECT *clip)
++{
++	short pxy[4];
++	tp_forget();
++	tp_clip = *clip;
++	pxy[0] = clip->x;
++	pxy[1] = clip->y;
++	pxy[2] = clip->x + clip->w - 1;
++	pxy[3] = clip->y + clip->h - 1;
++	text_clip(vdi_h, pxy);
++	vswr_mode(vdi_h, 2);		/* (text over its ground: transparent) */
++	vsl_type(vdi_h, 1);
++}
++
++void tp_end(void)
++{
++	text_noclip(vdi_h);
++}
++
++void tp_box(short x, short y, short w, short h, short pen, int pat)
++{
++	short p[4];
++	if (w <= 0 || h <= 0)
++		return;
++	if (cur_pat != pat) {
++		vsf_interior(vdi_h, pat ? 2 : 1);
++		if (pat)
++			vsf_style(vdi_h, 4);
++		vsf_perimeter(vdi_h, 0);
++		cur_pat = pat;
++	}
++	if (cur_fill != pen) {
++		vsf_color(vdi_h, pen);
++		cur_fill = pen;
++	}
++	p[0] = x;
++	p[1] = y;
++	p[2] = x + w - 1;
++	p[3] = y + h - 1;
++	vr_recfl(vdi_h, p);
++}
++
++static void gbox(const GRECT *r, short pen)
++{
++	tp_box(r->x, r->y, r->w, r->h, pen, 0);
++}
++
++void tp_line(short x1, short y1, short x2, short y2, short pen)
++{
++	short p[4];
++	if (cur_line != pen) {
++		vsl_color(vdi_h, pen);
++		cur_line = pen;
++	}
++	p[0] = x1;
++	p[1] = y1;
++	p[2] = x2;
++	p[3] = y2;
++	v_pline(vdi_h, 2, p);
++}
++
++void tp_text_attr(short pen, short fx)
++{
++	if (cur_tcol != pen) {
++		vst_color(vdi_h, pen);
++		cur_tcol = pen;
++	}
++	if (cur_fx != fx) {
++		vst_effects(vdi_h, fx);
++		cur_fx = fx;
++	}
++}
++
++void tp_text(short x, short y, const char *s, short cols, short pen, short fx)
++{
++	long n = (long)strlen(s);
++	if (n > cols)
++		n = cols;
++	if (n <= 0)
++		return;
++	if (sys_font)
++		sys_font();
++	if (!(cw & 7))
++		x = (x + 3) & ~7;
++	tp_text_attr(pen, fx);
++	text_n(vdi_h, x, y, s, n);
++}
++
++/* ---- the masks ---- */
++
++static short isqrt(long v)
++{
++	short r = 0;
++	while ((long)(r + 1) * (r + 1) <= v)
++		r++;
++	return r;
++}
++
++static int mask_new(TP_MASK *m, short w, short h)
++{
++	long n;
++	m->w = w;
++	m->h = h;
++	m->wpl = (short)((w + 15) / 16);
++	n = (long)m->wpl * h;
++	m->bits = 0;
++	if (!pool || pool_used + n > pool_words)
++		return 0;
++	m->bits = pool + pool_used;
++	pool_used += n;
++	memset(m->bits, 0, (size_t)n * 2);
++	return 1;
++}
++
++static void mask_run(TP_MASK *m, short y, short x0, short x1)
++{
++	short x;
++	for (x = x0; x < x1; x++)
++		m->bits[y * m->wpl + (x >> 4)] |= 0x8000 >> (x & 15);
++}
++
++int tp_mask_disc(TP_MASK *m, short r)
++{
++	short dy;
++	if (!mask_new(m, 2 * r, 2 * r))
++		return 0;
++	for (dy = -r; dy < r; dy++) {
++		long yy = 2 * dy + 1;
++		short dx = isqrt(((long)4 * r * r - yy * yy) / 4);
++		mask_run(m, dy + r, r - dx, r + dx);
++	}
++	return 1;
++}
++
++/* pointing right (dir 1) or left (-1), w by h */
++static void mask_tri(TP_MASK *m, short w, short h, int dir)
++{
++	short i;
++	if (!mask_new(m, w, h))
++		return;
++	for (i = 0; i < h; i++) {
++		short d = i < h - 1 - i ? i : h - 1 - i;
++		short len = (short)(((long)w * (2 * d + 1) + h - 1) / h);
++		if (len > w)
++			len = w;
++		mask_run(m, i, dir > 0 ? 0 : w - len, dir > 0 ? len : w);
++	}
++}
++
++/* the 10 s buttons' sign (EPlay, 17-18 Nov 2026: clear arrows, a thinner
++   ring, no bigger than the other buttons, a smaller 10 centred): a ring a
++   pixel wide, its end turned into an arrowhead pointing down and a gap
++   after it, a pixel clear of a small "10" (3 by 5) centred in it; drawn
++   by hand, a pixel at a time, for the VGA's square pixels (18
++   by 13, Previous and Next 11 high) and for a low resolution's flat ones
++   (18 by 9). Bit 0 of each row its right-hand pixel */
++static const unsigned long skip_big[2][13] = {	/* 18 by 13: back, forward */
++	{ 0x00FC0UL, 0x03870UL, 0x06018UL, 0x04008UL, 0x0C5CCUL, 0x3ED44UL,
++	  0x1C544UL, 0x08544UL, 0x005CCUL, 0x04008UL, 0x06018UL, 0x03870UL,
++	  0x00FC0UL
++	},
++	{ 0x00FC0UL, 0x03870UL, 0x06018UL, 0x04008UL, 0x0C5CCUL, 0x08D5FUL,
++	  0x0854EUL, 0x08544UL, 0x0C5C0UL, 0x04008UL, 0x06018UL, 0x03870UL,
++	  0x00FC0UL
++	}
++};
++static const unsigned long skip_small[2][9] = {	/* 18 by 9: back, forward */
++	{ 0x01FE0UL, 0x07038UL, 0x0C5CCUL, 0x3ED44UL, 0x1C544UL, 0x00544UL,
++	  0x045CCUL, 0x07038UL, 0x01FE0UL
++	},
++	{ 0x01FE0UL, 0x07038UL, 0x0C5CCUL, 0x08D5FUL, 0x0854EUL, 0x08540UL,
++	  0x0C5C8UL, 0x07038UL, 0x01FE0UL
++	}
++};
++
++static void mask_skip(TP_MASK *m, int big, int fwd)
++{
++	short w = 18, h = big ? 13 : 9, y;
++	const unsigned long *rows = big ? skip_big[fwd] : skip_small[fwd];
++	if (!mask_new(m, w, h))
++		return;
++	/* (a row in one step: its bits to the top of a long, two words; not
++	   a pixel at a time, a shift each, 5 ms on an 8 MHz 68000) */
++	for (y = 0; y < h; y++) {
++		unsigned long v = rows[y] << (32 - w);
++		m->bits[y * m->wpl] = (unsigned short)(v >> 16);
++		m->bits[y * m->wpl + 1] = (unsigned short)v;
++	}
++}
++
++void tp_mask_draw(const TP_MASK *m, short x, short y, short pen)
++{
++	GRECT r;
++	MFDB src, dst;
++	short pxy[8], colors[2];
++	if (!m->bits)
++		return;
++	rect(&r, x, y, m->w, m->h);
++	if (!cut(&tp_clip, &r))
++		return;
++	memset(&src, 0, sizeof(src));
++	memset(&dst, 0, sizeof(dst));
++	src.fd_addr = m->bits;
++	src.fd_w = (short)(m->wpl * 16);
++	src.fd_h = m->h;
++	src.fd_wdwidth = m->wpl;
++	src.fd_nplanes = 1;
++	pxy[0] = r.x - x;
++	pxy[1] = r.y - y;
++	pxy[2] = pxy[0] + r.w - 1;
++	pxy[3] = pxy[1] + r.h - 1;
++	pxy[4] = r.x;
++	pxy[5] = r.y;
++	pxy[6] = r.x + r.w - 1;
++	pxy[7] = r.y + r.h - 1;
++	colors[0] = pen;
++	colors[1] = 0;
++	vrt_cpyfm(vdi_h, 2, pxy, &src, &dst, colors);	/* transparent */
++}
++
++/* ---- the layout ---- */
++
++static GRECT w_ctl, w_pos, w_track, w_vol;
++static GRECT b_btn[TP_NEXT + 1];	/* by TP_PREV .. TP_NEXT */
++static short rad;
++static TP_MASK k_ptri, k_prev, k_next, k_spk, k_back, k_fwd;
++
++void tp_layout(const GRECT *ctl, const GRECT *vol)
++{
++	short y, mid, bw, gap, sw, h = ctl->h;
++	w_ctl = *ctl;
++	rect(&w_vol, vol->x + 18, ctl->y + h - 6 - ch / 2 - 5, vol->w - 18, 10);
++	/* Previous, 10 s back, Play/Pause, 10 s forward, Next, the position
++	   under them. The 10 s buttons either side of Play/Pause, Previous and
++	   Next a button further out (EPlay, 17 Nov 2026) */
++	rad = (ch * 13 + 8) / 16;		/* the round button's radius: 13 on VGA */
++	bw = (ch * 22 + 8) / 16;
++	gap = 6;
++	mid = w_ctl.x + w_ctl.w / 2;
++	y = ctl->y + 6;
++	rect(&b_btn[TP_PLAY], mid - rad, y, 2 * rad, 2 * rad);
++	sw = ch >= 16 ? bw : bw + 7;	/* (the 10 s buttons: room for the "10" in a low resolution's flat pixels) */
++	rect(&b_btn[TP_BACK], mid - rad - gap - sw, y + rad - bw / 2, sw, bw);
++	rect(&b_btn[TP_FWD], mid + rad + gap, y + rad - bw / 2, sw, bw);
++	rect(&b_btn[TP_PREV], mid - rad - 2 * gap - sw - bw, y + rad - bw / 2, bw, bw);
++	rect(&b_btn[TP_NEXT], mid + rad + 2 * gap + sw, y + rad - bw / 2, bw, bw);
++	/* the times, 5 characters and a gap each side of the track */
++	y = w_vol.y + 5 - ch / 2;
++	rect(&w_pos, w_ctl.x, y, w_ctl.w, ch);
++	rect(&w_track, w_ctl.x + 5 * cw + 4, y + ch / 2 - 2, w_ctl.w - 10 * cw - 8, 4);
++	{
++		short g = (short)(rad * 14 / 13), hh = b_btn[TP_PREV].h / 2;
++		pool_used = 0;
++		mask_tri(&k_ptri, g * 3 / 4 + 1, g, 1);
++		mask_tri(&k_prev, hh * 3 / 4 + 1, hh, -1);
++		mask_tri(&k_next, hh * 3 / 4 + 1, hh, 1);
++		mask_tri(&k_spk, 5, 13, -1);
++		mask_skip(&k_back, ch >= 16, 0);
++		mask_skip(&k_fwd, ch >= 16, 1);
++	}
++}
++
++void tp_area(int what, GRECT *r)
++{
++	if (what >= TP_PREV && what <= TP_NEXT)
++		*r = b_btn[what];
++	else if (what == -TPP_NAV) {
++		*r = b_btn[TP_PREV];
++		r->w = b_btn[TP_NEXT].x + b_btn[TP_NEXT].w - r->x;
++	} else if (what == -TPP_TIME || what == TP_POS)
++		*r = w_pos;
++	else if (what == -TPP_VOL || what == TP_VOL) {
++		*r = w_vol;
++		r->x -= 18;
++		r->w += 18;
++	} else
++		*r = w_ctl;
++}
++
++static int in(const GRECT *b, short x, short y)
++{
++	return x >= b->x && x < b->x + b->w && y >= b->y && y < b->y + b->h;
++}
++
++int tp_hit(short x, short y)
++{
++	int i;
++	GRECT pos;
++	for (i = TP_PREV; i <= TP_NEXT; i++)
++		if (in(&b_btn[i], x, y))
++			return i;
++	pos = w_track;
++	pos.y = w_pos.y - 2;
++	pos.h = w_pos.h + 4;
++	pos.x -= 4;
++	pos.w += 8;
++	if (in(&pos, x, y))
++		return TP_POS;
++	pos = w_vol;			/* (a little taller and wider than it looks) */
++	pos.x -= 4;
++	pos.w += 8;
++	pos.y -= 3;
++	pos.h += 6;
++	if (in(&pos, x, y))
++		return TP_VOL;
++	return TP_NONE;
++}
++
++int tp_pos_at(short x)
++{
++	long p = (long)(x - w_track.x) * 1000 / (w_track.w > 0 ? w_track.w : 1);
++	return p < 0 ? 0 : p > 1000 ? 1000 : (int)p;
++}
++
++int tp_vol_at(short x, int max)
++{
++	long v = ((long)(x - w_vol.x) * max + w_vol.w / 2) / (w_vol.w > 0 ? w_vol.w : 1);
++	return v < 0 ? 0 : v > max ? max : (int)v;
++}
++
++/* ---- the controls ---- */
++
++static void fmt_time(char *out, int n, long ms)
++{
++	long s = ms / 1000;
++	snprintf(out, (size_t)n, "%ld:%02ld", s / 60, s % 60);
++}
++
++/* the speaker (its waves as loud as it is) and the volume, drawn as the
++   position is (EPlay, 3 Nov 2026) */
++static void draw_vol(const TP_STATE *s)
++{
++	short x = w_vol.x - 18, y = w_vol.y + 5;
++	int v = s->vol;
++	short fillw = s->vol_max > 0 ? (short)((long)w_vol.w * v / s->vol_max) : 0;
++	tp_box(x, w_vol.y, w_vol.x - x, w_vol.h, p_bar, 0);
++	tp_box(w_vol.x, w_vol.y, w_vol.w, w_vol.h, p_bar, 0);
++	tp_box(x, y - 2, 4, 5, p_txt, 0);
++	tp_mask_draw(&k_spk, x + 3, y - 6, p_txt);
++	if (v > 0)
++		tp_line(x + 10, y - 2, x + 10, y + 2, p_txt);
++	if (v > s->vol_max / 2)
++		tp_line(x + 13, y - 4, x + 13, y + 4, p_txt);
++	tp_box(w_vol.x, w_vol.y + 4, w_vol.w, 2, p_trk, 0);
++	tp_box(w_vol.x, w_vol.y + 3, fillw, 4, p_acc, 0);
++}
++
++static void draw_play(const TP_STATE *s)
++{
++	GRECT *b = &b_btn[TP_PLAY];
++	short cx = b->x + rad, cy = b->y + rad, g = (short)(rad * 14 / 13);
++	/* the bare symbol in the family's accent, as the volume's (EPlay's
++	   design E, 8 Nov 2026: no disc round it); white while pressed */
++	short pen = s->held == TP_PLAY ? p_txt : s->loaded ? p_acc : p_trk, w = (short)((g + 2) / 4);
++	gbox(b, p_bar);
++	if (s->playing) {
++		/* Pause's two bars, a bar's width apart */
++		tp_box(cx - w - w / 2, cy - g / 2, w, g, pen, 0);
++		tp_box(cx + w - w / 2, cy - g / 2, w, g, pen, 0);
++	} else
++		tp_mask_draw(&k_ptri, cx - g * 3 / 8, cy - g / 2, pen);
++}
++
++static void draw_nav(const TP_STATE *s)
++{
++	/* Previous, Next: dim where there is none; the 10 s buttons dim where
++	   the file can't go there (none, a stream, no length) */
++	static const unsigned char order[4] = { TP_PREV, TP_NEXT, TP_BACK, TP_FWD };
++	int k;
++	for (k = 0; k < 4; k++) {
++		int i = order[k];
++		GRECT *c = &b_btn[i], r = *c;
++		short x = c->x + c->w / 2, y = c->y + c->h / 2, h = c->h / 2, ww = h * 3 / 4, pen;
++		const TP_MASK *m;
++		if (!cut(&tp_clip, &r))
++			continue;	/* (only those in the redraw's rectangle) */
++		gbox(c, p_bar);
++		switch (i) {
++		case TP_PREV:
++			pen = s->held == TP_PREV ? p_acc : s->can_prev ? p_txt : p_dim;
++			tp_box(x - ww / 2 - 2, y - h / 2, 2, h, pen, 0);
++			tp_mask_draw(&k_prev, x - ww / 2, y - h / 2, pen);
++			break;
++		case TP_NEXT:
++			pen = s->held == TP_NEXT ? p_acc : s->can_next ? p_txt : p_dim;
++			tp_mask_draw(&k_next, x - ww / 2, y - h / 2, pen);
++			tp_box(x + ww / 2 + 1, y - h / 2, 2, h, pen, 0);
++			break;
++		default:
++			pen = s->held == i ? p_acc : s->can_skip ? p_txt : p_dim;
++			tp_skip_drawn = s->can_skip;
++			m = i == TP_BACK ? &k_back : &k_fwd;
++			tp_mask_draw(m, c->x + (c->w - m->w) / 2, c->y + (c->h - m->h) / 2, pen);
++			break;
++		}
++	}
++}
++
++static void draw_time(const TP_STATE *s)
++{
++	char a[12], b[12];
++	long len = s->len_ms, at = s->at_ms, fillw;
++	gbox(&w_pos, p_bar);
++	if (s->live) {
++		/* a stream: the time since it began, "Live" for the length, the
++		   position greyed (nothing to go to) */
++		fmt_time(a, sizeof(a), at);
++		tp_text(w_track.x - 4 - (short)strlen(a) * cw, w_pos.y, a, 6, p_dim, 0);
++		tp_text(w_track.x + w_track.w + 4, w_pos.y, "Live", 6, p_dim, 0);
++		tp_box(w_track.x, w_track.y + 1, w_track.w, 2, p_trk, 0);
++		return;
++	}
++	fmt_time(a, sizeof(a), at);
++	fmt_time(b, sizeof(b), len);
++	tp_text(w_track.x - 4 - (short)strlen(a) * cw, w_pos.y, a, 6, p_dim, 0);
++	tp_text(w_track.x + w_track.w + 4, w_pos.y, b, 6, p_dim, 0);
++	tp_box(w_track.x, w_track.y + 1, w_track.w, 2, p_trk, 0);
++	fillw = len > 0 ? w_track.w * at / len : 0;
++	tp_box(w_track.x, w_track.y, (short)fillw, 4, p_acc, 0);
++}
++
++void tp_draw(int parts, const TP_STATE *s)
++{
++	if (parts & TPP_VOL)
++		draw_vol(s);
++	if (parts & TPP_PLAY)
++		draw_play(s);
++	if (parts & TPP_NAV)
++		draw_nav(s);
++	if (parts & TPP_TIME)
++		draw_time(s);
++}
+diff --git a/common/ui/transport.h b/common/ui/transport.h
+new file mode 100644
+index 0000000..06fdbd8
+--- /dev/null
++++ b/common/ui/transport.h
+@@ -0,0 +1,113 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Copyright (C) 2026 AERA | Erez Yaary */
++/*
++ * transport.h - a player's controls, as EPlay draws them (its design D, 3
++ * Nov 2026, and the 10 s buttons of 17 Nov 2026), so that every player in
++ * the family has the same ones (EVideo's strip under the picture, decided
++ * 6 Dec 2026): Previous, 10 s back, Play/Pause, 10 s forward and Next in
++ * a row, the position under them with the times either side, and the
++ * speaker with the volume. From EPlay's bar.c.
++ *
++ * Rectangles and lines are the VDI's; a triangle or a sign is a one-plane
++ * mask made once (tp_layout) in a block of ST RAM the program gives
++ * (tp_init), blitted in its pen (vrt_cpyfm, transparent) and cut to the
++ * redraw's rectangle by hand, as a raster copy isn't clipped. Sizes follow
++ * the system font's cell (ch 16 on VGA: the round button's radius 13).
++ *
++ *     tp_init(pool, words, sysfont);    once: the masks' ST RAM
++ *     tp_colours(0);                    at the start; tp_colours_back()
++ *                                       at the end
++ *     tp_layout(&controls, &volume);    as the window is laid out
++ *     tp_begin(&clip); tp_draw(TPP_ALL, &state); tp_end();
++ *     tp_hit(x, y), tp_pos_at(x), tp_vol_at(x, max)
++ *
++ * The drawing helpers (tp_box, tp_line, tp_text, the masks) keep the VDI's
++ * fill, line and text attributes as last set, so a program that draws the
++ * rest of its window through them shares that; one that sets those
++ * attributes itself calls tp_forget() after.
++ */
++#ifndef AERA_TRANSPORT_H
++#define AERA_TRANSPORT_H
++
++#include "gemui.h"
++
++/* the controls (tp_hit, tp_area, TP_STATE's held) */
++enum { TP_NONE, TP_PREV, TP_BACK, TP_PLAY, TP_FWD, TP_NEXT, TP_POS, TP_VOL };
++
++/* what tp_draw draws: or-ed */
++#define TPP_PLAY 1		/* Play/Pause */
++#define TPP_NAV  2		/* Previous, 10 s back, 10 s forward, Next */
++#define TPP_TIME 4		/* the times and the position */
++#define TPP_VOL  8		/* the speaker and the volume */
++#define TPP_ALL  15
++
++/* the pens (tp_pen[]): the strip's ground, its text, dim text, the accent,
++   the track; and a list's other rows and its header, for a program that
++   shows one under the strip (EPlay) */
++enum { TP_BAR, TP_TXT, TP_DIM, TP_ACC, TP_TRK, TP_ALT, TP_HDR, TP_PENS };
++extern short tp_pen[TP_PENS];
++extern int tp_mono;		/* black and white: a mono screen, or TPC_MONO */
++
++/* the pens from the screen: in true colour pens 16 to 22 set to the
++   family's (the guidelines' 5.2: tp_colours_back puts them back); in 256
++   colours the nearest of the screen's own, the palette left as it is; in
++   16 or 4 the strip black with white text, the rest the nearest of those;
++   in mono black and white. TPC_MONO: black and white on any screen (the
++   video holding the colour pens) */
++#define TPC_MONO 1
++void tp_colours(int flags);
++void tp_colours_back(void);
++
++/* pool: ST RAM for the masks, words long (EPlay's 1,536 holds its record's
++   discs as well); sysfont: called before a text, to have the system font
++   (0: it always is) */
++void tp_init(unsigned short *pool, long words, void (*sysfont)(void));
++
++/* ctl: the controls' place, the buttons at its top, the position at its
++   foot; vol: the speaker's and the volume's, its x and width (its foot
++   level with ctl's). Makes the masks */
++void tp_layout(const GRECT *ctl, const GRECT *vol);
++/* a control's rectangle (TP_...); TPP_NAV, Previous to Next; TPP_TIME, the
++   times' row; TPP_VOL, the speaker and the volume (parts given as -part) */
++void tp_area(int what, GRECT *r);
++
++typedef struct {
++	int playing;		/* Pause's two bars; else Play's triangle */
++	int loaded;		/* something to play: Play in the accent, else the track's pen */
++	int can_prev, can_next;	/* bright, else dim */
++	int can_skip;		/* the 10 s buttons bright, else dim */
++	int held;		/* the control drawn pressed (TP_...), TP_NONE */
++	int live;		/* a stream: the time since it began, "Live", no position */
++	long at_ms, len_ms;	/* the position (live: the time since it began) */
++	int vol, vol_max;	/* the volume, 0 to vol_max */
++} TP_STATE;
++
++/* the redraw's rectangle: the text clipped to it, the writing mode
++   transparent, the line solid; tp_end the text unclipped */
++void tp_begin(const GRECT *clip);
++void tp_end(void);
++void tp_draw(int parts, const TP_STATE *s);
++extern int tp_skip_drawn;	/* can_skip as the 10 s buttons were last drawn (-1: not yet) */
++
++int tp_hit(short x, short y);	/* TP_... (the position and the volume a little larger than drawn) */
++int tp_pos_at(short x);		/* x on the position: 0 to 1000 */
++int tp_vol_at(short x, int max);	/* x on the volume: 0 to max */
++
++/* ---- the drawing the controls do, for the rest of the window ---- */
++extern GRECT tp_clip;		/* tp_begin's */
++void tp_forget(void);		/* the attributes not as last set here */
++void tp_box(short x, short y, short w, short h, short pen, int pat);	/* pat: a grey pattern */
++void tp_line(short x1, short y1, short x2, short y2, short pen);
++/* text in a pen, transparent, cut to cols characters, in the system font;
++   fx the VDI's effects */
++void tp_text(short x, short y, const char *s, short cols, short pen, short fx);
++void tp_text_attr(short pen, short fx);	/* the text's pen and effects, for the program's own text */
++
++typedef struct {
++	short w, h, wpl;
++	unsigned short *bits;
++} TP_MASK;
++int tp_mask_disc(TP_MASK *m, short r);	/* a disc of radius r, after the controls' masks */
++void tp_mask_draw(const TP_MASK *m, short x, short y, short pen);	/* cut to tp_clip */
++
++#endif
+-- 
+2.43.0
+
