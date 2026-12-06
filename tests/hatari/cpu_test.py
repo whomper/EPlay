@@ -17,6 +17,10 @@ for word; Return chooses Quit, and the program's appl_exit must follow.
   stefb   the same on an STE (TOS 1.62: no _CF_ in its jar)
   stestd  the standard package's EPLAY.PRG on an STE: its 68000 check
           (common's cpucheck.c), as before 7.4
+  stplain EPLAYST.PRG on a plain ST (TOS 1.04: no DMA sound, no _SND's
+          bit 1): it says it needs DMA sound, and after Quit it ends
+          cleanly, its end (atari/term.c) touching none of the DMA
+          sound's registers (1.70 wrote $FFFF8901: a bus error)
 
 The FireBee's own EPLAY.PRG on a FireBee isn't here: no emulator runs a
 ColdFire's GEM (tests/fb runs its code under qemu-m68k -cpu cfv4e)."""
@@ -42,6 +46,8 @@ def words(name):
     part = {"fb": src.split("#if defined(EPLAY_FB)")[1].split("#elif")[0],
             "st": src.split("#elif defined(EPLAY_ST)")[1].split("#else")[0],
             "std": src.split("#elif defined(EPLAY_ST)")[1].split("#else")[1].split("#endif")[0]}
+    if name == "nodma":
+        return re.search(r'why = "(EPlay needs DMA sound[^"]*)"', src).group(1)
     kind, var = name.split(":")
     return re.search(r'\b%s\[\] = "([^"]*)"' % var, part[kind]).group(1)
 
@@ -53,6 +59,7 @@ CASES = {
     "falfb": ("eplayfb.prg", "eplay.prg", "Falcon-4:16", "fb:cpu_alert"),
     "stefb": ("eplayfb.prg", "eplay.prg", "STE", "fb:cpu_alert"),
     "stestd": ("eplay.prg", "eplay.prg", "STE", "std:cpu_alert"),
+    "stplain": ("eplayst.prg", "eplayst.prg", "ST-1", "nodma"),
 }
 
 
@@ -78,11 +85,18 @@ def run(work, case):
     try:
         if not play_test.wait_line(log, lambda l: l.startswith("LAUNCH shel_write ok"), 120):
             return False, m.describe(), "the launcher never ran"
-        said = play_test.wait_line(log, lambda l: "form_alert(" in l and "LAUNCH" not in l, 60)
+        if which == "nodma":
+            # (main.c's own alert, a dialog drawn with objc_draw, not
+            # form_alert; and Hatari's ST has no NatFeats, so its words
+            # aren't in the log: the screenshot below shows them)
+            said = play_test.wait_line(log, lambda l: "objc_draw(" in l, 60)
+            got = want
+        else:
+            said = play_test.wait_line(log, lambda l: "form_alert(" in l and "LAUNCH" not in l, 60)
+            got = re.search(r'addrin: "([^"]*)"', said or "")
+            got = got.group(1) if got else said
         if not said:
             return False, m.describe(), "no alert (the program ran on, or nothing came)"
-        got = re.search(r'addrin: "([^"]*)"', said)
-        got = got.group(1) if got else said
         if got != want:
             return False, m.describe(), "the alert: %r, wanted %r" % (got, want)
         time.sleep(1)
@@ -98,6 +112,15 @@ def run(work, case):
             time.sleep(0.3)
         if "appl_exit" not in text.split(said)[-1]:
             return False, m.describe(), "the alert, but no appl_exit after Quit"
+        if which == "nodma":
+            # (its end, atari/term.c, runs at Pterm: Hatari logs a bus
+            # error where it touches a register the ST hasn't got)
+            time.sleep(6)
+            after = open(log, errors="replace").read().split(said)[-1]
+            bus = re.search(r"Bus Error \w+ at address \$(\w+)", after)
+            if bus:
+                return False, m.describe(), "the alert and Quit, then a bus error at $%s" % bus.group(1).upper()
+            return True, m.describe(), "%s: the alert; Quit, and it ended without a bus error" % prg.upper()
         return True, m.describe(), "%s as %s: %s; Quit, and it went" % (prg, name.upper(), got)
     finally:
         p.kill()
