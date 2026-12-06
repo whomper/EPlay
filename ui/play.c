@@ -1854,6 +1854,9 @@ static void fill_one(unsigned long t0, int ms, int low)
 	long piece = low ? PIECE / 2 : PIECE;
 	int must = low;
 	long owe = 0, got = 0;
+#ifdef EPLAY_ST
+	int reads = 0;
+#endif
 	unsigned long now = ms_now();
 #ifndef EPLAY_ST
 	if (gsd) {
@@ -1884,6 +1887,16 @@ static void fill_one(unsigned long t0, int ms, int low)
 	fill_last = now;
 	while (!src_done && (must || got < owe || ms_now() - t0 < (unsigned long)ms)) {
 		long free = q_size - (q_w - q_r), at = q_woff, n = q_size - at, r;
+#ifdef EPLAY_ST
+		/* (the STE, a file's PCM: three pieces a turn at most, as a disk
+		   gives in the turn's time. A read that answers at once (Hatari's
+		   drive, a RAM disk) went on for the whole queue's room, ten
+		   pieces at a file's start; the tick then took all of them into
+		   its ring in one go, 150 ms of the 68000, GEM stopped; 6 Dec
+		   2026) */
+		if (!net && reads >= 3 && !must && got >= owe)
+			break;
+#endif
 		if (n > free)
 			n = free;
 		if (n > piece)
@@ -1916,6 +1929,9 @@ static void fill_one(unsigned long t0, int ms, int low)
 			}
 		} else {
 			unsigned long a = ms_now();
+#ifdef EPLAY_ST
+			reads++;
+#endif
 			r = src_read(q + at, n);
 			if (disk_kbs > 0 && r > 0)
 				/* (the rigs' DISKKBS=: each read takes a real disk's
