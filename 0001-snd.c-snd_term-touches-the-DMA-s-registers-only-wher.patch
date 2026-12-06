@@ -1,0 +1,61 @@
+From 58725fe8fff5a3fcdce34b1a70ceecb9aea8477c Mon Sep 17 00:00:00 2001
+From: AERA | Erez Yaary <yaary@me.com>
+Date: Sun, 6 Dec 2026 17:38:26 +0000
+Subject: [PATCH] snd.c: snd_term touches the DMA's registers only where
+ snd_init found them
+
+On a plain ST (TOS 1.04, no _SND bit 1) snd_init answers "no DMA sound"
+and the program quits; its end (EPlay's term.c, at Pterm) still called
+snd_term, which wrote $FFFF8901: a bus error, two bombs. snd_init now
+notes that it found the DMA (the STE's or TT's 8-bit, or the Falcon's),
+and snd_term returns at once where it didn't.
+
+Found by the hub's family check on ST-2 (TOS 1.04); 1.70 the same.
+EPlay's rig: tests/hatari/cpu_test.py stplain fails before, passes after.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01SZeNoDozTmbWt4s2sFN9eL
+---
+ common/atari/snd.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/common/atari/snd.c b/common/atari/snd.c
+index e8111fe..33f638a 100644
+--- a/common/atari/snd.c
++++ b/common/atari/snd.c
+@@ -718,9 +718,16 @@ long snd_ext_measure(void)
+ 
+ /* the sound stopped and the matrix put back from supervisor mode, no
+    XBIOS (term.c: EPlay ending however it ends) */
++static char dma_found;		/* snd_init found the DMA's registers: snd_term may touch them */
++
+ void snd_term(void)
+ {
+ 	XBV(snd_xb_term());
++	/* (only where snd_init found the DMA: a plain ST hasn't its registers,
++	   and a program's end ran here after its "needs DMA sound" alert, a
++	   bus error at $FFFF8901; 6 Dec 2026) */
++	if (!dma_found)
++		return;
+ 	*(volatile unsigned char *)0xffff8901L = 0;	/* the DMA's play off */
+ 	if (snd_dma8)
+ 		return;
+@@ -755,6 +762,7 @@ int snd_init(const char **why)
+ 			return 0;
+ 		}
+ 		snd_dma8 = 1;
++		dma_found = 1;
+ 		/* a 68020 or better interpolates (a TT); the 68000 takes the
+ 		   nearest sample. A TT's DMA has no 6,258 Hz */
+ 		snd_dma8_interp = get_cookie(0x5F435055L) >= 20;	/* '_CPU' */
+@@ -766,6 +774,7 @@ int snd_init(const char **why)
+ 	/* the sound system only while the program plays (snd_take, snd_give: a
+ 	   tester, 9 Nov 2026, found it held while nothing played, so no other
+ 	   player could have it): taken now for the clock's measure, given back */
++	dma_found = 1;
+ 	if (snd_take())		/* (it measures the clock, once) */
+ 		snd_give();
+ 	return 1;
+-- 
+2.43.0
+
