@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-2.0-or-later
 | Copyright (C) 2026 AERA | Erez Yaary
 | pad.S - written by tools/mkpad.py against this commit's build/atari/eplay.map (the profiling build at the shipped layout): do not edit.
-| 591 pads, 101432 bytes, each section at its place there, mod the 68030's
+| 591 pads, 101856 bytes, each section at its place there, mod the 68030's
 | 256-byte caches (the 68030's build alone; the Makefile keeps each one)
 	.section ".text.!","ax"
 	.globl ep_pad_0
@@ -966,7 +966,7 @@ ep_pad_239:
 	.section ".text.play_open!","ax"
 	.globl ep_pad_240
 ep_pad_240:
-	.space 22
+	.space 222
 	.section ".text.play_pause!","ax"
 	.globl ep_pad_241
 ep_pad_241:
@@ -1395,7 +1395,7 @@ ep_pad_346:
 	.globl ep_pad_347
 ep_pad_347:
 	.space 252
-	.section ".rodata.CSWTCH.1887!","a"
+	.section ".rodata.CSWTCH.1889!","a"
 	.globl ep_pad_348
 ep_pad_348:
 	.space 44
@@ -1518,7 +1518,7 @@ ep_pad_377:
 	.section ".rodata.redraw_in.str1.1!","a"
 	.globl ep_pad_378
 ep_pad_378:
-	.space 20
+	.space 244
 	.section ".rodata.save_types!","a"
 	.globl ep_pad_379
 ep_pad_379:

@@ -2409,7 +2409,8 @@ int play_open(const char *path, char *err, int n)
 			/* the DSP where it is there and free; else, on a 68060 or a
 			   68080, the CPU: MP3FPU.OVL on its FPU (12 Nov 2026),
 			   MP3INT.OVL without one (16 Nov 2026), a station's too */
-			int dr = settings_mp3cpu() && cmp3_can() ? DSPMP3_BUSY : dspmp3_open();
+			int asked = settings_mp3cpu() && cmp3_can();	/* (Settings: MP3 on the CPU) */
+			int dr = asked ? DSPMP3_BUSY : dspmp3_open();
 			if (dr != DSPMP3_OK && (dr == DSPMP3_NONE || dr == DSPMP3_BUSY) && cmp3_can()) {
 				if (!cmp3_load(err, n)) {
 					close_file();
@@ -2417,7 +2418,8 @@ int play_open(const char *path, char *err, int n)
 				}
 				cmp = 1;
 				dsp = 0;
-				elog("MP3 on the %s (%s): the DSP %s", cmp3_cpu(), cmp3_what(), dr == DSPMP3_BUSY ? "in use" : "not there");
+				elog("MP3 on the %s (%s): %s", cmp3_cpu(), cmp3_what(), asked ? "as Settings asks" :
+				     dr == DSPMP3_BUSY ? "the DSP in use" : "the DSP not there");
 			}
 			if (!take_queue(cmp ? 4 : 1)) {
 				snprintf(err, n, "There isn't the memory to play.");
