@@ -55,6 +55,10 @@ extern int tp_mono;		/* black and white: a mono screen, or TPC_MONO */
    in mono black and white. TPC_MONO: black and white on any screen (the
    video holding the colour pens) */
 #define TPC_MONO 1
+/* TPC_PIC: on 256 colours none of the picture's pens 192-255 (picpens.h),
+   which a picture of the program's own takes while its window is on top
+   (EVideo's video): the nearest of pens 0-191 */
+#define TPC_PIC 2
 void tp_colours(int flags);
 void tp_colours_back(void);
 

@@ -4,8 +4,10 @@
 # stack of its own against netbench.py on the Pi (UDP port 8799), 68000
 # code for every machine:
 #   make            build/NETTEST.TOS
-#   make test       the host build (on model.c, a DP8390) against fakewire.py,
-#                   a Pi played here with netbench.py's own code
+#   make test       the host build (on model.c, a DP8390) against this
+#                   computer's own network stack through a TAP interface
+#                   (root), netbench.py serving: fakewire.py, whole and
+#                   with every 37th frame lost
 CROSS   ?= m68k-linux-gnu-
 CC      := $(CROSS)gcc
 GCCINC  := $(shell $(CC) -print-file-name=include 2>/dev/null)
@@ -37,6 +39,7 @@ $(B)/nettest_host: nettest.c model.c model.h | $(B)
 	cc -O2 -Wall -Wextra -DHOST -fsanitize=address,undefined -o $@ nettest.c model.c
 test: $(B)/nettest_host
 	python3 fakewire.py $(B)/nettest_host
+	NETDROP=37 python3 fakewire.py $(B)/nettest_host
 $(B):
 	mkdir -p $@
 clean:

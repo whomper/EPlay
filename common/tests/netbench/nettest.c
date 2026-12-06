@@ -3,8 +3,8 @@
 /*
  * NETTEST.TOS: how fast a NetUSBee (or an EtherNEC: an RTL8019AS on the
  * cartridge port) can move data, with no STinG and no MiNTnet: a network
- * stack of its own, just enough for the test (ARP, IPv4, ICMP echo, UDP),
- * talking to netbench.py on the Pi (UDP port 8799). Boot without STinG
+ * stack of its own, just enough for the test (ARP, IPv4, ICMP echo, UDP,
+ * a small TCP), talking to netbench.py on the Pi (port 8799, UDP and TCP). Boot without STinG
  * (or anything else that drives the card), then run it from the desktop.
  *
  * The card: its chip's registers read at $FA0000 + reg * 512, and written
@@ -19,14 +19,23 @@
  *   1 the card alone: its buffer written and read through the port (the
  *     bytes checked), by a loop in C and by the unrolled assembly the test
  *     uses: the ceiling of the port itself, no network;
- *   2 ARP and 50 pings to the Pi (the Pi's own kernel answers);
- *   3 the Falcon sending 4 s of UDP to the Pi: 1472 bytes a datagram with
- *     no UDP checksum, the same with it, and 512 bytes: what the Falcon put
- *     out and what the Pi counted;
- *   4 the Pi sending 3 s at each of a row of rates: what arrived, what was
- *     lost, how often the card's ring was full: the fastest rate with no
- *     loss is what the Falcon can take;
- *   5 echo: a datagram there and back, as fast as they go.
+ *   2 the Internet checksum over 1472 bytes: in C, in assembly, and in
+ *     assembly with a 68030's data cache on;
+ *   3 ARP and 50 pings to the Pi (the Pi's own kernel answers);
+ *   4 the Falcon sending 4 s of UDP to the Pi: 1472 bytes a datagram with
+ *     no UDP checksum, with it in C, in assembly, in assembly with the data
+ *     cache on, and 512 bytes: what the Falcon put out and what the Pi
+ *     counted;
+ *   5 the Pi sending 3 s at each of a row of rates, every datagram's
+ *     checksum checked as a stack would: what arrived, what was lost, how
+ *     often the card's ring was full;
+ *   6 echo: a datagram there and back, as fast as they go;
+ *   7 TCP, the Falcon sending 3 s with 2, 4 and 8 segments in flight, the
+ *     Pi counting;
+ *   8 TCP, the Pi sending 3 s into windows of 2920 to 17520 bytes, every
+ *     segment checked and acknowledged.
+ * From part 5 on the data cache is on (a 68030) except while the card is
+ * read or written, as a driver would run it.
  *
  * Addresses: NETTEST.INF in its folder (FALCON=, PI=), asked for at the
  * start with what it holds as the default. The host build (make host,
@@ -53,6 +62,24 @@ static u32 hz(void) { return model_hz(); }
 static void out(const char *s) { fputs(s, stdout); fflush(stdout); }
 static void cache_off(void) {}
 static void cache_back(void) {}
+static void dc_set(int on) { (void)on; }
+static long cacr_was = -1;
+static long cpu;
+/* csum_acc in C: what netcopy.S does on the Atari */
+static u32 csum_acc(const u8 *p, long n, u32 sum)
+{
+	uint64_t s = sum;
+	while (n > 1) {
+		s += (u32)(p[0] << 8 | p[1]);
+		p += 2;
+		n -= 2;
+	}
+	if (n)
+		s += (u32)(p[0] << 8);
+	while (s >> 32)
+		s = (s & 0xffffffffu) + (s >> 32);
+	return (u32)s;
+}
 static char inf_path[] = "build/NETTEST.INF";
 static char log_path[] = "build/NETTEST.LOG";
 #else
@@ -63,6 +90,7 @@ long nf_on = 0;
 #define WR(r, v)	((void)*(volatile u8 *)(0xFB0000L + ((long)(r) << 9) + ((long)(u8)(v) << 1)))
 void ne_in(u8 *dst, long n);		/* netcopy.S: n bytes from the data port */
 void ne_out(const u8 *src, long n);	/* netcopy.S: n bytes to the data port */
+u32 csum_acc(const u8 *p, long n, u32 sum);	/* netcopy.S: the checksum's sum, p even */
 #define HZ200 (*(volatile u32 *)0x4baL)
 static u32 hz(void) { return HZ200; }
 static void out(const char *s) { Cconws(s); }
@@ -96,6 +124,16 @@ static void cache_off(void)
 		cacr_was = c;
 		c = (c & ~0x100L) | 0x800L;		/* data cache off, cleared */
 		__asm__ volatile("move.l %0,%%d0\n\t.long 0x4e7b0002" : : "d"(c) : "d0");	/* movec d0,cacr */
+	}
+}
+
+/* the data cache on (cleared: what the CPU wrote while it was off isn't in
+   it) or off, for the parts that run as a driver would */
+static void dc_set(int on)
+{
+	if (cpu == 3) {
+		long c = on ? (cacr_was | 0x900L) : ((cacr_was & ~0x100L) | 0x800L);
+		__asm__ volatile("move.l %0,%%d0\n\t.long 0x4e7b0002" : : "d"(c) : "d0");
 	}
 }
 
@@ -183,6 +221,7 @@ static void kbs(char *b, int n, u32 bytes, u32 ticks)
 #define RXSTOP	0x60
 
 static u8 my_mac[6], pi_mac[6], bcast[6] = { 255, 255, 255, 255, 255, 255 };
+static int drv;		/* the data cache on but while the card is used */
 static u8 my_ip[4], pi_ip[4];
 static int have_pi_mac;
 static u32 overruns, bad_frames;
@@ -311,6 +350,8 @@ static void nic_send(const u8 *f, int n)
 	u32 t0;
 	if (n < 60)
 		n = 60;
+	if (drv)
+		dc_set(0);
 	wr_mem((u16)(page << 8), f, (u16)n);
 	t0 = hz();
 	while (RD(CR) & 0x04)		/* the one before still going */
@@ -323,12 +364,26 @@ static void nic_send(const u8 *f, int n)
 	WR(CR, 0x26);			/* transmit */
 	tx_next ^= 1;
 	tx_frames++;
+	if (drv)
+		dc_set(1);
 }
 
 /* ---- receiving: the next frame from the ring, its length; 0 if none */
-static u8 rx[1600];
+static u8 rx[1600] __attribute__((aligned(4)));
 
+static int nic_recv_card(void);
 static int nic_recv(void)
+{
+	int n;
+	if (drv)
+		dc_set(0);
+	n = nic_recv_card();
+	if (drv)
+		dc_set(1);
+	return n;
+}
+
+static int nic_recv_card(void)
 {
 	u8 hdr[4], next, cur;
 	u16 len, addr, first;
@@ -366,7 +421,15 @@ static int nic_recv(void)
 }
 
 /* ---- IP */
-static u16 csum(const u8 *p, int n, u32 sum)
+static u16 fold(u32 sum)
+{
+	while (sum >> 16)
+		sum = (sum & 0xffff) + (sum >> 16);
+	return (u16)~sum;
+}
+
+/* the checksum (the sum's complement) in C, as NETTEST 1 had it */
+static u16 csum_c(const u8 *p, int n, u32 sum)
 {
 	while (n > 1) {
 		sum += (u32)(p[0] << 8 | p[1]);
@@ -375,16 +438,21 @@ static u16 csum(const u8 *p, int n, u32 sum)
 	}
 	if (n)
 		sum += (u32)(p[0] << 8);
-	while (sum >> 16)
-		sum = (sum & 0xffff) + (sum >> 16);
-	return (u16)~sum;
+	return fold(sum);
+}
+
+/* and by csum_acc (p even), what every part but 4's C row uses */
+static u16 csum(const u8 *p, int n, u32 sum)
+{
+	return fold(csum_acc(p, n, sum));
 }
 
 static void put16(u8 *p, u16 v) { p[0] = (u8)(v >> 8); p[1] = (u8)v; }
 static u16 get16(const u8 *p) { return (u16)(p[0] << 8 | p[1]); }
 static u32 get32(const u8 *p) { return (u32)get16(p) << 16 | get16(p + 2); }
 
-static u8 tx[1600];
+#define PORT 8799
+static u8 tx[1600] __attribute__((aligned(4)));
 static u16 ip_id;
 
 /* an Ethernet and IP header to the Pi (proto 1 or 17) for n bytes after it */
@@ -407,8 +475,6 @@ static void ip_head(u8 *f, int proto, int n)
 	put16(f + 24, csum(f + 14, 20, 0));
 }
 
-#define PORT 8799
-
 static void udp_send(const u8 *data, int n, int with_csum)
 {
 	u8 *u = tx + 34;
@@ -421,7 +487,7 @@ static void udp_send(const u8 *data, int n, int with_csum)
 		memcpy(u + 8, data, (size_t)n);
 	if (with_csum) {
 		u32 s = (u32)get16(my_ip) + get16(my_ip + 2) + get16(pi_ip) + get16(pi_ip + 2) + 17 + 8 + n;
-		u16 c = csum(u, 8 + n, s);
+		u16 c = with_csum == 1 ? csum_c(u, 8 + n, s) : csum(u, 8 + n, s);
 		put16(u + 6, c ? c : 0xffff);
 	}
 	nic_send(tx, 42 + n);
@@ -455,7 +521,21 @@ static void arp_send(int op, const u8 *to_mac, const u8 *to_ip)
 
 /* what came in, for the test in hand */
 static u8 *udp_data;
-static int udp_len;
+static int udp_len, udp_bad;
+static u32 bad_sums;
+#define T_FIN 0x01
+#define T_SYN 0x02
+#define T_RST 0x04
+#define T_PSH 0x08
+#define T_ACK 0x10
+static u16 my_port = 40000;
+static struct {
+	u8 flags;
+	u32 seq, ack;
+	u16 wnd;
+	u8 *data;
+	int len, ok;
+} seg;
 static int ping_back;
 static u16 ping_seq_back;
 
@@ -511,7 +591,36 @@ static int poll_net(void)
 		udp_len = get16(u + 4) - 8;
 		if (udp_len < 0 || udp_len > n - 14 - hl - 8)
 			return 2;
+		udp_bad = 0;
+		if (get16(u + 6)) {			/* its checksum, as a stack checks it */
+			u32 s = (u32)get16(my_ip) + get16(my_ip + 2) + get16(pi_ip) + get16(pi_ip + 2) + 17 + 8 + udp_len;
+			if (csum(u, 8 + udp_len, s)) {
+				udp_bad = 1;
+				bad_sums++;
+			}
+		}
 		return 1;
+	}
+	if (ip[9] == 6 && !memcmp(ip + 12, pi_ip, 4)) {	/* TCP */
+		u8 *tp = ip + hl;
+		int tl = get16(ip + 2) - hl, doff;
+		u32 s;
+		if (tl < 20 || tl > n - 14 - hl || get16(tp) != PORT || get16(tp + 2) != my_port)
+			return 2;
+		s = (u32)get16(my_ip) + get16(my_ip + 2) + get16(pi_ip) + get16(pi_ip + 2) + 6 + (u32)tl;
+		seg.ok = csum(tp, tl, s) == 0;
+		if (!seg.ok)
+			bad_sums++;
+		doff = (tp[12] >> 4) * 4;
+		if (doff < 20 || doff > tl)
+			return 2;
+		seg.flags = tp[13];
+		seg.seq = get32(tp + 4);
+		seg.ack = get32(tp + 8);
+		seg.wnd = get16(tp + 14);
+		seg.data = tp + doff;
+		seg.len = tl - doff;
+		return 3;
 	}
 	return 2;
 }
@@ -580,7 +689,7 @@ static void inf_val(const char *b, const char *key, char *v)
 }
 
 /* ---- the parts */
-static u8 buf[6144], chk[6144];
+static u8 buf[6144] __attribute__((aligned(4))), chk[6144] __attribute__((aligned(4)));
 
 static void part_card(void)
 {
@@ -637,11 +746,38 @@ static void part_card(void)
 	}
 }
 
+static void part_csum(void)
+{
+	static const char *how[3] = { "C", "assembly", "assembly, data cache on" };
+	int k, n = cpu == 3 ? 3 : 2;
+	u16 c[3];
+	char a[16];
+	say("\r\n2. The checksum over 1472 bytes (1 s each)\r\n");
+	for (k = 0; k < n; k++) {
+		u32 t0, t, bytes = 0;
+		u16 v = 0;
+		if (k == 2)
+			dc_set(1);
+		t0 = hz();
+		do {
+			v = k ? csum(buf, 1472, 0) : csum_c(buf, 1472, 0);
+			bytes += 1472;
+		} while ((t = hz() - t0) < 200);
+		if (k == 2)
+			dc_set(0);
+		c[k] = v;
+		kbs(a, sizeof(a), bytes, t);
+		snprintf(line, sizeof(line), "   %-25s %8s KB/s\r\n", how[k], a);
+		say(line);
+	}
+	say(c[1] == c[0] && (n < 3 || c[2] == c[0]) ? "   the sums agree\r\n" : "   the sums DIFFER\r\n");
+}
+
 static int part_arp_ping(void)
 {
 	u32 t0, t, n = 0, lost = 0, i;
 	u8 f[42 + 64];
-	say("\r\n2. ARP and ping\r\n");
+	say("\r\n3. ARP and ping\r\n");
 	for (i = 0; i < 10 && !have_pi_mac; i++) {
 		arp_send(1, bcast, pi_ip);
 		t0 = hz();
@@ -684,19 +820,28 @@ static int part_arp_ping(void)
 
 static void part_send(void)
 {
-	static const struct { int size, cs; const char *what; } c[3] = {
-		{ 1472, 0, "1472 bytes, no UDP checksum" },
-		{ 1472, 1, "1472 bytes, UDP checksum   " },
-		{ 512, 0, "512 bytes, no UDP checksum " },
+	static const struct { int size, cs, dc; const char *what; } c[5] = {
+		{ 1472, 0, 0, "1472 bytes, no checksum           " },
+		{ 1472, 1, 0, "1472 bytes, checksum in C         " },
+		{ 1472, 2, 0, "1472 bytes, checksum in assembly  " },
+		{ 1472, 2, 1, "the same, the data cache on       " },
+		{ 512, 0, 0, "512 bytes, no checksum            " },
 	};
 	int k;
-	say("\r\n3. The Falcon sends, the Pi counts (4 s each)\r\n");
-	for (k = 0; k < 3; k++) {
+	say("\r\n4. The Falcon sends UDP, the Pi counts (4 s each)\r\n");
+	for (k = 0; k < 5; k++) {
+		if (c[k].dc && cpu != 3)
+			continue;
+		drv = c[k].dc;
+		if (drv)
+			dc_set(1);
 		u32 seq = 0, t0, t, sent = 0;
 		u8 *d = tx + 42;
 		char a[16], b[16];
 		if (!ask("SINK", "SINKING")) {
 			say("   the Pi's netbench.py doesn't answer (is it running?)\r\n");
+			dc_set(0);
+			drv = 0;
 			return;
 		}
 		memset(d, 0x5a, (size_t)c[k].size);
@@ -710,9 +855,12 @@ static void part_send(void)
 			seq++;
 			udp_send(d, c[k].size, c[k].cs);
 			sent += (u32)c[k].size;
-			if (RD(ISR) & 0x01)		/* (an ARP from the Pi answered on the way) */
+			if (!drv && (RD(ISR) & 0x01))	/* (an ARP from the Pi answered on the way) */
 				poll_net();
 		} while ((t = hz() - t0) < 800);
+		if (drv)
+			dc_set(0);
+		drv = 0;
 		kbs(a, sizeof(a), sent, t);
 		if (ask("SINKEND", "SINKSTAT")) {
 			unsigned long v[3] = { 0, 0, 1 }, pb, pn, pms;
@@ -734,13 +882,15 @@ static u32 best_rx;
 
 static void part_receive(void)
 {
-	static const int rates[] = { 50, 100, 150, 200, 300, 400, 500, 600, 800, 1000, 1200 };
+	static const int rates[] = { 200, 400, 600, 700, 800, 900, 1000, 1100 };
 	unsigned k;
 	int bad = 0;
-	say("\r\n4. The Pi sends, the Falcon counts (3 s at each rate, 1472 bytes)\r\n");
+	say("\r\n5. The Pi sends UDP, the Falcon checks and counts (3 s at each rate, 1472 bytes)\r\n");
+	drv = 1;
+	dc_set(1);
 	for (k = 0; k < sizeof(rates) / sizeof(rates[0]) && bad < 2; k++) {
 		char cmd[60], a[16];
-		u32 got = 0, n = 0, t0 = 0, t1 = 0, ov0 = overruns, last = 0, gaps = 0, first = 1;
+		u32 got = 0, n = 0, t0 = 0, t1 = 0, ov0 = overruns, last = 0, gaps = 0, first = 1, bs0 = bad_sums;
 		unsigned long sent = 0, sms = 0;
 		(void)sms;
 		int r;
@@ -752,7 +902,7 @@ static void part_receive(void)
 		t0 = hz();
 		for (;;) {
 			r = poll_net();
-			if (r == 1 && udp_len > 5 && udp_data[0] == 'D') {
+			if (r == 1 && udp_len > 5 && udp_data[0] == 'D' && !udp_bad) {
 				u32 s = get32(udp_data + 1);
 				if (first) {
 					t0 = hz();
@@ -781,9 +931,9 @@ static void part_receive(void)
 		{
 			u32 lost = sent > n ? (u32)sent - n : 0;
 			u32 pct = sent ? lost * 1000 / (u32)sent : 0;
-			snprintf(line, sizeof(line), "   %4d KB/s asked: %s KB/s arrived, %lu of %lu lost (%lu.%lu%%), the ring full %lu times\r\n",
+			snprintf(line, sizeof(line), "   %4d KB/s asked: %s KB/s arrived, %lu of %lu lost (%lu.%lu%%), the ring full %lu times, %lu bad\r\n",
 				 rates[k], a, (unsigned long)lost, sent, (unsigned long)(pct / 10), (unsigned long)(pct % 10),
-				 (unsigned long)(overruns - ov0));
+				 (unsigned long)(overruns - ov0), (unsigned long)(bad_sums - bs0));
 			say(line);
 			if (sent && lost == 0) {
 				u32 r = got / 1024 * 200 / (t1 > t0 ? t1 - t0 : 1);
@@ -796,6 +946,8 @@ static void part_receive(void)
 		(void)gaps;
 		log_flush();
 	}
+	dc_set(0);
+	drv = 0;
 }
 
 static void part_echo(void)
@@ -803,7 +955,7 @@ static void part_echo(void)
 	u32 t0, t, n = 0, lost = 0, seq = 0;
 	u8 *d = tx + 42;
 	char a[16];
-	say("\r\n5. Echo: 1472 bytes there and back (3 s)\r\n");
+	say("\r\n6. Echo: 1472 bytes there and back (3 s)\r\n");
 	if (!ask("ECHO", "ECHOING")) {
 		say("   the Pi's netbench.py doesn't answer\r\n");
 		return;
@@ -837,6 +989,313 @@ static void part_echo(void)
 	snprintf(line, sizeof(line), "   %lu round trips (%lu lost), %lu a second: %s KB/s each way\r\n", (unsigned long)n,
 		 (unsigned long)lost, (unsigned long)(n * 200 / (t ? t : 1)), a);
 	say(line);
+}
+
+/* ---- TCP: one connection at a time to the Pi's port 8799, just enough
+   for a stream each way. The stream out is a command line, then (for the
+   Pi to count) bytes whose value is their offset after it; nothing is
+   kept for sending again: a segment is made again from its offset. Sent
+   again: everything from the first byte not acknowledged, after 3
+   duplicate ACKs or 200 ms without progress. In: in order only, each
+   segment acknowledged; one out of order is dropped and the ACK sent again
+   (the Pi sends again). */
+static u32 iss, irs, rcv_nxt;		/* rcv_nxt: the Pi's sequence number */
+static u32 snd_una, snd_nxt, snd_end;	/* offsets in our stream */
+static u16 peer_wnd, my_wnd;
+static const char *t_cmd;
+static int t_cmdlen;
+static u32 t_resent, t_ooo;
+static u8 pat[1460 + 256], app[1460];
+
+static void put32(u8 *p, u32 v)
+{
+	put16(p, (u16)(v >> 16));
+	put16(p + 2, (u16)v);
+}
+
+static void t_fill(u8 *d, u32 off, int len)
+{
+	while (len > 0 && off < (u32)t_cmdlen) {
+		*d++ = (u8)t_cmd[off++];
+		len--;
+	}
+	if (len > 0)
+		memcpy(d, pat + ((off - (u32)t_cmdlen) & 255), (size_t)len);
+}
+
+static void tcp_out(u8 flags, u32 off, int len)
+{
+	u8 *tp = tx + 34;
+	int hl = (flags & T_SYN) ? 24 : 20;
+	u32 s;
+	ip_head(tx, 6, hl + len);
+	put16(tp, my_port);
+	put16(tp + 2, PORT);
+	put32(tp + 4, (flags & T_SYN) ? iss : iss + 1 + off);
+	put32(tp + 8, (flags & T_ACK) ? rcv_nxt : 0);
+	tp[12] = (u8)((hl / 4) << 4);
+	tp[13] = flags;
+	put16(tp + 14, my_wnd);
+	put16(tp + 16, 0);
+	put16(tp + 18, 0);
+	if (flags & T_SYN) {
+		tp[20] = 2;			/* MSS 1460 */
+		tp[21] = 4;
+		put16(tp + 22, 1460);
+	}
+	if (len)
+		t_fill(tp + hl, off, len);
+	s = (u32)get16(my_ip) + get16(my_ip + 2) + get16(pi_ip) + get16(pi_ip + 2) + 6 + (u32)(hl + len);
+	put16(tp + 16, csum(tp, hl + len, s));
+	nic_send(tx, 34 + hl + len);
+}
+
+static int tcp_open(void)
+{
+	int i;
+	my_port++;
+	iss = hz() * 64007u + (u32)my_port * 977u;
+	snd_una = snd_nxt = 0;
+	t_resent = t_ooo = 0;
+	for (i = 0; i < 5; i++) {
+		u32 t0 = hz();
+		tcp_out(T_SYN, 0, 0);
+		while (hz() - t0 < 100) {
+			if (poll_net() != 3 || !seg.ok)
+				continue;
+			if (seg.flags & T_RST)
+				return 0;
+			if ((seg.flags & (T_SYN | T_ACK)) == (T_SYN | T_ACK) && seg.ack == iss + 1) {
+				irs = seg.seq;
+				rcv_nxt = irs + 1;
+				peer_wnd = seg.wnd;
+				tcp_out(T_ACK, 0, 0);
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
+/* the sender's turn: new segments while the window and the limit allow,
+   sent again after 200 ms without progress */
+static u32 t_prog;
+
+static void tcp_push(u32 limit)
+{
+	u32 lim = peer_wnd < limit ? peer_wnd : limit;
+	if (snd_una != snd_nxt && hz() - t_prog > 40) {
+		snd_nxt = snd_una;
+		t_resent++;
+		t_prog = hz();
+	}
+	while (snd_nxt < snd_end && snd_nxt - snd_una < lim) {
+		u32 room = lim - (snd_nxt - snd_una), left = snd_end - snd_nxt;
+		int len = (int)(left < 1460 ? left : 1460);
+		if ((u32)len > room) {
+			if (snd_nxt != snd_una)
+				break;		/* (no small segments while others fly) */
+			len = (int)room;
+		}
+		if (snd_una == snd_nxt)
+			t_prog = hz();
+		tcp_out(T_ACK | (snd_nxt + (u32)len == snd_end ? T_PSH : 0), snd_nxt, len);
+		snd_nxt += (u32)len;
+	}
+}
+
+/* an ACK in: progress, or a duplicate */
+static int t_dup;
+
+static void tcp_acked(void)
+{
+	u32 a;
+	if (!(seg.flags & T_ACK))
+		return;
+	a = seg.ack - (iss + 1);
+	peer_wnd = seg.wnd;
+	if ((int)(a - snd_una) > 0 && (int)(a - snd_nxt) <= 0) {
+		snd_una = a;
+		t_prog = hz();
+		t_dup = 0;
+	} else if (a == snd_una && !seg.len && snd_una != snd_nxt && ++t_dup == 3) {
+		snd_nxt = snd_una;	/* three duplicates: sent again from there */
+		t_resent++;
+	}
+}
+
+/* our FIN after the stream, and the Pi's taken: within 2 s */
+static void tcp_close(void)
+{
+	u32 t0 = hz(), tf = 0;
+	int fin_acked = 0, their_fin = 0;
+	while (hz() - t0 < 400 && !(fin_acked && their_fin)) {
+		if (!fin_acked && (!tf || hz() - tf > 100)) {
+			tcp_out(T_FIN | T_ACK, snd_end, 0);
+			tf = hz();
+		}
+		if (poll_net() != 3 || !seg.ok)
+			continue;
+		if (seg.flags & T_RST)
+			return;
+		if ((seg.flags & T_ACK) && seg.ack == iss + 1 + snd_end + 1)
+			fin_acked = 1;
+		if ((seg.flags & T_FIN) && seg.seq + (u32)seg.len == rcv_nxt) {
+			rcv_nxt++;
+			their_fin = 1;
+			tcp_out(T_ACK, snd_end + 1, 0);
+		}
+	}
+}
+
+static u32 best_tcp_tx, best_tcp_rx;
+
+static void part_tcp_send(void)
+{
+	static const int fly[3] = { 2, 4, 8 };
+	int k;
+	say("\r\n7. TCP, the Falcon sends, the Pi counts (3 s each)\r\n");
+	for (k = 0; k < (int)sizeof(pat); k++)
+		pat[k] = (u8)k;
+	drv = 1;
+	dc_set(1);
+	my_wnd = 4380;
+	for (k = 0; k < 3; k++) {
+		u32 t0, t1 = 0, frozen = 0, end_t;
+		char a[16], b[16];
+		t_cmd = "SINK\n";
+		t_cmdlen = 5;
+		if (!tcp_open()) {
+			say("   no TCP connection to the Pi's port 8799 (netbench 2 running there?)\r\n");
+			break;
+		}
+		snd_end = 0xfffffff0u;
+		t0 = hz();
+		t_dup = 0;
+		for (;;) {
+			int r;
+			if (!frozen && hz() - t0 >= 600) {
+				frozen = 1;
+				snd_end = snd_nxt;
+			}
+			tcp_push((u32)fly[k] * 1460);
+			r = poll_net();
+			if (r == 3 && seg.ok) {
+				if (seg.flags & T_RST)
+					break;
+				tcp_acked();
+			}
+			if (frozen && snd_una == snd_end) {
+				t1 = hz();
+				break;
+			}
+			if (hz() - t0 > 1200)
+				break;
+		}
+		end_t = t1 ? t1 - t0 : 0;
+		tcp_close();
+		if (!end_t) {
+			snprintf(line, sizeof(line), "   %d segments in flight: not all acknowledged in 6 s (%lu sent again)\r\n", fly[k],
+				 (unsigned long)t_resent);
+			say(line);
+			continue;
+		}
+		kbs(a, sizeof(a), snd_end - (u32)t_cmdlen, end_t);
+		if (ask("TCPSTAT", "TCPSTAT")) {
+			unsigned long v[2] = { 0, 1 };
+			nums(answer, v, 2);
+			kbs(b, sizeof(b), (u32)v[0], (u32)(v[1] / 5 ? v[1] / 5 : 1));
+			snprintf(line, sizeof(line), "   %d segments in flight: %s KB/s, the Pi got %lu of %lu bytes (%s KB/s), %lu times sent again\r\n",
+				 fly[k], a, v[0], (unsigned long)(snd_end - (u32)t_cmdlen), b, (unsigned long)t_resent);
+		} else
+			snprintf(line, sizeof(line), "   %d segments in flight: %s KB/s, no count from the Pi\r\n", fly[k], a);
+		say(line);
+		{
+			u32 r = (snd_end - (u32)t_cmdlen) / 1024 * 200 / end_t;
+			if (r > best_tcp_tx)
+				best_tcp_tx = r;
+		}
+		log_flush();
+	}
+	dc_set(0);
+	drv = 0;
+}
+
+static void part_tcp_receive(void)
+{
+	static const u16 wins[4] = { 2920, 4380, 8760, 17520 };
+	int k;
+	say("\r\n8. TCP, the Pi sends, the Falcon checks and acknowledges (3 s each)\r\n");
+	drv = 1;
+	dc_set(1);
+	for (k = 0; k < 4; k++) {
+		u32 t0, tfirst = 0, tlast = 0, got = 0, bad0 = bad_sums, ov0 = overruns, wrong = 0;
+		int fin = 0;
+		char a[16];
+		my_wnd = wins[k];
+		t_cmd = "SOURCE 3000\n";
+		t_cmdlen = 12;
+		if (!tcp_open()) {
+			say("   no TCP connection to the Pi's port 8799 (netbench 2 running there?)\r\n");
+			break;
+		}
+		snd_end = (u32)t_cmdlen;
+		t0 = hz();
+		t_dup = 0;
+		while (!fin && hz() - t0 < 1600) {
+			int r;
+			tcp_push(1460);
+			r = poll_net();
+			if (r != 3 || !seg.ok)
+				continue;
+			if (seg.flags & T_RST)
+				break;
+			tcp_acked();
+			if (seg.len > 0) {
+				if (seg.seq == rcv_nxt) {
+					u32 off = rcv_nxt - irs - 1;
+					memcpy(app, seg.data, (size_t)(seg.len < 1460 ? seg.len : 1460));
+					if (app[0] != (u8)off || app[seg.len - 1 < 1459 ? seg.len - 1 : 1459] != (u8)(off + (u32)seg.len - 1))
+						wrong++;
+					if (!tfirst)
+						tfirst = hz();
+					tlast = hz();
+					rcv_nxt += (u32)seg.len;
+					got += (u32)seg.len;
+				} else
+					t_ooo++;
+				tcp_out(T_ACK, snd_nxt, 0);
+			}
+			if ((seg.flags & T_FIN) && seg.seq + (u32)seg.len == rcv_nxt)
+				fin = 1;
+		}
+		if (fin) {
+			rcv_nxt++;
+			snd_end = snd_nxt;
+			{	/* our FIN; their ACK of it waited for a moment */
+				u32 tw = hz();
+				tcp_out(T_FIN | T_ACK, snd_end, 0);
+				while (hz() - tw < 100)
+					if (poll_net() == 3 && seg.ok && (seg.flags & T_ACK) && seg.ack == iss + 1 + snd_end + 1)
+						break;
+			}
+		} else
+			tcp_out(T_RST | T_ACK, snd_nxt, 0);
+		kbs(a, sizeof(a), got, tlast > tfirst ? tlast - tfirst : 1);
+		snprintf(line, sizeof(line), "   window %5u: %s KB/s (%lu KB), %lu out of order, the ring full %lu times, %lu bad, %lu wrong%s\r\n",
+			 (unsigned)wins[k], a, (unsigned long)(got / 1024), (unsigned long)t_ooo,
+			 (unsigned long)(overruns - ov0), (unsigned long)(bad_sums - bad0), (unsigned long)wrong,
+			 fin ? "" : " (no end from the Pi)");
+		say(line);
+		if (got && tlast > tfirst) {
+			u32 r = got / 1024 * 200 / (tlast - tfirst);
+			if (r > best_tcp_rx)
+				best_tcp_rx = r;
+		}
+		log_flush();
+	}
+	dc_set(0);
+	drv = 0;
 }
 
 /* ---- addresses */
@@ -937,7 +1396,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 #endif
-	say("NETTEST 1: the NetUSBee without STinG\r\n");
+	say("NETTEST 2: the NetUSBee without STinG, with TCP\r\n");
 	inf_read(fal, pi);
 #ifdef HOST
 	if (argc > 2) {
@@ -960,6 +1419,11 @@ int main(int argc, char **argv)
 	}
 	inf_write(fal, pi);
 	cache_off();
+	if (cpu == 3) {
+		snprintf(line, sizeof(line), "A 68030, its data cache %s at the start (CACR $%04lX)\r\n",
+			 (cacr_was & 0x100) ? "on" : "off", (unsigned long)cacr_was);
+		say(line);
+	}
 	if (!nic_find(what, sizeof(what))) {
 		snprintf(line, sizeof(line), "The card: %s.\r\n", what);
 		say(line);
@@ -967,6 +1431,7 @@ int main(int argc, char **argv)
 		snprintf(line, sizeof(line), "The card: %s\r\n", what);
 		say(line);
 		part_card();
+		part_csum();
 		log_flush();
 		nic_start();
 		if (part_arp_ping()) {
@@ -977,8 +1442,11 @@ int main(int argc, char **argv)
 				part_send();
 				part_receive();
 				part_echo();
-				snprintf(line, sizeof(line), "\r\nThe fastest the Pi's sending arrived with nothing lost: %lu KB/s.\r\n",
-					 (unsigned long)best_rx);
+				part_tcp_send();
+				part_tcp_receive();
+				snprintf(line, sizeof(line), "\r\nUDP from the Pi, the fastest with nothing lost: %lu KB/s.\r\n"
+					 "TCP, the fastest: the Falcon sending %lu KB/s, the Pi sending %lu KB/s.\r\n",
+					 (unsigned long)best_rx, (unsigned long)best_tcp_tx, (unsigned long)best_tcp_rx);
 				say(line);
 			} else
 				say("\r\nThe Pi's netbench.py doesn't answer on port 8799: start it on the Pi, then run NETTEST again.\r\n");

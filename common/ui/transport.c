@@ -49,6 +49,7 @@ static const short theme[TP_PENS][3] = {
 };
 
 static short (*bar_pal)[3];	/* the screen's 256 pens, while they are searched */
+static short n_pens = 256;	/* the pens searched: 192 with TPC_PIC */
 
 /* the nearest of the screen's 256 pens to a theme colour (pen_nearest's
    weights), not one of the pens in not[0..nn-1] while another is near.
@@ -60,7 +61,7 @@ static short nearest256(const short *want, const short *not, int nn)
 	short p, best = 1;
 	long bd = 0x7fffffffL;
 	int k;
-	for (p = 0; p < 256; p++) {
+	for (p = 0; p < n_pens; p++) {
 		const short *c = bar_pal[p];
 		short dr = (short)(c[0] - want[0]), dg, db;
 		long d = 3 * ((long)dr * dr);
@@ -106,11 +107,15 @@ static const struct {
 	    { 333, 333, 333 }, { 933, 933, 933 }, { 333, 333, 333 } } },
 };
 
-/* 1 if the screen's pens hold standard palette n's colours */
+/* 1 if the screen's pens hold standard palette n's colours (and none
+   of them is past the pens searched) */
 static int std_holds(int n)
 {
 	short c[3];
 	int k, j;
+	for (k = 0; k < TP_PENS; k++)
+		if (std_pal[n].pen[k] >= n_pens)
+			return 0;
 	for (k = 0; k < TP_PENS; k++) {
 		for (j = 0; j < k && std_pal[n].pen[j] != std_pal[n].pen[k]; j++)
 			;
@@ -127,6 +132,7 @@ void tp_colours(int flags)
 {
 	int i;
 	tp_mono = planes < 2 || (flags & TPC_MONO);
+	n_pens = flags & TPC_PIC ? 192 : 256;
 	themed = planes > 8 && !tp_mono;
 	if (planes == 8 && !tp_mono) {
 		short not[3];
