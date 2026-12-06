@@ -1,4 +1,4 @@
-From 0902725d09bbd57c05c0ee633896ed2c4cefbb29 Mon Sep 17 00:00:00 2001
+From 114a62d8f1626b94eb757fdd916aeb77d33d1c3b Mon Sep 17 00:00:00 2001
 From: AERA | Erez Yaary <yaary@me.com>
 Date: Sun, 6 Dec 2026 23:03:33 +0000
 Subject: [PATCH] common/ui/libwin: the media library window's logic, from
@@ -12,33 +12,37 @@ ML_WINOPS, so EPlay keeps it in LIBRARY.OVL and EVideo links it.
 The tabs are the app's table (ML_TAB: name, what, media, src). Kinds and
 buttons are generic: what holds others opens, what has media plays and
 goes to the app's play() with its place, an album, playlist or season
-plays whole. report(line, at_ms, ended) tells the server where it
+plays whole where the app keeps a list (ML_HOST's list 1, EPlay's). An
+app that plays one item at a time (list 0, EVideo's) has no Add, Play
+only on what has media, and play() given one item. A video's row words
+are V_DONE and V_PART, EPlay's for now, the owner's to choose. report(line, at_ms, ended) tells the server where it
 stopped. A tab's rows can come from a source of the app's side
 (ML_SOURCE): the podcasts, ui/libpod.c with src/pod.c and src/rss.c,
 linked only by an app that names it. ML_ITEM gains an episode's day.
 
 tests/libwin: EPlay's window cases with its tabs and the podcasts, a
-video viewer's tabs, a stand-in adapter, and 20000 random clicks, keys,
+video viewer's tabs, an app that plays one item at a time, a stand-in
+adapter, and 20000 random clicks, keys,
 scrolls and sizes, under AddressSanitizer; EPlay's pod and rss tests.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01SZeNoDozTmbWt4s2sFN9eL
 ---
- common/README.md                  |   23 +-
+ common/README.md                  |   27 +-
  common/src/medialib.h             |    6 +-
  common/src/pod.c                  |  239 +++++
  common/src/pod.h                  |   76 ++
  common/src/rss.c                  |  485 ++++++++++
  common/src/rss.h                  |   69 ++
  common/tests/libwin/Makefile      |   27 +
- common/tests/libwin/test_libwin.c |  941 +++++++++++++++++++
+ common/tests/libwin/test_libwin.c | 1001 ++++++++++++++++++++
  common/tests/libwin/test_pod.c    |  127 +++
  common/tests/libwin/test_rss.c    |  187 ++++
  common/ui/libpod.c                |  447 +++++++++
  common/ui/libpod.h                |   15 +
- common/ui/libwin.c                | 1419 +++++++++++++++++++++++++++++
- common/ui/libwin.h                |  202 ++++
- 14 files changed, 4259 insertions(+), 4 deletions(-)
+ common/ui/libwin.c                | 1453 +++++++++++++++++++++++++++++
+ common/ui/libwin.h                |  208 +++++
+ 14 files changed, 4363 insertions(+), 4 deletions(-)
  create mode 100644 common/src/pod.c
  create mode 100644 common/src/pod.h
  create mode 100644 common/src/rss.c
@@ -53,10 +57,10 @@ Claude-Session: https://claude.ai/code/session_01SZeNoDozTmbWt4s2sFN9eL
  create mode 100644 common/ui/libwin.h
 
 diff --git a/common/README.md b/common/README.md
-index f3f6894..ea4ec5a 100644
+index f3f6894..da20d1c 100644
 --- a/common/README.md
 +++ b/common/README.md
-@@ -591,8 +591,27 @@ MP3 at the account's kbit/s; a video has none: it plays through the Gateway's vi
+@@ -591,8 +591,31 @@ MP3 at the account's kbit/s; a video has none: it plays through the Gateway's vi
  id and the account's token (`jf=`), so the key never goes into an address. Jellyfin's paths are
  10.9's and later's. `tests/medialib`: the table with a stand-in adapter beside Jellyfin, every
  request, answers in Jellyfin's shape read, then every answer cut short at every length and changed
@@ -74,13 +78,17 @@ index f3f6894..ea4ec5a 100644
 +what, media, src }`: EPlay's Artists, Albums, Playlists, Songs and Podcasts; a video viewer's
 +Continue watching (`MQ_RESUME`, `MM_VIDEO`), Movies, Shows, each one row. What holds others opens
 +(artist, album, playlist, series, season, podcast); what has media plays, the item handed over with
-+its place (`resume_ms`); an album, a playlist or a season also plays whole. `report(line, at_ms,
++its place (`resume_ms`); an album, a playlist or a season also plays whole where the app keeps a
++list (`ML_HOST`'s `list` 1, EPlay's). An app that plays one item at a time (`list` 0, EVideo's) has
++no Add button, Play only on what has media, and `play()` given one item with `ML_REPLACE`. A video's
++row says how much of it was seen in words of its own (`V_DONE`, `V_PART`; EPlay's for now, the
++owner's to choose). `report(line, at_ms,
 +ended)` tells the line's server where it stopped. A tab's rows can come from a source of the app's
 +side (`ML_SOURCE`): the podcasts (`ui/libpod.c/.h`, `ml_podcasts`, with `src/pod.c/.h`, the
 +podcasts and what has been heard of them, and `src/rss.c/.h`, a feed read as it comes); an app
 +that names no source links none of it. `tests/libwin`: EPlay's window cases with its tabs, the
 +podcasts, a video viewer's tabs (resume, films, a series' seasons and episodes, a season played,
-+places reported), a stand-in adapter that lists songs alone, and 20000 clicks, keys, scrolls and
++places reported), an app that plays one item at a time, a stand-in adapter that lists songs alone, and 20000 clicks, keys, scrolls and
 +sizes at random, under AddressSanitizer; `test_pod.c` and `test_rss.c` as EPlay's. The GEM side
 +(`ui/libgem.c`) follows.
  
@@ -1036,10 +1044,10 @@ index 0000000..5e8ece4
 +.PHONY: test clean
 diff --git a/common/tests/libwin/test_libwin.c b/common/tests/libwin/test_libwin.c
 new file mode 100644
-index 0000000..28e0114
+index 0000000..0afcf5c
 --- /dev/null
 +++ b/common/tests/libwin/test_libwin.c
-@@ -0,0 +1,941 @@
+@@ -0,0 +1,1001 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later
 + * Copyright (C) 2026 AERA | Erez Yaary */
 +/*
@@ -1194,10 +1202,13 @@ index 0000000..28e0114
 +static void h_frame(short x, short y, short w, short h) { (void)x, (void)y, (void)w, (void)h; }
 +static void h_line(short a, short b, short c, short d) { (void)a, (void)b, (void)c, (void)d; }
 +static int content_texts, small_texts;
++static char greyed[512];		/* the texts drawn greyed since the last paint, "|"-led */
 +static void h_text(short x, short y, const char *s, short most, int style)
 +{
 +	int r = (y + 4) / 16, n = (int)strlen(s);
 +	(void)x;
++	if ((style & LT_GREY) && strlen(greyed) + strlen(s) + 2 < sizeof(greyed))
++		strcat(greyed, "|"), strcat(greyed, s);
 +	content_texts += (style & LT_CONTENT) != 0;
 +	small_texts += (style & LT_SMALL) != 0;
 +	if (most && n > most)
@@ -1305,13 +1316,14 @@ index 0000000..28e0114
 +
 +static ML_HOST host = { ML_WIN_MAJOR, sizeof(ML_HOST), 8, 16, "EPlay", "1.62", music_tabs, 5, h_alloc, h_release,
 +			h_adapter, h_account, h_saved, h_http, h_title, h_slider, h_redraw, h_fill, h_frame, h_line,
-+			h_text, h_picture, h_play, h_shut, h_load, h_save, h_fetch, h_alert, h_busy, 0, 0, 1 };
++			h_text, h_picture, h_play, h_shut, h_load, h_save, h_fetch, h_alert, h_busy, 0, 0, 1, 1 };
 +
 +static short W, Hh;
 +
 +static void paint(void)
 +{
 +	memset(screen, 0, sizeof(screen));
++	greyed[0] = 0;
 +	L->draw(0, 0, W, Hh);
 +	if (getenv("LW_SHOW")) {
 +		int r;
@@ -1963,6 +1975,61 @@ index 0000000..28e0114
 +	ok("a stand-in adapter: its songs, its lines, its addresses");
 +}
 +
++/* an app that plays one item at a time (EVideo's: ML_HOST's list 0): no
++   Add; Play greyed on what holds others (a season), a season opened by a
++   double click, an episode handed over alone with its place */
++static void t_one_item(void)
++{
++	short vw, vh;
++	int r;
++	L->close();
++	host.tabs = video_tabs;
++	host.ntabs = 3;
++	host.app = "EVideo";
++	host.version = "0.4";
++	host.list = 0;
++	check("init with no list", L->init(&host));
++	L->open(&vw, &vh);
++	W = vw, Hh = vh;
++	L->sized(W, Hh);
++	settle();
++	check("no Add", shows("|Open") && shows("|Play") && shows("|Close") && !shows("|Add"));
++	r = row_y("|Movies");
++	L->click(tab_at(2, video_tabs), (short)(r + 2), 1, 0);
++	settle();
++	dbl(40, (short)row_y("Series 002"));
++	settle();
++	L->click(40, (short)row_y("Season 001"), 1, 0);
++	paint();
++	check("Play greyed on a season, Open not", strstr(greyed, "|Play") && !strstr(greyed, "|Open"));
++	for (r = 0; r < 64 && !strstr(screen[r], "|Open"); r++)
++		;
++	set_calls = 0;
++	L->click((short)(W - 8 - 3 * 72 + 8 + 4), (short)(r * 16 + 4), 1, 0);
++	check("Play on a season does nothing", set_calls == 0);
++	key(13, 0);
++	settle();
++	check("Return on a season opens it", set_calls == 0 && shows("Season 001  \xAF  all 10"));
++	L->click(tab_at(0, video_tabs), (short)(row_y("|Movies") + 2), 1, 0);
++	settle();
++	set_calls = set_total = 0;
++	dbl(40, (short)row_y("Episode 001"));
++	check("a double click on an episode: it alone, with its place", set_calls == 1 && set_total == 1 &&
++	      set_replace_first == 1 && !strcmp(set_first, "jellyfin:09000000000000000000000000000001") &&
++	      set_item.resume_ms == 30000);
++	L->click(40, (short)row_y("Episode 001"), 1, 0);
++	paint();
++	check("Play not greyed on an episode", !strstr(greyed, "|Play"));
++	L->close();
++	host.list = 1;
++	host.tabs = music_tabs;
++	host.ntabs = 5;
++	host.app = "EPlay";
++	host.version = "1.62";
++	L->init(&host);
++	ok("an app that plays one item: no Add, Play only on what has media, one item handed over");
++}
++
 +int main(void)
 +{
 +	ml_register(&ml_jellyfin);
@@ -1977,6 +2044,7 @@ index 0000000..28e0114
 +	t_fresh();
 +	t_font();
 +	t_video();
++	t_one_item();
 +	t_stand_in();
 +	t_rough();
 +	return bad;
@@ -2783,10 +2851,10 @@ index 0000000..7dac17a
 +#endif
 diff --git a/common/ui/libwin.c b/common/ui/libwin.c
 new file mode 100644
-index 0000000..10a1868
+index 0000000..49d9ee3
 --- /dev/null
 +++ b/common/ui/libwin.c
-@@ -0,0 +1,1419 @@
+@@ -0,0 +1,1453 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later
 + * Copyright (C) 2026 AERA | Erez Yaary */
 +/*
@@ -2902,6 +2970,10 @@ index 0000000..10a1868
 +}
 +
 +#define DOT " \xFA "			/* the Atari font's middle dot */
++/* a video watched to its end or part way: the owner's words to choose
++   (EPlay's for now); an episode of a podcast keeps EPlay's */
++#define V_DONE "played"
++#define V_PART "part played"
 +
 +/* ---- the layout, in pixels from the work area's top left ---- */
 +
@@ -2909,10 +2981,32 @@ index 0000000..10a1868
 +static const char *tab_name(int i) { return H->tabs[i].name; }
 +static const char *const but_name[] = { "Open", "Play", "Add", "Played", "Close" };
 +enum { B_OPEN, B_PLAY, B_ADD, B_PLAYED, B_CLOSE, NBUTS };
-+/* (Played on a source's tab that has it, the podcasts': the other tabs'
-+   four buttons from the right as they were) */
-+static int buts(void) { return src() && src()->played ? NBUTS : NBUTS - 1; }
-+static int but_of(int i) { return buts() == NBUTS || i < B_PLAYED ? i : i + 1; }
++/* the app keeps a list (ML_HOST's list; a host without the field does) */
++static int listing(void)
++{
++	return H->size < (short)(__builtin_offsetof(ML_HOST, list) + sizeof(H->list)) || H->list;
++}
++/* the buttons shown, in their order: Add only where the app keeps a list,
++   Played on a source's tab that has it (the podcasts') */
++static int shows_but(int b)
++{
++	return b == B_ADD ? listing() : b == B_PLAYED ? src() && src()->played : 1;
++}
++static int buts(void)
++{
++	int b, n = 0;
++	for (b = 0; b < NBUTS; b++)
++		n += shows_but(b);
++	return n;
++}
++static int but_of(int i)
++{
++	int b;
++	for (b = 0; b < NBUTS; b++)
++		if (shows_but(b) && !i--)
++			return b;
++	return B_CLOSE;
++}
 +
 +static short gap(void) { return H->cw; }
 +/* the content font's cell (the rows' text), the system font's where the
@@ -3415,11 +3509,20 @@ index 0000000..10a1868
 +		return b == B_OPEN;	/* (one found subscribed to) */
 +	if (b == B_OPEN)
 +		return openable(it);
-+	return playable(it);		/* (an artist, a series, a podcast: opened, not played) */
++	if (!shows_but(b))
++		return 0;
++	/* (an artist, a series, a podcast: opened, not played; an app that
++	   plays one item at a time plays only what has media) */
++	return playable(it) && (listing() || it->media != MM_NONE);
 +}
 +
 +static void play_item(const ML_ITEM *it, int how)
 +{
++	if (!listing()) {
++		if (it->media == MM_NONE)
++			return;		/* (opened, never played whole) */
++		how = ML_REPLACE;
++	}
 +	if (src())
 +		src_play(it, how);
 +	else if (it->media != MM_NONE)
@@ -3516,8 +3619,7 @@ index 0000000..10a1868
 +		if (it->len_ms)
 +			k = ml_s(o, k, n, k > 0 ? DOT : ""), k = put_time(o, k, n, it->len_ms);
 +		if (it->media == MM_VIDEO && (it->played || it->resume_ms > 0))
-+			ml_s(o, k, n, it->played ? (k > 0 ? DOT "played" : "played")
-+						 : (k > 0 ? DOT "part played" : "part played"));
++			k = ml_s(o, k, n, k > 0 ? DOT : ""), ml_s(o, k, n, it->played ? V_DONE : V_PART);
 +		break;
 +	}
 +}
@@ -4208,10 +4310,10 @@ index 0000000..10a1868
 +};
 diff --git a/common/ui/libwin.h b/common/ui/libwin.h
 new file mode 100644
-index 0000000..f4033f0
+index 0000000..34c0fc7
 --- /dev/null
 +++ b/common/ui/libwin.h
-@@ -0,0 +1,202 @@
+@@ -0,0 +1,208 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later
 + * Copyright (C) 2026 AERA | Erez Yaary */
 +/*
@@ -4339,6 +4441,12 @@ index 0000000..f4033f0
 +	   gallery's titles), and 1 when it is the system font; 0 0: cw and
 +	   ch. Set again before sized() when it changes */
 +	short fcw, fch, fsys;
++	/* 1: the app keeps a list (EPlay: Add, and an album, a playlist or a
++	   season played whole); 0: it plays one item at a time (EVideo): no
++	   Add, Play only on what has media, play() given one item and
++	   ML_REPLACE. (Last: a host built without it, its size short of it,
++	   keeps a list) */
++	short list;
 +} ML_HOST;
 +
 +/* a tab's rows made by the app's side (the podcasts: ui/libpod.c). The
