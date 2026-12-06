@@ -72,3 +72,70 @@ ne_out:
 4:	dbra	%d0,3b
 	move.l	(%sp)+,%d2
 	rts
+
+| u32 csum_acc(const u8 *p, long n, u32 sum): the Internet checksum's sum
+| of p's big-endian 16-bit words (an odd last byte as its high half) added
+| to sum, 32 bits with the carries folded in (the caller folds to 16). p
+| even. 68000 code: longs added with addx, 64 bytes a turn.
+	.globl	csum_acc
+csum_acc:
+	movem.l	%d2-%d3,-(%sp)
+	move.l	12(%sp),%a0
+	move.l	16(%sp),%d1
+	move.l	20(%sp),%d0
+	move.l	%d1,%d2
+	lsr.l	#6,%d2			| 64-byte blocks
+	moveq	#0,%d3
+	add.l	%d3,%d3			| X clear
+	bra.s	2f
+	.macro	ADDL
+	move.l	(%a0)+,%d3
+	addx.l	%d3,%d0
+	.endm
+1:	ADDL
+	ADDL
+	ADDL
+	ADDL
+	ADDL
+	ADDL
+	ADDL
+	ADDL
+	ADDL
+	ADDL
+	ADDL
+	ADDL
+	ADDL
+	ADDL
+	ADDL
+	ADDL
+2:	dbra	%d2,1b
+	moveq	#0,%d3
+	addx.l	%d3,%d0			| the last carry
+	moveq	#63,%d2
+	and.w	%d1,%d2
+	lsr.w	#2,%d2			| longs left
+	moveq	#0,%d3
+	add.l	%d3,%d3			| X clear
+	bra.s	4f
+3:	move.l	(%a0)+,%d3
+	addx.l	%d3,%d0
+4:	dbra	%d2,3b
+	moveq	#0,%d3
+	addx.l	%d3,%d0
+	btst	#1,%d1			| a word left
+	beq.s	5f
+	moveq	#0,%d3
+	move.w	(%a0)+,%d3
+	add.l	%d3,%d0
+	moveq	#0,%d3
+	addx.l	%d3,%d0
+5:	btst	#0,%d1			| a byte left
+	beq.s	6f
+	moveq	#0,%d3
+	move.b	(%a0),%d3
+	lsl.w	#8,%d3
+	add.l	%d3,%d0
+	moveq	#0,%d3
+	addx.l	%d3,%d0
+6:	movem.l	(%sp)+,%d2-%d3
+	rts

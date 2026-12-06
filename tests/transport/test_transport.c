@@ -314,6 +314,28 @@ static void test_pens(void)
 		ok &= tp_pen[i] >= 0 && tp_pen[i] < 256;
 	check(ok && tp_pen[TP_BAR] != tp_pen[TP_TXT] && tp_pen[TP_ACC] != tp_pen[TP_BAR],
 	      "256 colours: pens of the screen's, text and accent apart from the bar");
+	/* TPC_PIC: none of the picture's pens 192-255; the standard palette
+	   whose pens are up there (TOS 4's) searched instead */
+	tp_colours(TPC_PIC);
+	ok = 1;
+	for (i = 0; i < TP_PENS; i++)
+		ok &= tp_pen[i] >= 0 && tp_pen[i] < 192;
+	check(ok && tp_pen[TP_BAR] != tp_pen[TP_TXT], "256 colours with TPC_PIC: pens below 192 only");
+	{
+		static const short tos4[7] = { 255, 0, 253, 80, 254, 250, 254 };
+		static const short rgb[7][3] = { { 102, 102, 102 }, { 1000, 1000, 1000 }, { 702, 702, 702 },
+						 { 200, 800, 1000 }, { 302, 302, 302 }, { 949, 949, 949 }, { 302, 302, 302 } };
+		for (i = 0; i < 7; i++)
+			memcpy(pal[tos4[i]], rgb[i], sizeof(rgb[i]));
+		n_vq_color = 0;
+		tp_colours(0);
+		check(tp_pen[TP_BAR] == 255 && n_vq_color < 256, "256 colours, TOS 4's palette: its pens, no search");
+		tp_colours(TPC_PIC);
+		ok = n_vq_color >= 256;
+		for (i = 0; i < TP_PENS; i++)
+			ok &= tp_pen[i] < 192;
+		check(ok, "256 colours, TOS 4's palette with TPC_PIC: searched, pens below 192");
+	}
 	tp_colours_back();
 	planes = 16;
 	for (i = 0; i < TP_PENS; i++) {
