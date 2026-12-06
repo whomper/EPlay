@@ -21,6 +21,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "bar.h"
+#include "transport.h"
 #include "play.h"
 #include "text.h"
 #include "dialog.h"
@@ -36,197 +37,51 @@ int bar_held = BH_NONE, bar_drag = -1, bar_vdrag = -1;
 #define POOL_WORDS 1536
 static unsigned short *pool;		/* ST RAM: the masks (bar_colours takes it) */
 
-/* the pens: the bar, its text, the dim text, the accent, the track, the
-   list's other rows, the list's header text */
-static short p_bar, p_txt, p_dim, p_acc, p_trk, p_alt, p_hdr;
-static int mono, themed;
-#define TPENS 7
-static short saved[TPENS][3];
-static const short theme[TPENS][3] = {
-	{ 114, 133, 188 },		/* #1d2230 the bar */
-	{ 1000, 1000, 1000 },		/* its text */
-	{ 643, 671, 722 },		/* #a4abb8 dim */
-	{ 247, 714, 1000 },		/* #3fb6ff the accent */
-	{ 290, 318, 380 },		/* #4a5161 the track */
-	{ 945, 953, 965 },		/* #f1f3f6 the list's other rows */
-	{ 290, 322, 384 },		/* #4a5262 the header */
-};
+/* the pens (common's transport.c): the bar, its text, the dim text, the
+   accent, the track, the list's other rows, the list's header text */
+#define p_bar tp_pen[TP_BAR]
+#define p_txt tp_pen[TP_TXT]
+#define p_dim tp_pen[TP_DIM]
+#define p_acc tp_pen[TP_ACC]
+#define p_trk tp_pen[TP_TRK]
+#define p_alt tp_pen[TP_ALT]
+#define p_hdr tp_pen[TP_HDR]
+#define mono tp_mono
 
-static short (*bar_pal)[3];	/* the screen's 256 pens, while they are searched */
-
-/* the nearest of the screen's 256 pens to a theme colour (pen_nearest's
-   weights), not one of the pens in not[0..nn-1] while another is near.
-   A pen is left as soon as its sum passes the best (the green and blue
-   terms not multiplied for most), and not[] looked at only for a pen
-   that is the nearest so far */
-static short nearest256(const short *want, const short *not, int nn)
+/* (before each of the controls' texts: the system font, where a GDOS font
+   is chosen for the content) */
+static void sys_font(void)
 {
-	short p, best = 1;
-	long bd = 0x7fffffffL;
-	int k;
-	for (p = 0; p < 256; p++) {
-		const short *c = bar_pal[p];
-		short dr = (short)(c[0] - want[0]), dg, db;
-		long d = 3 * ((long)dr * dr);
-		if (d >= bd)
-			continue;
-		dg = (short)(c[1] - want[1]);
-		d += 4 * ((long)dg * dg);
-		if (d >= bd)
-			continue;
-		db = (short)(c[2] - want[2]);
-		d += 2 * ((long)db * db);
-		if (d >= bd)
-			continue;
-		for (k = 0; k < nn; k++)
-			if (not[k] == p)
-				break;
-		if (k < nn)
-			continue;
-		bd = d;
-		best = p;
-		if (!d)
-			break;
-	}
-	return best;
-}
-
-/* the search's answers on the standard palettes, TOS 4's (NVDI's the
-   same) and EmuTOS's: the pens it finds there and the colours they hold.
-   While a screen's pens still hold those colours, they are taken and the
-   256 reads and the search (32 ms on a stock Falcon, at every start) are
-   left out; a picture that changes them (or a palette of its own) has
-   the 256 searched */
-#define NSTD 2
-static const struct {
-	short pen[TPENS];
-	short rgb[TPENS][3];
-} std_pal[NSTD] = {
-	{ { 255, 0, 253, 80, 254, 250, 254 },
-	  { { 102, 102, 102 }, { 1000, 1000, 1000 }, { 702, 702, 702 }, { 200, 800, 1000 },
-	    { 302, 302, 302 }, { 949, 949, 949 }, { 302, 302, 302 } } },
-	{ { 29, 0, 21, 73, 26, 17, 26 },
-	  { { 133, 133, 133 }, { 1000, 1000, 1000 }, { 667, 667, 667 }, { 0, 733, 1000 },
-	    { 333, 333, 333 }, { 933, 933, 933 }, { 333, 333, 333 } } },
-};
-
-/* 1 if the screen's pens hold standard palette n's colours */
-static int std_holds(int n)
-{
-	short c[3];
-	int k, j;
-	for (k = 0; k < TPENS; k++) {
-		for (j = 0; j < k && std_pal[n].pen[j] != std_pal[n].pen[k]; j++)
-			;
-		if (j < k)
-			continue;	/* (a pen read already) */
-		vq_color(vdi_h, std_pal[n].pen[k], c);
-		if (c[0] != std_pal[n].rgb[k][0] || c[1] != std_pal[n].rgb[k][1] || c[2] != std_pal[n].rgb[k][2])
-			return 0;
-	}
-	return 1;
+	if (cf_id != 1)
+		cfont_select(0);
 }
 
 void bar_colours(void)
 {
-	int i;
-	mono = planes < 2;
-	themed = planes > 8;
-	if (planes == 8) {
-		short not[3];
-		for (i = 0; i < NSTD && !std_holds(i); i++)
-			;
-		if (i < NSTD) {
-std:
-			p_bar = std_pal[i].pen[0];
-			p_txt = std_pal[i].pen[1];
-			p_dim = std_pal[i].pen[2];
-			p_acc = std_pal[i].pen[3];
-			p_trk = std_pal[i].pen[4];
-			p_alt = std_pal[i].pen[5];
-			p_hdr = std_pal[i].pen[6];
-		} else {
-			/* (taken for the search alone, not kept: 1.5 KB more program
-			   made a stock Falcon's start 20 ms slower, 1.57's gate) */
-			bar_pal = x_alloc(256L * sizeof *bar_pal, 3);
-			if ((long)bar_pal <= 0) {
-				bar_pal = 0;
-				i = 0;
-				goto std;
-			}
-			for (i = 0; i < 256; i++)
-				vq_color(vdi_h, (short)i, bar_pal[i]);
-			p_bar = nearest256(theme[0], 0, 0);
-			not[0] = p_bar;
-			p_txt = nearest256(theme[1], not, 1);
-			not[1] = p_txt;
-			p_dim = nearest256(theme[2], not, 2);
-			p_acc = nearest256(theme[3], not, 2);
-			not[2] = p_acc;
-			p_trk = nearest256(theme[4], not, 3);
-			p_alt = nearest256(theme[5], not, 1);
-			p_hdr = nearest256(theme[6], not + 1, 1);
-			Mfree(bar_pal);
-			bar_pal = 0;
-		}
-	}
+	tp_colours(0);
 	if (!pool) {
 		/* (ST RAM at the start, before any file's queue: 0.13's lesson) */
 		pool = st_raster((long)POOL_WORDS * 2);	/* (draw.c: its guard, for NVDI's blits) */
 	}
-	if (planes == 8) {
-		/* (the pens above) */
-	} else if (themed) {
-		for (i = 0; i < TPENS; i++) {
-			vq_color(vdi_h, 16 + i, saved[i]);
-			vs_color(vdi_h, 16 + i, theme[i]);
-		}
-		p_bar = 16;
-		p_txt = 17;
-		p_dim = 18;
-		p_acc = 19;
-		p_trk = 20;
-		p_alt = 21;
-		p_hdr = 22;
-	} else if (mono) {
-		p_bar = 1;
-		p_txt = p_dim = p_acc = p_trk = 0;
-		p_alt = 0;
-		p_hdr = 1;
-	} else {
-		short n = (short)(1 << planes);
-		p_bar = 1;
-		p_txt = 0;
-		p_dim = pen_nearest(vdi_h, n, 643, 671, 722, 0);
-		p_acc = pen_nearest(vdi_h, n, 247, 714, 1000, 0);
-		p_trk = pen_nearest(vdi_h, n, 290, 318, 380, 0);
-		p_alt = 0;
-		p_hdr = pen_nearest(vdi_h, n, 290, 322, 384, 1);
-		if (p_dim == p_bar)
-			p_dim = 0;
-		if (p_acc == p_bar)
-			p_acc = 0;
-		if (p_trk == p_bar || p_trk == p_acc)
-			p_trk = p_dim;
-	}
+	tp_init(pool, POOL_WORDS, sys_font);
 }
 
 void bar_colours_back(void)
 {
-	int i;
-	if (themed)
-		for (i = 0; i < TPENS; i++)
-			vs_color(vdi_h, 16 + i, saved[i]);
+	tp_colours_back();
 }
 
 /* ---- the layout ---- */
 
 #define LIST_ROWS 6
 
-static GRECT w_all, w_bar, w_art, w_txt, w_ctl, w_pos, w_out, w_list;
-static GRECT b_btn[BAR_BTNS];	/* by BH_SHUFFLE .. BH_FWD10 */
-static GRECT w_track, w_vol;
-static short bar_h, row_h, rad;
+static GRECT w_all, w_bar, w_art, w_txt, w_ctl, w_out, w_list;
+static short bar_h, row_h;
+
+/* the bar's presses (BH_...) as common's controls (TP_...), and back */
+static const unsigned char bh_tp[] = { TP_NONE, TP_NONE, TP_PREV, TP_PLAY, TP_NEXT, TP_NONE, TP_BACK, TP_FWD,
+				       TP_POS, TP_VOL, TP_NONE };
+static const unsigned char tp_bh[] = { BH_NONE, BH_PREV, BH_BACK10, BH_PLAY, BH_FWD10, BH_NEXT, BH_POS, BH_VOL };
 
 static void make_masks(void);
 
@@ -252,7 +107,7 @@ static void rect(GRECT *r, short x, short y, short w, short h)
 
 void bar_layout(const GRECT *work)
 {
-	short x, y, art, mid, bw, gap, sw;
+	short x, art;
 	w_all = *work;
 	{
 		short fh = cf_h > ch ? cf_h : ch;
@@ -267,31 +122,14 @@ void bar_layout(const GRECT *work)
 	rect(&w_txt, w_art.x + art + 10, work->y + 6, 19 * cw, bar_h - 12);
 	/* the right: the output over the speaker and the volume */
 	rect(&w_out, work->x + work->w - 6 - 7 * cw, work->y, 7 * cw, bar_h);
-	rect(&w_vol, w_out.x + 18, work->y + bar_h - 6 - ch / 2 - 5, w_out.w - 18, 10);
 	/* the middle: Previous, 10 s back, Play/Pause, 10 s forward, Next,
-	   the position under them (Shuffle and Repeat: the Play menu's). The
-	   10 s buttons either side of Play/Pause, Previous and Next a button
-	   further out (decided 17 Nov 2026: a small circle with an arrow back
-	   or forward and a 10 inside, either side of Play/Pause) */
+	   the position under them (Shuffle and Repeat: the Play menu's), and
+	   the speaker and the volume under the output: common's transport.c
+	   (the 10 s buttons either side of Play/Pause, Previous and Next a
+	   button further out: decided 17 Nov 2026) */
 	x = w_txt.x + w_txt.w + 6;
 	rect(&w_ctl, x, work->y, w_out.x - 8 - x, bar_h);
-	rad = (ch * 13 + 8) / 16;		/* the round button's radius: 13 on VGA */
-	bw = (ch * 22 + 8) / 16;
-	gap = 6;
-	mid = w_ctl.x + w_ctl.w / 2;
-	y = work->y + 6;
-	rect(&b_btn[BH_PLAY - 1], mid - rad, y, 2 * rad, 2 * rad);
-	sw = ch >= 16 ? bw : bw + 7;	/* (the 10 s buttons: room for the "10" in a low resolution's flat pixels) */
-	rect(&b_btn[BH_BACK10 - 1], mid - rad - gap - sw, y + rad - bw / 2, sw, bw);
-	rect(&b_btn[BH_FWD10 - 1], mid + rad + gap, y + rad - bw / 2, sw, bw);
-	rect(&b_btn[BH_PREV - 1], mid - rad - 2 * gap - sw - bw, y + rad - bw / 2, bw, bw);
-	rect(&b_btn[BH_NEXT - 1], mid + rad + 2 * gap + sw, y + rad - bw / 2, bw, bw);
-	rect(&b_btn[BH_SHUFFLE - 1], 0, 0, 0, 0);
-	rect(&b_btn[BH_REPEAT - 1], 0, 0, 0, 0);
-	/* the times, 5 characters and a gap each side of the track */
-	y = w_vol.y + 5 - ch / 2;
-	rect(&w_pos, w_ctl.x, y, w_ctl.w, ch);
-	rect(&w_track, w_ctl.x + 5 * cw + 4, y + ch / 2 - 2, w_ctl.w - 10 * cw - 8, 4);
+	tp_layout(&w_ctl, &w_out);
 	rect(&w_list, work->x, work->y + bar_h, work->w, work->h - bar_h);
 	badge_init(vdi_h, ch >= 16 ? 13 : 6);	/* (the badges' small font: its cell) */
 	make_masks();
@@ -300,9 +138,9 @@ void bar_layout(const GRECT *work)
 void bar_area(int parts, GRECT *r)
 {
 	if (parts == BP_TIME)
-		*r = w_pos;
+		tp_area(-TPP_TIME, r);
 	else if (parts == BP_PLAY)
-		*r = b_btn[BH_PLAY - 1];
+		tp_area(TP_PLAY, r);
 	else if (parts == BP_LIST)
 		*r = w_list;
 	else if (parts == BP_ART)
@@ -320,14 +158,10 @@ void bar_area(int parts, GRECT *r)
 		r->x = w_out.x;
 		r->w = w_bar.x + w_bar.w - w_out.x;
 		r->h -= 1;
-	} else if (parts == BP_NAV) {
-		*r = b_btn[BH_PREV - 1];
-		r->w = b_btn[BH_NEXT - 1].x + b_btn[BH_NEXT - 1].w - r->x;
-	} else if (parts == BP_VOL) {
-		*r = w_vol;
-		r->x -= 18;
-		r->w += 18;
-	}
+	} else if (parts == BP_NAV)
+		tp_area(-TPP_NAV, r);
+	else if (parts == BP_VOL)
+		tp_area(-TPP_VOL, r);
 	else if (parts == (BP_TIME | BP_PLAY)) {
 		*r = w_ctl;
 	} else
@@ -341,25 +175,9 @@ static int in(const GRECT *b, short x, short y)
 
 int bar_hit(short x, short y)
 {
-	int i;
-	GRECT pos;
-	for (i = 0; i < BAR_BTNS; i++)
-		if (in(&b_btn[i], x, y))
-			return BH_SHUFFLE + i;
-	pos = w_track;
-	pos.y = w_pos.y - 2;
-	pos.h = w_pos.h + 4;
-	pos.x -= 4;
-	pos.w += 8;
-	if (in(&pos, x, y))
-		return BH_POS;
-	pos = w_vol;			/* (a little taller and wider than it looks) */
-	pos.x -= 4;
-	pos.w += 8;
-	pos.y -= 3;
-	pos.h += 6;
-	if (in(&pos, x, y))
-		return BH_VOL;
+	int h = tp_hit(x, y);
+	if (h != TP_NONE)
+		return tp_bh[h];
 	if (in(&w_list, x, y))
 		return BH_LIST;
 	return BH_NONE;
@@ -367,98 +185,41 @@ int bar_hit(short x, short y)
 
 int bar_pos_at(short x)
 {
-	long p = (long)(x - w_track.x) * 1000 / (w_track.w > 0 ? w_track.w : 1);
-	return p < 0 ? 0 : p > 1000 ? 1000 : (int)p;
+	return tp_pos_at(x);
 }
 
-/* ---- drawing ---- */
+/* ---- drawing: through common's transport.c, which keeps the VDI's
+   fill, line and text attributes as last set ---- */
 
-static short cur_fill = -1, cur_pat = -1, cur_line = -1, cur_tcol = -1, cur_fx = -1;
+#define clip_r tp_clip
 
 static void box(short x, short y, short w, short h, short pen, int pat)
 {
-	short p[4];
-	if (w <= 0 || h <= 0)
-		return;
-	if (cur_pat != pat) {
-		vsf_interior(vdi_h, pat ? 2 : 1);
-		if (pat)
-			vsf_style(vdi_h, 4);
-		vsf_perimeter(vdi_h, 0);
-		cur_pat = pat;
-	}
-	if (cur_fill != pen) {
-		vsf_color(vdi_h, pen);
-		cur_fill = pen;
-	}
-	p[0] = x;
-	p[1] = y;
-	p[2] = x + w - 1;
-	p[3] = y + h - 1;
-	vr_recfl(vdi_h, p);
+	tp_box(x, y, w, h, pen, pat);
 }
 
 static void gbox(const GRECT *r, short pen)
 {
-	box(r->x, r->y, r->w, r->h, pen, 0);
-}
-
-static void line(short x1, short y1, short x2, short y2, short pen)
-{
-	short p[4];
-	if (cur_line != pen) {
-		vsl_color(vdi_h, pen);
-		cur_line = pen;
-	}
-	p[0] = x1;
-	p[1] = y1;
-	p[2] = x2;
-	p[3] = y2;
-	v_pline(vdi_h, 2, p);
-}
-
-/* text in a pen, transparent, cut to cols characters */
-/* fx: the VDI's effects (2: light, GEM's look for what can't be chosen,
-   in any number of colours) */
-static inline __attribute__((always_inline)) void text_e(short x, short y, const char *s, short cols, short pen,
-							  short fx)
-{
-	long n = (long)strlen(s);
-	if (n > cols)
-		n = cols;
-	if (n <= 0)
-		return;
-	if (cf_id != 1)
-		cfont_select(0);	/* (a GDOS font chosen: the system font for this text) */
-	if (!(cw & 7))
-		x = (x + 3) & ~7;
-	if (cur_tcol != pen) {
-		vst_color(vdi_h, pen);
-		cur_tcol = pen;
-	}
-	if (cur_fx != fx) {
-		vst_effects(vdi_h, fx);
-		cur_fx = fx;
-	}
-	text_n(vdi_h, x, y, s, n);
+	tp_box(r->x, r->y, r->w, r->h, pen, 0);
 }
 
 static void text(short x, short y, const char *s, short cols, short pen)
 {
-	text_e(x, y, s, cols, pen, 0);
+	tp_text(x, y, s, cols, pen, 0);
 }
 
 /* text in the content font (Options > Font...), cut to the place cols
    characters of the system font's take, in the content font's cells; fx
-   as text_e's. With the system font, text_e as before: nothing more a
-   text (the STE's start 85 ms slower with a division and a strlen more a
-   row's text). The system font set again by the next text_e, and at the
-   end of each part that draws in it */
+   the VDI's effects (2: light, GEM's look for what can't be chosen). With
+   the system font, tp_text as before: nothing more a text (the STE's
+   start 85 ms slower with a division and a strlen more a row's text). The
+   system font set again by the next tp_text, and at the end of each part
+   that draws in it */
 static void text_c(short x, short y, const char *s, short cols, short pen, short fx)
 {
 	long n, most;
 	if (cf_id == 1) {
-		text_e(x, y, s, cols, pen, fx);
+		tp_text(x, y, s, cols, pen, fx);
 		return;
 	}
 	n = (long)strlen(s);
@@ -468,154 +229,8 @@ static void text_c(short x, short y, const char *s, short cols, short pen, short
 	if (n <= 0)
 		return;
 	cfont_select(1);
-	if (cur_tcol != pen) {
-		vst_color(vdi_h, pen);
-		cur_tcol = pen;
-	}
-	if (cur_fx != fx) {
-		vst_effects(vdi_h, fx);
-		cur_fx = fx;
-	}
+	tp_text_attr(pen, fx);
 	text_n(vdi_h, x, y, s, n);
-}
-
-/* ---- the masks ---- */
-
-typedef struct {
-	short w, h, wpl;
-	unsigned short *bits;
-} MASK;
-
-static long pool_used;
-static GRECT clip_r;			/* the redraw's rectangle */
-
-static short isqrt(long v)
-{
-	short r = 0;
-	while ((long)(r + 1) * (r + 1) <= v)
-		r++;
-	return r;
-}
-
-static int mask_new(MASK *m, short w, short h)
-{
-	long n;
-	m->w = w;
-	m->h = h;
-	m->wpl = (short)((w + 15) / 16);
-	n = (long)m->wpl * h;
-	m->bits = 0;
-	if (!pool || pool_used + n > POOL_WORDS)
-		return 0;
-	m->bits = pool + pool_used;
-	pool_used += n;
-	memset(m->bits, 0, (size_t)n * 2);
-	return 1;
-}
-
-static void mask_run(MASK *m, short y, short x0, short x1)
-{
-	short x;
-	for (x = x0; x < x1; x++)
-		m->bits[y * m->wpl + (x >> 4)] |= 0x8000 >> (x & 15);
-}
-
-static void mask_disc(MASK *m, short r)
-{
-	short dy;
-	if (!mask_new(m, 2 * r, 2 * r))
-		return;
-	for (dy = -r; dy < r; dy++) {
-		long yy = 2 * dy + 1;
-		short dx = isqrt(((long)4 * r * r - yy * yy) / 4);
-		mask_run(m, dy + r, r - dx, r + dx);
-	}
-}
-
-/* pointing right (dir 1) or left (-1), w by h */
-static void mask_tri(MASK *m, short w, short h, int dir)
-{
-	short i;
-	if (!mask_new(m, w, h))
-		return;
-	for (i = 0; i < h; i++) {
-		short d = i < h - 1 - i ? i : h - 1 - i;
-		short len = (short)(((long)w * (2 * d + 1) + h - 1) / h);
-		if (len > w)
-			len = w;
-		mask_run(m, i, dir > 0 ? 0 : w - len, dir > 0 ? len : w);
-	}
-}
-
-/* the 10 s buttons' sign (decided 17-18 Nov 2026: clear arrows, a thinner
-   ring, no bigger than the other buttons, a smaller 10 centred): a ring a
-   pixel wide, its end turned into an arrowhead pointing down and a gap
-   after it, a pixel clear of a small "10" (3 by 5) centred in it; drawn
-   by hand, a pixel at a time, for the VGA's square pixels (18
-   by 13, Previous and Next 11 high) and for a low resolution's flat ones
-   (18 by 9). Bit 0 of each row its right-hand pixel */
-static const unsigned long skip_big[2][13] = {	/* 18 by 13: back, forward */
-	{ 0x00FC0UL, 0x03870UL, 0x06018UL, 0x04008UL, 0x0C5CCUL, 0x3ED44UL,
-	  0x1C544UL, 0x08544UL, 0x005CCUL, 0x04008UL, 0x06018UL, 0x03870UL,
-	  0x00FC0UL
-	},
-	{ 0x00FC0UL, 0x03870UL, 0x06018UL, 0x04008UL, 0x0C5CCUL, 0x08D5FUL,
-	  0x0854EUL, 0x08544UL, 0x0C5C0UL, 0x04008UL, 0x06018UL, 0x03870UL,
-	  0x00FC0UL
-	}
-};
-static const unsigned long skip_small[2][9] = {	/* 18 by 9: back, forward */
-	{ 0x01FE0UL, 0x07038UL, 0x0C5CCUL, 0x3ED44UL, 0x1C544UL, 0x00544UL,
-	  0x045CCUL, 0x07038UL, 0x01FE0UL
-	},
-	{ 0x01FE0UL, 0x07038UL, 0x0C5CCUL, 0x08D5FUL, 0x0854EUL, 0x08540UL,
-	  0x0C5C8UL, 0x07038UL, 0x01FE0UL
-	}
-};
-
-static void mask_skip(MASK *m, int big, int fwd)
-{
-	short w = 18, h = big ? 13 : 9, y;
-	const unsigned long *rows = big ? skip_big[fwd] : skip_small[fwd];
-	if (!mask_new(m, w, h))
-		return;
-	/* (a row in one step: its bits to the top of a long, two words; not
-	   a pixel at a time, a shift each, 5 ms on an 8 MHz 68000) */
-	for (y = 0; y < h; y++) {
-		unsigned long v = rows[y] << (32 - w);
-		m->bits[y * m->wpl] = (unsigned short)(v >> 16);
-		m->bits[y * m->wpl + 1] = (unsigned short)v;
-	}
-}
-
-static void mask_draw(const MASK *m, short x, short y, short pen)
-{
-	GRECT r;
-	MFDB src, dst;
-	short pxy[8], colors[2];
-	if (!m->bits)
-		return;
-	rect(&r, x, y, m->w, m->h);
-	if (!rc_intersect(&clip_r, &r))
-		return;
-	memset(&src, 0, sizeof(src));
-	memset(&dst, 0, sizeof(dst));
-	src.fd_addr = m->bits;
-	src.fd_w = (short)(m->wpl * 16);
-	src.fd_h = m->h;
-	src.fd_wdwidth = m->wpl;
-	src.fd_nplanes = 1;
-	pxy[0] = r.x - x;
-	pxy[1] = r.y - y;
-	pxy[2] = pxy[0] + r.w - 1;
-	pxy[3] = pxy[1] + r.h - 1;
-	pxy[4] = r.x;
-	pxy[5] = r.y;
-	pxy[6] = r.x + r.w - 1;
-	pxy[7] = r.y + r.h - 1;
-	colors[0] = pen;
-	colors[1] = 0;
-	vrt_cpyfm(vdi_h, 2, pxy, &src, &dst, colors);	/* transparent */
 }
 
 /* ---- the badges (the bit rate, the rate, where it plays): common's
@@ -638,28 +253,21 @@ static short badge(int slot, short x, short y, short rh, const char *s, short pe
 	c[3] = clip_r.y + clip_r.h - 1;
 	badge_draw(&bt[slot], x, y, rh, s, pen, c);
 	if (badge_vdi) {		/* (the VDI's way: its attributes changed) */
-		cur_fill = cur_pat = cur_tcol = cur_fx = -1;
+		tp_forget();
 		draw_forget();
 	}
 	return badge_width(s);
 }
 
-/* the shapes, made for the layout's sizes */
-static MASK k_art, k_hole, k_spot, k_ptri, k_prev, k_next, k_spk, k_back, k_fwd;
+/* the record, where a file has no picture: discs made for the layout's
+   sizes, after the controls' (common's) */
+static TP_MASK k_art, k_hole, k_spot;
 
 static void make_masks(void)
 {
-	short g = (short)(rad * 14 / 13), h = b_btn[BH_PREV - 1].h / 2;
-	pool_used = 0;
-	mask_disc(&k_art, w_art.w / 2 - 3);
-	mask_disc(&k_hole, 6);
-	mask_disc(&k_spot, 2);
-	mask_tri(&k_ptri, g * 3 / 4 + 1, g, 1);
-	mask_tri(&k_prev, h * 3 / 4 + 1, h, -1);
-	mask_tri(&k_next, h * 3 / 4 + 1, h, 1);
-	mask_tri(&k_spk, 5, 13, -1);
-	mask_skip(&k_back, ch >= 16, 0);
-	mask_skip(&k_fwd, ch >= 16, 1);
+	tp_mask_disc(&k_art, w_art.w / 2 - 3);
+	tp_mask_disc(&k_hole, 6);
+	tp_mask_disc(&k_spot, 2);
 }
 
 static void fmt_time(char *out, int n, long ms)
@@ -682,9 +290,9 @@ static void draw_art(void)
 		return;
 	}
 	gbox(&w_art, p_trk);
-	mask_draw(&k_art, cx - k_art.w / 2, cy - k_art.h / 2, p_bar);
-	mask_draw(&k_hole, cx - 6, cy - 6, p_acc);
-	mask_draw(&k_spot, cx - 2, cy - 2, p_bar);
+	tp_mask_draw(&k_art, cx - k_art.w / 2, cy - k_art.h / 2, p_bar);
+	tp_mask_draw(&k_hole, cx - 6, cy - 6, p_acc);
+	tp_mask_draw(&k_spot, cx - 2, cy - 2, p_bar);
 }
 
 /* ---- the title's and the artist's scroll (decided 11 Nov 2026: a line cut
@@ -797,29 +405,18 @@ static void draw_text(void)
 	}
 }
 
-/* the speaker (its waves as loud as it is) and the volume, drawn as the
-   position bar is (Erez, 3 Nov 2026) */
+/* the speaker and the volume (common's), as the volume is now or dragged */
 static void draw_vol(void)
 {
-	short x = w_vol.x - 18, y = w_vol.y + 5;
-	int v = bar_vdrag >= 0 ? bar_vdrag : play_volume();
-	short fillw = (short)((long)w_vol.w * v / VOL_MAX);
-	box(x, w_vol.y, w_vol.x - x, w_vol.h, p_bar, 0);
-	box(w_vol.x, w_vol.y, w_vol.w, w_vol.h, p_bar, 0);
-	box(x, y - 2, 4, 5, p_txt, 0);
-	mask_draw(&k_spk, x + 3, y - 6, p_txt);
-	if (v > 0)
-		line(x + 10, y - 2, x + 10, y + 2, p_txt);
-	if (v > VOL_MAX / 2)
-		line(x + 13, y - 4, x + 13, y + 4, p_txt);
-	box(w_vol.x, w_vol.y + 4, w_vol.w, 2, p_trk, 0);
-	box(w_vol.x, w_vol.y + 3, fillw, 4, p_acc, 0);
+	TP_STATE st;
+	st.vol = bar_vdrag >= 0 ? bar_vdrag : play_volume();
+	st.vol_max = VOL_MAX;
+	tp_draw(TPP_VOL, &st);
 }
 
 int bar_vol_at(short x)
 {
-	long v = ((long)(x - w_vol.x) * VOL_MAX + w_vol.w / 2) / (w_vol.w > 0 ? w_vol.w : 1);
-	return v < 0 ? 0 : v > VOL_MAX ? VOL_MAX : (int)v;
+	return tp_vol_at(x, VOL_MAX);
 }
 
 static void draw_out(void)
@@ -835,9 +432,8 @@ static void draw_out(void)
 
 /* the 10 s buttons: bright where the file can move (open, with a length,
    not a station: a library's song or an episode its
-   server lets EPlay go into is not one); as last drawn (-1: not yet) */
-static int skip_drawn = -1;
-
+   server lets EPlay go into is not one); as last drawn: common's
+   tp_skip_drawn (-1: not yet) */
 static int skip_can_now(void)
 {
 	return play_is_open() && play_len_ms() > 0 && (!play_is_net() || play_net_seekable());
@@ -845,90 +441,41 @@ static int skip_can_now(void)
 
 int bar_skip_stale(void)
 {
-	return skip_drawn != skip_can_now();
+	return tp_skip_drawn != skip_can_now();
 }
 
 void bar_btn_area(int hit, GRECT *r)
 {
-	*r = b_btn[hit - 1];
+	tp_area(bh_tp[hit], r);
 }
 
+/* Play/Pause, Previous, the 10 s buttons and Next (common's), as the
+   player is: Previous and Next the list's, dim where there is none */
 static void draw_buttons(int parts)
 {
-	int pressed = bar_held == BH_PLAY;
-	GRECT *b = &b_btn[BH_PLAY - 1];
-	short cx = b->x + rad, cy = b->y + rad, g = (short)(rad * 14 / 13);
+	TP_STATE st;
+	int tp = 0;
+	st.held = bh_tp[bar_held];
 	if (parts & BP_PLAY) {
-		/* the bare symbol in the family's accent, as the volume's (Erez's
-		   design E, 8 Nov 2026: no disc round it); white while pressed */
-		short pen = pressed ? p_txt : play_name[0] ? p_acc : p_trk, w = (short)((g + 2) / 4);
-		gbox(b, p_bar);
-		if (play_state() == PS_PLAYING) {
-			/* Pause's two bars, a bar's width apart */
-			box(cx - w - w / 2, cy - g / 2, w, g, pen, 0);
-			box(cx + w - w / 2, cy - g / 2, w, g, pen, 0);
-		} else
-			mask_draw(&k_ptri, cx - g * 3 / 8, cy - g / 2, pen);
+		st.playing = play_state() == PS_PLAYING;
+		st.loaded = play_name[0] != 0;
+		tp |= TPP_PLAY;
 	}
 	if (parts & (BP_TEXT | BP_NAV)) {
-		/* Previous, Next: the list's, dim where there is none */
-		int i;
-		short pen;
-		int can = skip_can_now();
-		for (i = 0; i < BAR_BTNS; i++) {
-			GRECT *c = &b_btn[i], in = *c;
-			short x = c->x + c->w / 2, y = c->y + c->h / 2, h = c->h / 2, ww = h * 3 / 4;
-			if (i == BH_PLAY - 1 || !c->w || !rc_intersect(&clip_r, &in))
-				continue;	/* (only those in the redraw's rectangle) */
-			gbox(c, p_bar);
-			switch (i + 1) {
-			case BH_PREV:
-				pen = bar_held == BH_PREV ? p_acc : order_has_prev(&list_order, list_cur) ? p_txt : p_dim;
-				box(x - ww / 2 - 2, y - h / 2, 2, h, pen, 0);
-				mask_draw(&k_prev, x - ww / 2, y - h / 2, pen);
-				break;
-			case BH_NEXT:
-				pen = bar_held == BH_NEXT ? p_acc : order_has_next(&list_order, list_cur) ? p_txt : p_dim;
-				mask_draw(&k_next, x - ww / 2, y - h / 2, pen);
-				box(x + ww / 2 + 1, y - h / 2, 2, h, pen, 0);
-				break;
-			case BH_BACK10:
-			case BH_FWD10:
-				/* 10 s back, forward: dim where the file can't go there
-				   (none, a station, no length) */
-				pen = bar_held == i + 1 ? p_acc : can ? p_txt : p_dim;
-				skip_drawn = can;
-				{
-					const MASK *k = i + 1 == BH_BACK10 ? &k_back : &k_fwd;
-					mask_draw(k, c->x + (c->w - k->w) / 2, c->y + (c->h - k->h) / 2, pen);
-				}
-				break;
-			case BH_SHUFFLE:
-				line(x - 6, y - 3, x - 3, y - 3, p_dim);
-				line(x - 3, y - 3, x + 2, y + 3, p_dim);
-				line(x + 2, y + 3, x + 6, y + 3, p_dim);
-				line(x - 6, y + 3, x - 3, y + 3, p_dim);
-				line(x - 3, y + 3, x + 2, y - 3, p_dim);
-				line(x + 2, y - 3, x + 6, y - 3, p_dim);
-				break;
-			case BH_REPEAT:
-				line(x - 6, y + 1, x - 6, y - 3, p_dim);
-				line(x - 6, y - 3, x + 4, y - 3, p_dim);
-				line(x + 2, y - 5, x + 4, y - 3, p_dim);
-				line(x + 6, y - 1, x + 6, y + 3, p_dim);
-				line(x + 6, y + 3, x - 4, y + 3, p_dim);
-				line(x - 2, y + 5, x - 4, y + 3, p_dim);
-				break;
-			}
-		}
+		st.can_prev = order_has_prev(&list_order, list_cur);
+		st.can_next = order_has_next(&list_order, list_cur);
+		st.can_skip = skip_can_now();
+		tp |= TPP_NAV;
 	}
+	tp_draw(tp, &st);
 }
 
+/* the times and the position (common's): a station's time since it began
+   and "Live" */
 static void draw_time(void)
 {
-	char a[12], b[12];
-	long len = play_len_ms(), at = play_name[0] ? play_ms() : 0, fillw;
-	gbox(&w_pos, p_bar);
+	TP_STATE st;
+	long len = play_len_ms(), at = play_name[0] ? play_ms() : 0;
 	if (!play_name[0])
 		len = 0;
 	if (bar_drag >= 0)
@@ -944,22 +491,10 @@ static void draw_time(void)
 		}
 		said = now;
 	}
-	if (play_is_live() && play_name[0]) {
-		/* a station: the time since it started, "Live" for the length,
-		   the position bar greyed (nothing to go to) */
-		fmt_time(a, sizeof(a), play_ms());
-		text(w_track.x - 4 - (short)strlen(a) * cw, w_pos.y, a, 6, p_dim);
-		text(w_track.x + w_track.w + 4, w_pos.y, "Live", 6, p_dim);
-		box(w_track.x, w_track.y + 1, w_track.w, 2, p_trk, 0);
-		return;
-	}
-	fmt_time(a, sizeof(a), at);
-	fmt_time(b, sizeof(b), len);
-	text(w_track.x - 4 - (short)strlen(a) * cw, w_pos.y, a, 6, p_dim);
-	text(w_track.x + w_track.w + 4, w_pos.y, b, 6, p_dim);
-	box(w_track.x, w_track.y + 1, w_track.w, 2, p_trk, 0);
-	fillw = len > 0 ? w_track.w * at / len : 0;
-	box(w_track.x, w_track.y, (short)fillw, 4, p_acc, 0);
+	st.live = play_is_live() && play_name[0];
+	st.at_ms = st.live ? play_ms() : at;
+	st.len_ms = len;
+	tp_draw(TPP_TIME, &st);
 }
 
 /* the row number's column: two digits and a cell after them, in the
@@ -1054,21 +589,13 @@ void bar_row_area(int i, GRECT *r)
 void bar_draw_row(const GRECT *clip, int i)
 {
 	GRECT r = *clip, a;
-	short pxy[4];
 	bar_row_area(i, &a);
 	if (i < list_top || i >= list_top + bar_rows() || !rc_intersect(&a, &r))
 		return;
 	draw_forget();
-	cur_fill = cur_pat = cur_line = cur_tcol = cur_fx = -1;
-	clip_r = r;
-	pxy[0] = r.x;
-	pxy[1] = r.y;
-	pxy[2] = r.x + r.w - 1;
-	pxy[3] = r.y + r.h - 1;
-	text_clip(vdi_h, pxy);
-	vswr_mode(vdi_h, 2);
+	tp_begin(&r);
 	draw_row(i);
-	text_noclip(vdi_h);
+	tp_end();
 	draw_forget();
 }
 
@@ -1092,19 +619,10 @@ short bar_row_h(void)
 void bar_draw(const GRECT *clip, int parts)
 {
 	GRECT r = *clip;
-	short pxy[4];
 	draw_forget();
-	cur_fill = cur_pat = cur_line = cur_tcol = cur_fx = -1;
 	if (!rc_intersect(&w_all, &r))
 		return;
-	clip_r = r;
-	pxy[0] = r.x;
-	pxy[1] = r.y;
-	pxy[2] = r.x + r.w - 1;
-	pxy[3] = r.y + r.h - 1;
-	text_clip(vdi_h, pxy);
-	vswr_mode(vdi_h, 2);		/* (text over its ground: transparent) */
-	vsl_type(vdi_h, 1);
+	tp_begin(&r);			/* (the text clipped, transparent over its ground) */
 	if (parts == BP_ART)
 		draw_art();
 	if (parts == BP_VOL)
@@ -1135,6 +653,6 @@ void bar_draw(const GRECT *clip, int parts)
 		draw_time();
 	if (parts & BP_LIST)
 		draw_list();
-	text_noclip(vdi_h);
+	tp_end();
 	draw_forget();
 }
