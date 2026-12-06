@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 AERA | Erez Yaary
-"""netbench.py: the Pi's side of NETTEST (the NetUSBee measured without
-STinG). Standard Python 3, nothing installed, no root. Run it on the Pi
-while NETTEST runs on the Atari:
+"""netbench.py: the Pi's side of NETTEST 2 (the NetUSBee measured without
+STinG) and NETTEST 3 (the same through STinG and its driver). Standard
+Python 3, nothing installed, no root. Run it on the Pi while NETTEST runs
+on the Atari:
 
     python3 netbench.py
 
 It listens on port 8799, UDP and TCP, until Ctrl+C and answers the
 Atari's commands, printing what each test saw:
-    UDP HELLO              -> HELLO netbench 2
+    UDP HELLO              -> HELLO netbench 3
     UDP SINK / SINKEND     count the Atari's 'D' datagrams -> SINKSTAT bytes datagrams ms
     UDP SOURCE kbs ms size send 'D' datagrams at kbs KB/s for ms -> SOURCEEND sent ms
     UDP ECHO / ECHOEND     send each 'E' datagram back
-    UDP TCPSTAT            -> TCPSTAT bytes ms, the last TCP SINK's count
+    UDP TCPSTAT            -> TCPSTAT bytes ms n, the last TCP SINK's count and how many
+                              have ended (n: version 3; NETTEST 2 reads the first two)
     TCP "SINK\n"           count the bytes after the line until the Atari closes
     TCP "SOURCE ms\n"      send ms of bytes (each its offset's low 8 bits), then close
 """
@@ -23,7 +25,7 @@ import threading
 import time
 
 PORT = 8799
-VERSION = 2
+VERSION = 3
 
 
 class Bench:
@@ -33,6 +35,7 @@ class Bench:
         self.sink = None          # [bytes, datagrams, first, last]
         self.echo = False
         self.tcp_last = (0, 1)    # the last TCP SINK: bytes, ms
+        self.tcp_sinks = 0        # TCP SINKs ended
 
     def handle(self, data, addr):
         """one datagram from the Atari; a SOURCE runs to its end here"""
@@ -71,11 +74,12 @@ class Bench:
         elif cmd[0] == "ECHO":
             self.echo = True
             self.send(b"ECHOING", addr)
+            self.log("ECHO from %s" % addr[0])
         elif cmd[0] == "ECHOEND":
             self.echo = False
             self.send(b"ECHOSTOP", addr)
         elif cmd[0] == "TCPSTAT":
-            self.send(b"TCPSTAT %d %d" % self.tcp_last, addr)
+            self.send(b"TCPSTAT %d %d %d" % (self.tcp_last + (self.tcp_sinks,)), addr)
 
     def tcp(self, conn, addr):
         """one TCP connection from the Atari: SINK or SOURCE"""
@@ -102,6 +106,7 @@ class Bench:
                     last = now
                 ms = max(1, int((last - first) * 1000)) if first else 1
                 self.tcp_last = (n, ms)
+                self.tcp_sinks += 1
                 self.log("TCP: received %d bytes in %d ms: %.1f KB/s" % (n, ms, n / 1024 / (ms / 1000)))
             elif cmd[:1] == ["SOURCE"] and len(cmd) == 2:
                 ms = max(1, min(int(cmd[1]), 30000))
