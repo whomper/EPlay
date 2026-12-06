@@ -405,6 +405,7 @@ test: $(B)/test_mp3 $(B)/mp3files/.made $(B)/test_mp3int $(B)/test_pcm $(B)/test
 		$(B)/test_gmset $(B)/gm8.dat $(B)/gm16.dat $(B)/test_gmsynth $(B)/test_gmsdsp $(B)/test_route
 	./$(B)/test_inf
 	./$(B)/test_route
+	$(MAKE) basereg
 	python3 common/tests/snd/route.py --plays 2 common/atari/snd.c atari/snddsp.c
 	mkdir -p $(B)/vgmfiles && ./$(B)/test_vgm $(B)/vgmfiles
 	./$(B)/test_stream
@@ -429,6 +430,17 @@ test: $(B)/test_mp3 $(B)/mp3files/.made $(B)/test_mp3int $(B)/test_pcm $(B)/test
 	./$(B)/test_info $(B)/mp3files/*.mp3
 	TEST=$(B)/test_pcm sh tests/pcm/run.sh
 	TEST=$(B)/test_probe D=$(B)/probefiles sh tests/probe/run.sh
+
+# every program's and overlay's code checked for an access at An+An*k, GCC's
+# wrong code (common/tools/basereg.py; EWeb's bus error, 6 Dec 2026), each
+# for its own CPU
+BASEREG := $(OBJDIR)/eplay.elf:68030 $(B)/st/eplay.elf:68000 $(B)/fb/eplay.elf:cfv4e \
+           $(B)/mp3ovl/mp3fpu.elf:68060 $(B)/mp3ovl/mp3int.elf:68060 $(B)/midiovl/midi.elf:68000 \
+           $(B)/midiovl/midifb.elf:cfv4e $(B)/libovl/library.elf:68000 $(B)/libovl/libraryfb.elf:cfv4e \
+           $(B)/synthovl/synth.elf:68030 $(B)/synthovl/synthfb.elf:cfv4e
+basereg: all
+	python3 common/tools/basereg.py $(BASEREG)
+.PHONY: basereg
 
 $(B) $(OBJDIR):
 	mkdir -p $@
