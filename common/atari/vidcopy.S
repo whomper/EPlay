@@ -64,3 +64,47 @@ vid_frame:
 	move.l	%a0,%d0
 	movem.l	(%sp)+,%d2-%d7/%a2
 	rts
+
+| const u8 *vid_frame6(const u8 *src, u8 *row, long stride, long upr)
+|
+| The same for f6 (EVideo, 256 colours with the family's picture pens
+| 192-255: guidelines 5.2): each group comes as its six low planes, 12
+| bytes, and goes to the screen's 16-byte group of 8 interleaved planes,
+| planes 6 and 7 all ones (pens 192 and up). A quarter fewer bytes on the
+| network than f8. 68000 code: a group is three move.l and one of all
+| ones (20 + 20 + 20 + 12 cycles).
+
+	.section .text.vid_frame6,"ax"	| (its own: a program that doesn't call it links without it)
+	.globl	vid_frame6
+vid_frame6:
+	movem.l	%d2-%d7/%a2,-(%sp)
+	move.l	32(%sp),%a0		| src
+	move.l	36(%sp),%a1		| the current row's start
+	move.l	40(%sp),%d5		| stride
+	move.l	44(%sp),%d6		| groups a row
+	moveq	#-1,%d7			| planes 6 and 7
+	move.w	(%a0)+,%d4		| runs
+	moveq	#0,%d3			| x, in groups, within the row
+	bra.s	9f
+1:	add.w	(%a0)+,%d3		| skip
+2:	cmp.w	%d6,%d3			| past the row's end: the next rows
+	blo.s	3f
+	sub.w	%d6,%d3
+	add.l	%d5,%a1
+	bra.s	2b
+3:	moveq	#0,%d0
+	move.w	%d3,%d0
+	lsl.l	#4,%d0
+	lea	0(%a1,%d0.l),%a2	| where the run goes
+	move.w	(%a0)+,%d2		| count
+	add.w	%d2,%d3
+	bra.s	5f
+4:	move.l	(%a0)+,(%a2)+
+	move.l	(%a0)+,(%a2)+
+	move.l	(%a0)+,(%a2)+
+	move.l	%d7,(%a2)+
+5:	dbra	%d2,4b
+9:	dbra	%d4,1b
+	move.l	%a0,%d0
+	movem.l	(%sp)+,%d2-%d7/%a2
+	rts

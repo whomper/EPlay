@@ -9,4 +9,9 @@
 #define VIDCOPY_H
 const unsigned char *vid_frame(const unsigned char *src, unsigned char *row,
                                long stride, long upr, long shift);
+/* the same for f6 (EVideo): each group 12 bytes, its six low planes, onto
+   the screen's 16-byte group of 8 interleaved planes, planes 6 and 7 set
+   (pens 192-255) */
+const unsigned char *vid_frame6(const unsigned char *src, unsigned char *row,
+                                long stride, long upr);
 #endif

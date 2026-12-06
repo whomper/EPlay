@@ -18,6 +18,9 @@ FORMAT, each as the screen holds it, in a window at the screen's top left:
   f8    a Falcon's or TT's 8 interleaved planes, 320x200, a 256-colour
         palette made for the clip (the Falcon's 6 bits a gun; a TT takes 4)
   tc16  the Falcon's true colour, 16-bit RGB565 pixels, 320x200
+  f6    256 colours with only the family's picture pens 192-255 (EVideo):
+        each group its six low planes, 12 bytes, a 64-colour palette for
+        pens 192 on (the player sets planes 6 and 7: vid_frame6)
 
 --dither: ordered (a 4x4 Bayer matrix: still areas keep the same dots from
 frame to frame, so the deltas stay small; the default) or fs (Floyd-
@@ -44,7 +47,7 @@ The file (big-endian, as the 68000 reads it):
   frames: u32 bytes that follow, u16 runs, then each run: u16 skip (groups
   from the last run's end, in the window's row order; never crossing a
   row's end at its start), u16 count (groups), count x group bytes
-  (mono 2, st4 8, f8 16, tc16 32)
+  (mono 2, st4 8, f6 12, f8 16, tc16 32)
 """
 import argparse
 import os
@@ -55,7 +58,7 @@ import sys
 import numpy as np
 from PIL import Image
 
-FORMATS = {"mono": 1, "st4": 4, "f8": 8, "tc16": 16}
+FORMATS = {"mono": 1, "st4": 4, "f6": 6, "f8": 8, "tc16": 16}
 BAYER4 = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], dtype=np.float32) + 0.5) / 16 - 0.5
 
 
@@ -141,7 +144,9 @@ def to_groups(px, fmt):
     planes = FORMATS[fmt]
     bits = 1 << np.arange(15, -1, -1, dtype=np.uint32)
     words = [((g.astype(np.uint32) >> p & 1) * bits).sum(-1).astype(">u2") for p in range(planes)]
-    return np.stack(words, -1).view(np.uint8).reshape(h, w // 16, planes * 2)
+    # (np.stack gives the native byte order, little-endian on a PC, whatever its inputs'
+    # was: back to big-endian, as the 68000 reads a word)
+    return np.stack(words, -1).astype(">u2").view(np.uint8).reshape(h, w // 16, planes * 2)
 
 
 def encode(clip, fmt, pal, lut, dither, thresh, key, merge=4):
@@ -202,7 +207,7 @@ def encode(clip, fmt, pal, lut, dither, thresh, key, merge=4):
 def palette_for(clip, fmt):
     if fmt in ("mono", "tc16"):
         return None, None
-    pal = make_palette(clip, 16 if fmt == "st4" else 256, 4 if fmt == "st4" else 6)
+    pal = make_palette(clip, {"st4": 16, "f6": 64}.get(fmt, 256), 4 if fmt == "st4" else 6)
     return pal, nearest_lut(pal)
 
 
