@@ -39,6 +39,9 @@ void art_draw(short x, short y, const GRECT *clip);	/* (ready only) */
 /* the screen's pens for a picture's dither (made the first time), the
    album art's own: the library window's rows (libhost.c) */
 void *art_palette(void);
+/* the soft dither's sixteenths for this screen and machine (pic_pal_soft;
+   0: the full dither), the covers' and the library's pictures' */
+int art_soft(void);
 /* a true colour screen's format (scrfmt.h), 0 with 8 planes or fewer;
    and a pixel's bits in the pictures' forms */
 const SCRFMT *art_scrfmt(void);

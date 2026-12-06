@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 AERA | Erez Yaary */
 /*
- * libhost.h - the library window in EPlay (libhost.c): LIBRARY.OVL loaded
- * the first time it is wanted, its GEM window, and what the overlay asks
- * of the program (src/libovl.h's LIBHOST).
+ * libhost.h - the library window in EPlay (libhost.c): common's libgem.c
+ * given EPlay's settings, list and drawing, with the window's logic in
+ * LIBRARY.OVL (src/libovl.h), loaded the first time it is wanted.
  */
 #ifndef EPLAY_LIBHOST_H
 #define EPLAY_LIBHOST_H
@@ -40,8 +40,8 @@ int libh_picture(const char *line, int px, char *url, int n);
 
 /* Settings' Sign in (LIBRARY.OVL loaded for it): 1 with a's uid and key
    set, 0 with why; a's device named first if it has none */
-#include "lib.h"
-int libh_signin(int plat, LIB_ACCOUNT *a, const char *password, char *why, int wn);
+#include "medialib.h"
+int libh_signin(int plat, ML_ACCOUNT *a, const char *password, char *why, int wn);
 
 /* main.c's, for the window: the list replaced or added to (played from
    its first row when replaced) */

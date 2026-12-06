@@ -59,14 +59,14 @@ LDFLAGS := $(MCPU) -nostdlib -static -no-pie -Wl,--emit-relocs -Wl,-T,common/ata
            -Wl,--sort-section=name \
            -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,noexecstack -Wl,--no-warn-rwx-segments
 
-OWN     := main bar art scrfmt sart draw about play cmp3 prefs libhost loadwin snd snddsp feed hostirq term div64 stsearch finddlg vgm vgmfile vgmplay midiplay ym dspsn dspgms sncmd sncpu vgmcpu opncpu oplcpu aycpu sndxb feedxb dspopn opnd egmath dspopl opld dspmp3 elog pcm mp3frame inf tags rgain probe list order m3u netsrc urldlg \
+OWN     := main bar art sart draw about play cmp3 prefs libhost loadwin snd snddsp feed hostirq term div64 stsearch finddlg vgm vgmfile vgmplay midiplay ym dspsn dspgms sncmd sncpu vgmcpu opncpu oplcpu aycpu sndxb feedxb dspopn opnd egmath dspopl opld dspmp3 elog pcm mp3frame inf tags rgain probe list order m3u netsrc urldlg \
            stream plat_tos
 # (util, conn, net_tos, sting: phase 7's streams; ovl and tls_ovl: https on a
 # Direct connection through TLS.OVL, beside the program with CACERT.PEM)
-CSRC    := bidi charset pic png inflate jpegdc dirlist util futil conn ovl
+CSRC    := bidi charset pic png inflate jpegdc dirlist util futil conn ovl scrfmt http medialib
 CTP     := tjpgd
 CATARI  := libc tos gem crash dspjpeg net_tos sting tls_ovl
-CUI     := mbar iconify fsel fontsel aboutbox aboutline alert dialog av cpucheck text offdraw click dd popup help filepick badge transport busy field clip settings dlgbuild tooltip
+CUI     := mbar iconify fsel fontsel aboutbox aboutline alert dialog av cpucheck text offdraw click dd popup help filepick badge transport busy field clip settings dlgbuild tooltip libgem picpens
 ifeq ($(CPU),68000)
 # the STE: no DSP, so its programs and their tables not carried (dspstub.c
 # answers for them, as on a Falcon whose DSP is missing)
@@ -344,8 +344,6 @@ $(B)/test_smf: tests/smf/test_smf.c src/smf.c src/smf.h
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/smf/test_smf.c src/smf.c
 $(B)/test_m3u: tests/m3u/test_m3u.c src/m3u.c src/m3u.h
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/m3u/test_m3u.c src/m3u.c
-$(B)/test_scrfmt: tests/scrfmt/test_scrfmt.c src/scrfmt.c src/scrfmt.h
-	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/scrfmt/test_scrfmt.c src/scrfmt.c
 $(B)/test_order: tests/m3u/test_order.c src/order.c src/order.h
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -o $@ tests/m3u/test_order.c src/order.c
 $(B)/test_pcm: tests/pcm/test_pcm.c src/pcm.c src/pcm.h
@@ -353,21 +351,34 @@ $(B)/test_pcm: tests/pcm/test_pcm.c src/pcm.c src/pcm.h
 $(B)/test_stsearch: tests/stsearch/test_stsearch.c src/stsearch.c src/stsearch.h common/src/charset.c common/src/bidi.c
 	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/stsearch/test_stsearch.c \
 		src/stsearch.c common/src/charset.c common/src/bidi.c
-$(B)/test_lib: tests/lib/test_lib.c src/lib.c src/libjf.c src/json.c src/lib.h src/libtext.h src/json.h \
+# the library's (common's since 1.72: its own tests, run here against the
+# sources EPlay builds): the window's logic, the podcasts, the feeds, the
+# adapters, the GEM side and its HTTP client, the screen's pixel formats
+CT      := common/tests
+LIBCF   := $(HCFLAGS) -fsanitize=address,undefined -Icommon/src -Icommon/ui
+LIBW    := common/ui/libwin.c common/ui/libpod.c common/src/medialib.c common/src/libjf.c common/src/json.c \
+           common/src/pod.c common/src/rss.c common/src/charset.c common/src/bidi.c
+LIBWH   := $(wildcard common/ui/lib*.h) common/src/medialib.h common/src/libjf.h common/src/json.h \
+           common/src/pod.h common/src/rss.h common/src/http.h
+$(B)/test_libwin: $(CT)/libwin/test_libwin.c $(LIBW) $(LIBWH) | $(B)
+	$(HOSTCC) $(LIBCF) -o $@ $< $(LIBW)
+$(B)/test_pod: $(CT)/libwin/test_pod.c $(LIBW) $(LIBWH) | $(B)
+	$(HOSTCC) $(LIBCF) -o $@ $< common/src/pod.c common/src/medialib.c common/src/charset.c common/src/bidi.c
+$(B)/test_rss: $(CT)/libwin/test_rss.c $(LIBW) $(LIBWH) | $(B)
+	$(HOSTCC) $(LIBCF) -o $@ $< common/src/rss.c common/src/charset.c common/src/bidi.c
+$(B)/test_medialib: $(CT)/medialib/test_medialib.c $(LIBW) $(LIBWH) | $(B)
+	$(HOSTCC) $(LIBCF) -o $@ $< common/src/medialib.c common/src/libjf.c common/src/json.c \
 		common/src/charset.c common/src/bidi.c
-	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/lib/test_lib.c src/lib.c \
-		src/libjf.c src/json.c common/src/charset.c common/src/bidi.c
-$(B)/test_pod: tests/lib/test_pod.c src/pod.c src/pod.h src/rss.h src/lib.c src/libjf.c src/json.c \
-		common/src/charset.c common/src/bidi.c
-	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/lib/test_pod.c src/pod.c \
-		src/lib.c src/libjf.c src/json.c common/src/charset.c common/src/bidi.c
-$(B)/test_rss: tests/lib/test_rss.c src/rss.c src/rss.h common/src/charset.c common/src/bidi.c
-	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/lib/test_rss.c src/rss.c \
-		common/src/charset.c common/src/bidi.c
-$(B)/test_libwin: tests/lib/test_libwin.c src/libwin.c src/lib.c src/libjf.c src/json.c src/rss.c src/pod.c src/libovl.h src/lib.h \
-		src/libtext.h src/json.h common/src/charset.c common/src/bidi.c
-	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Isrc -Icommon/src -o $@ tests/lib/test_libwin.c \
-		src/libwin.c src/lib.c src/libjf.c src/json.c src/rss.c src/pod.c common/src/charset.c common/src/bidi.c
+HTTPSRC := common/src/http.c common/src/conn.c common/src/tls_none.c common/src/util.c common/src/inflate.c
+$(B)/test_http: $(CT)/http/test_http.c $(CT)/http/hello_gz.h $(HTTPSRC) common/src/http.h | $(B)
+	$(HOSTCC) $(HCFLAGS) -Wno-unused-parameter -fsanitize=address,undefined -I$(CT)/connslice/stub -Icommon/src \
+		-I$(CT)/http -o $@ $< $(HTTPSRC)
+$(B)/test_libgem: $(CT)/libgem/test_libgem.c common/ui/libgem.c common/ui/libgem.h $(HTTPSRC) $(LIBWH) | $(B)
+	$(HOSTCC) $(HCFLAGS) -Wno-unused-parameter -fsanitize=address,undefined -fno-sanitize-recover=all \
+		-I$(CT)/libgem/stub -I$(CT)/connslice/stub -Icommon/ui -Icommon/atari -Icommon/src -o $@ $< \
+		common/ui/libgem.c $(HTTPSRC) common/src/scrfmt.c common/src/medialib.c common/src/charset.c
+$(B)/test_scrfmt: $(CT)/scrfmt/test_scrfmt.c common/src/scrfmt.c common/src/scrfmt.h | $(B)
+	$(HOSTCC) $(HCFLAGS) -fsanitize=address,undefined -Icommon/src -o $@ $< common/src/scrfmt.c
 $(B)/test_vgm: tests/vgm/test_vgm.c src/vgm.c src/vgm.h src/vgmfile.c src/vgmfile.h src/tags.c src/rgain.c \
 		src/vgmcpu.c src/vgmcpu.h src/sncmd.c src/sncpu.c src/opnd.c src/egmath.c src/opnfast.c src/opncpu.c \
 		src/opld.c src/oplcpu.c src/oplcpu.h src/aycpu.c src/aycpu.h $(B)/opltab.h \
@@ -401,7 +412,8 @@ $(B)/hmad_%.o: third_party/libmad/%.c $(wildcard third_party/libmad/*.h third_pa
 $(B)/test_mp3int: tests/mp3/test_mp3int.c mp3ovl/madhead.c $(HMADO)
 	$(HOSTCC) $(HMADF) -Wall -Wextra -Wno-unused-function -o $@ tests/mp3/test_mp3int.c $(HMADO) -lm
 test: $(B)/test_mp3 $(B)/mp3files/.made $(B)/test_mp3int $(B)/test_pcm $(B)/test_info $(B)/test_inf $(B)/test_tags $(B)/test_gain \
-		$(B)/test_probe $(B)/test_m3u $(B)/test_order $(B)/test_stream $(B)/test_stsearch $(B)/test_lib $(B)/test_libwin $(B)/test_scrfmt $(B)/test_rss $(B)/test_pod $(B)/test_vgm $(B)/fuzz_replay $(B)/test_smf \
+		$(B)/test_probe $(B)/test_m3u $(B)/test_order $(B)/test_stream $(B)/test_stsearch $(B)/test_medialib $(B)/test_libwin $(B)/test_scrfmt $(B)/test_rss $(B)/test_pod \
+		$(B)/test_http $(B)/test_libgem $(B)/test_vgm $(B)/fuzz_replay $(B)/test_smf \
 		$(B)/test_gmset $(B)/gm8.dat $(B)/gm16.dat $(B)/test_gmsynth $(B)/test_gmsdsp $(B)/test_route
 	./$(B)/test_inf
 	./$(B)/test_route
@@ -410,11 +422,13 @@ test: $(B)/test_mp3 $(B)/mp3files/.made $(B)/test_mp3int $(B)/test_pcm $(B)/test
 	mkdir -p $(B)/vgmfiles && ./$(B)/test_vgm $(B)/vgmfiles
 	./$(B)/test_stream
 	./$(B)/test_stsearch
-	./$(B)/test_lib
+	./$(B)/test_medialib
 	./$(B)/test_libwin
 	./$(B)/test_scrfmt
 	./$(B)/test_rss
 	./$(B)/test_pod
+	./$(B)/test_http
+	./$(B)/test_libgem
 	./$(B)/fuzz_replay tests/fuzz/seeds/* tests/fuzz/found/*
 	./$(B)/test_gain
 	./$(B)/test_m3u
@@ -561,18 +575,21 @@ $(B)/midiovl/smffb.o: src/smf.c src/smf.h
 	$(CC) -mcpu=5475 $(OVLMID) -c -o $@ $<
 
 # LIBRARY.OVL (libovl/, src/libovl.h): the library window's logic and its
-# platforms (src/libwin.c, lib.c, libjf.c, json.c, common's charset.c for
-# the text), loaded the first time File > Library... is chosen (decided 28
-# Nov 2026). No C library: libovl/include's few headers and libovl/str.c;
-# what charset.c holds that the library doesn't call is left out by
-# --gc-sections, and the link fails if anything kept needs more. 68000 code
-# for the standard package, the ColdFire's for the FireBee's (libraryfb.ovl,
-# as library.ovl there)
-LIBSRC  := src/libwin.c src/lib.c src/libjf.c src/json.c src/rss.c src/pod.c common/src/charset.c common/src/bidi.c libovl/str.c
-LIBHDR  := src/libovl.h src/lib.h src/libtext.h src/json.h src/rss.h src/pod.h common/src/charset.h $(wildcard libovl/include/*.h)
+# adapters, common's (ui/libwin.c, libpod.c; src/medialib.c, libjf.c,
+# json.c, pod.c, rss.c, charset.c and bidi.c for the text; 1.72, decided 6
+# Dec 2026), with libovl/head.c's table first, loaded the first time File >
+# Library... is chosen (decided 28 Nov 2026). No C library: libovl/include's
+# few headers and libovl/str.c; what charset.c holds that the library doesn't
+# call is left out by --gc-sections, and the link fails if anything kept needs
+# more. 68000 code for the standard package, the ColdFire's for the
+# FireBee's (libraryfb.ovl, as library.ovl there)
+LIBSRC  := libovl/head.c common/ui/libwin.c common/ui/libpod.c common/src/medialib.c common/src/libjf.c \
+           common/src/json.c common/src/rss.c common/src/pod.c common/src/charset.c common/src/bidi.c libovl/str.c
+LIBHDR  := src/libovl.h $(wildcard common/ui/lib*.h) common/src/medialib.h common/src/libjf.h \
+           common/src/json.h common/src/rss.h common/src/pod.h common/src/charset.h $(wildcard libovl/include/*.h)
 OVLLIB  := -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-pic -fno-pie \
            -fno-tree-loop-distribute-patterns -fno-asynchronous-unwind-tables -Wall -Wextra -nostdinc \
-           -isystem $(GCCINC) -Ilibovl/include -Isrc -Icommon/src -ffunction-sections -fdata-sections \
+           -isystem $(GCCINC) -Ilibovl/include -Isrc -Icommon/src -Icommon/ui -ffunction-sections -fdata-sections \
            -DLIBOVL_VERSION=\"$(VERSION_STR)\"
 LIBLD   := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,--emit-relocs -Wl,-T,libovl/ovl.ld -Wl,--build-id=none \
            -Wl,-z,noexecstack -Wl,--no-warn-rwx-segments
@@ -595,10 +612,16 @@ $(B)/libovl/%.o: common/src/%.c $(LIBHDR) VERSION
 $(B)/libovl/%.o: libovl/%.c $(LIBHDR) VERSION
 	@mkdir -p $(dir $@)
 	$(CC) $(OVL000) $(OVLLIB) -c -o $@ $<
+$(B)/libovl/%.o: common/ui/%.c $(LIBHDR) VERSION
+	@mkdir -p $(dir $@)
+	$(CC) $(OVL000) $(OVLLIB) -c -o $@ $<
 $(B)/libovl/fb_%.o: src/%.c $(LIBHDR) VERSION
 	@mkdir -p $(dir $@)
 	$(CC) -mcpu=5475 $(OVLLIB) -c -o $@ $<
 $(B)/libovl/fb_%.o: common/src/%.c $(LIBHDR) VERSION
+	@mkdir -p $(dir $@)
+	$(CC) -mcpu=5475 $(OVLLIB) -c -o $@ $<
+$(B)/libovl/fb_%.o: common/ui/%.c $(LIBHDR) VERSION
 	@mkdir -p $(dir $@)
 	$(CC) -mcpu=5475 $(OVLLIB) -c -o $@ $<
 $(B)/libovl/fb_%.o: libovl/%.c $(LIBHDR) VERSION

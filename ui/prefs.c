@@ -28,7 +28,7 @@
 #include "rgain.h"
 #include "alert.h"
 #include "midiplay.h"
-#include "lib.h"
+#include "medialib.h"
 #include "libhost.h"
 
 static int output = OUT_AUTO;
@@ -86,10 +86,10 @@ static char url_typed[URL_MAX];	/* Open URL's field as last typed (URLTYPED=) */
 static char find[96];			/* Find station's last search (FIND=) */
 static int urls_dirty, gate_dirty;
 /* the library (decided 28 Nov 2026): the platform (0 none, else
-   lib_platform(LIBRARY - 1)) and who is signed in where; only the key the
+   ml_adapter(LIBRARY - 1)) and who is signed in where; only the key the
    sign-in gave is kept, never the password */
 static int libplat;
-static LIB_ACCOUNT libacct = { "", "", "", "", "", 192, 0 };
+static ML_ACCOUNT libacct = { "", "", "", "", "", 192, 0 };
 
 #define INF_MAX 8192		/* (ten stations' addresses: up to 2.5 KB) */
 static char inf[INF_MAX], *inf2, *inf3;	/* (the two a save writes into: taken for it) */
@@ -670,7 +670,7 @@ static char d_gate[sizeof(gate)], d_port[6];
    user, the password (for Sign in only: never kept), the MP3's bit rate.
    Sign in works on a copy, taken on OK */
 static short d_lplat, d_lkbps;
-static LIB_ACCOUNT d_lacct;
+static ML_ACCOUNT d_lacct;
 static char d_lpass[64], d_lstate[24];
 static const char *const lplat_lab[] = { "None", "Jellyfin" };
 static const char *const lkbps_lab[] = { "128 kbit/s", "192 kbit/s", "320 kbit/s" };
@@ -853,7 +853,7 @@ void prefs_dialog(void)
 	{
 		/* the library: a key kept only for the server and user it was
 		   given for */
-		LIB_ACCOUNT a = d_lacct;
+		ML_ACCOUNT a = d_lacct;
 		size_t k = strlen(a.server);
 		while (k && a.server[k - 1] == '/')
 			a.server[--k] = 0;
@@ -1184,7 +1184,7 @@ void settings_set_libplat(int p)
 	}
 }
 
-LIB_ACCOUNT *settings_lib(void)
+ML_ACCOUNT *settings_lib(void)
 {
 	return &libacct;
 }

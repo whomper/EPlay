@@ -667,13 +667,20 @@ static void make_pal(void)
 	   is room for its longer rows: a Falcon with its DSP, the FireBee, a
 	   68060 or 68080. A TT or a Falcon with no DSP, and the STE's
 	   EPLAYST.PRG, keep the full dither, as before */
-#if defined(EPLAY_FB)
-	pic_pal_soft(&pal, n <= 16 ? 12 : 8);
-#elif !defined(EPLAY_ST)
-	if (dspjpeg_present() || cpu_fast)
-		pic_pal_soft(&pal, n <= 16 ? 12 : 8);
-#endif
+	if (art_soft())
+		pic_pal_soft(&pal, art_soft());
 	pal_made = 1;
+}
+
+int art_soft(void)
+{
+#if defined(EPLAY_FB)
+	return planes <= 4 ? 12 : 8;
+#elif !defined(EPLAY_ST)
+	return dspjpeg_present() || cpu_fast ? (planes <= 4 ? 12 : 8) : 0;
+#else
+	return 0;
+#endif
 }
 
 void *art_palette(void)

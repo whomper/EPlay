@@ -3550,6 +3550,22 @@ overlay, LIBRARY.OVL, so a user who wants no library never loads it: a
 Settings option turns it on, and File > Library... loads it the first time
 it is chosen. Podcasts are a tab in the same window.
 
+Since 1.72 the library is the family's, in AERA-Atari's common (moved for
+EVideo, decided 6 Dec 2026): what is written below of `src/lib.h`,
+`libjf.c`, `json.c`, `libwin.c`, `pod.c` and `rss.c` holds for
+common's `src/medialib.h` (`ML_ITEM`, `ML_ACCOUNT`, the adapters
+registered with `ml_register`), `libjf.c`, `json.c`, `pod.c`, `rss.c` and
+`ui/libwin.c` with `ui/libpod.c` (the Podcasts tab as a source); and of
+`ui/libhost.c`'s GEM side (the window, its redraws, the pictures, the
+requests) for common's `ui/libgem.c`, over common's HTTP client
+(`src/http.c`). LIBRARY.OVL holds the same parts as before, built from
+common's sources with `libovl/head.c`'s table first (`src/libovl.h`, its
+major 2: the adapters registered, the window's calls, the Podcasts
+source); `ui/libhost.c` is now EPlay's `ML_GEMDEF`: its tabs, settings,
+list, drawing and the overlay's loading. The tests are common's
+(`common/tests/libwin`, `medialib`, `libgem`, `http`, `scrfmt`), built
+and run by EPlay's `make test` against the sources EPlay builds.
+
 The parts:
 
 - `src/lib.h`: the interface. A platform only makes requests (sign in,
@@ -3681,7 +3697,7 @@ and the key come from Settings when it plays, so a saved playlist never
 carries them; only the key the sign-in gave is kept (in EPLAY.INF), never
 the password.
 
-Tests: `tests/lib/test_lib.c` (in `make test`): the requests, answers made
+Tests (before 1.72; common's tests now hold them): `tests/lib/test_lib.c` (in `make test`): the requests, answers made
 up in Jellyfin's shape, song lines, then every answer cut short at every
 length and changed at random, under AddressSanitizer.
 `tests/lib/test_libwin.c`: the window against a made-up host and server:

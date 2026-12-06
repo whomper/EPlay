@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 AERA | Erez Yaary */
 /* LIBRARY.OVL: text (+rodata) | data | bss, linked at 0 like a program
-   (atari/link.ld), with libwin.c's LIBOVL table first: the program finds
+   (atari/link.ld), with head.c's LIBOVL table first: the program finds
    it at the start of the text. elf2tos.py writes the fixups. */
-ENTRY(libwin_table)
+ENTRY(libovl_head)
 SECTIONS
 {
   . = 0;
