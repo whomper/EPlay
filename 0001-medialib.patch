@@ -1,4 +1,4 @@
-From 2f8d021f31f94bc615110be8a8f5b8ea05fd621d Mon Sep 17 00:00:00 2001
+From fc6acc9268daf37c2b23f818f67e1adeb3c58854 Mon Sep 17 00:00:00 2001
 From: AERA | Erez Yaary <yaary@me.com>
 Date: Sun, 6 Dec 2026 21:50:17 +0000
 Subject: [PATCH] common/src/medialib: the family's media library, from EPlay's
@@ -14,8 +14,9 @@ other video) with what each plays as; lists of series, films, a series'
 seasons, a season's episodes, and those stopped part way (resume); an
 item's place stopped and played; details (a film's story); report(id,
 at_ms, ended) for the server's resume (Jellyfin: Sessions/Playing/Stopped
-with PositionTicks, or UserPlayedItems when it ended); a video's address
-as the file is, for the Gateway's video service.
+with PositionTicks, or UserPlayedItems when it ended). A video has no
+address: it plays through the Gateway's video service by its id and
+the token (jf=), so the key never goes into an address.
 
 tests/medialib: the table with a stand-in adapter beside Jellyfin, every
 request, answers in Jellyfin's shape, every answer cut short and changed
@@ -24,16 +25,16 @@ at random, under AddressSanitizer and as 68000 code under qemu-m68k.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01SZeNoDozTmbWt4s2sFN9eL
 ---
- common/README.md                      |  22 ++
+ common/README.md                      |  23 ++
  common/src/json.c                     | 312 ++++++++++++++++
  common/src/json.h                     |  42 +++
- common/src/libjf.c                    | 446 ++++++++++++++++++++++
+ common/src/libjf.c                    | 436 ++++++++++++++++++++++
  common/src/libjf.h                    |  14 +
  common/src/medialib.c                 | 130 +++++++
  common/src/medialib.h                 | 143 +++++++
  common/tests/medialib/Makefile        |  23 ++
- common/tests/medialib/test_medialib.c | 518 ++++++++++++++++++++++++++
- 9 files changed, 1650 insertions(+)
+ common/tests/medialib/test_medialib.c | 515 ++++++++++++++++++++++++++
+ 9 files changed, 1638 insertions(+)
  create mode 100644 common/src/json.c
  create mode 100644 common/src/json.h
  create mode 100644 common/src/libjf.c
@@ -44,10 +45,10 @@ Claude-Session: https://claude.ai/code/session_01SZeNoDozTmbWt4s2sFN9eL
  create mode 100644 common/tests/medialib/test_medialib.c
 
 diff --git a/common/README.md b/common/README.md
-index 132c98a..5215bde 100644
+index 132c98a..f3f6894 100644
 --- a/common/README.md
 +++ b/common/README.md
-@@ -571,6 +571,28 @@ a pause and after the resume; the count still and the sound free while paused; `
+@@ -571,6 +571,29 @@ a pause and after the resume; the count still and the sound free while paused; `
  silence played, one underrun (5 Dec 2026: all passed). EPlay's rigs play through the rest on the
  Falcon, the STE, the TT and the FireBee stand-in.
  
@@ -66,8 +67,9 @@ index 132c98a..5215bde 100644
 +part way, audio or video). An item carries where it was stopped (`resume_ms`) and `played`;
 +`details` reads one with its words (a film's story); `report(id, at_ms, ended)` tells the server
 +where play stopped (Jellyfin: `POST /Sessions/Playing/Stopped` with `PositionTicks`; one that ended,
-+`POST /UserPlayedItems/{id}`), 0 for a server that keeps no place. A video's `stream` is the file as
-+it is, for the Gateway's video service; audio is MP3 at the account's kbit/s. Jellyfin's paths are
++`POST /UserPlayedItems/{id}`), 0 for a server that keeps no place. `stream` gives audio's address,
++MP3 at the account's kbit/s; a video has none: it plays through the Gateway's video service by its
++id and the account's token (`jf=`), so the key never goes into an address. Jellyfin's paths are
 +10.9's and later's. `tests/medialib`: the table with a stand-in adapter beside Jellyfin, every
 +request, answers in Jellyfin's shape read, then every answer cut short at every length and changed
 +at random, under AddressSanitizer and as 68000 code under qemu-m68k. The window (`ui/libwin.c`)
@@ -444,10 +446,10 @@ index 0000000..4a829cb
 +#endif
 diff --git a/common/src/libjf.c b/common/src/libjf.c
 new file mode 100644
-index 0000000..45a56c6
+index 0000000..1171239
 --- /dev/null
 +++ b/common/src/libjf.c
-@@ -0,0 +1,446 @@
+@@ -0,0 +1,436 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later
 + * Copyright (C) 2026 AERA | Erez Yaary */
 +/*
@@ -788,21 +790,11 @@ index 0000000..45a56c6
 +static int stream(const ML_ACCOUNT *a, const char *id, int media, long at_ms, char *out, int n)
 +{
 +	int k;
-+	if (!good_id(id) || !a->token[0] || (media != MM_AUDIO && media != MM_VIDEO))
++	/* (a video plays through the Gateway's video service by its id and
++	   the token, which never goes into an address: medialib.h) */
++	if (!good_id(id) || !a->token[0] || media != MM_AUDIO)
 +		return -1;
 +	k = ml_s(out, 0, n, a->server);
-+	if (media == MM_VIDEO) {
-+		/* (the file as it is, from its start: the Gateway's video
-+		   service makes the Atari's stream of it and seeks it itself) */
-+		k = ml_s(out, k, n, "/Videos/");
-+		k = ml_s(out, k, n, id);
-+		k = ml_s(out, k, n, "/stream?static=true&MediaSourceId=");
-+		k = ml_s(out, k, n, id);
-+		k = ml_s(out, k, n, "&DeviceId=");
-+		k = ml_s(out, k, n, a->device);
-+		k = ml_s(out, k, n, "&ApiKey=");
-+		return ml_s(out, k, n, a->token);
-+	}
 +	k = ml_s(out, k, n, "/Audio/");
 +	k = ml_s(out, k, n, id);
 +	k = ml_s(out, k, n, "/universal?UserId=");
@@ -1052,7 +1044,7 @@ index 0000000..c7f59bd
 +}
 diff --git a/common/src/medialib.h b/common/src/medialib.h
 new file mode 100644
-index 0000000..bf2e7ee
+index 0000000..01cc767
 --- /dev/null
 +++ b/common/src/medialib.h
 @@ -0,0 +1,143 @@
@@ -1161,10 +1153,10 @@ index 0000000..bf2e7ee
 +	   Both 0 where a server has no such words */
 +	int (*details)(const ML_ACCOUNT *a, const char *id, ML_REQ *r);
 +	int (*detailed)(const char *text, long len, ML_ITEM *it, char *about, int n);
-+	/* an item's address to play, from at_ms on: audio as MP3 at a->kbps;
-+	   a video as it is, for the Gateway's video service to make the
-+	   Atari's stream of (which seeks it itself: at_ms 0). The length, or
-+	   -1 if it won't fit */
++	/* an item's address to play, from at_ms on: audio as MP3 at a->kbps.
++	   The length, or -1 if it won't fit. A video has none (-1): it plays
++	   through the Gateway's video service by its id and the account's
++	   token (jf=), never by an address, so the key never sits in one */
 +	int (*stream)(const ML_ACCOUNT *a, const char *id, int media, long at_ms, char *out, int n);
 +	/* an item's picture, px wide at most, as JPEG */
 +	int (*picture)(const ML_ACCOUNT *a, const char *id, int px, char *out, int n);
@@ -1230,10 +1222,10 @@ index 0000000..1fcf4e7
 +.PHONY: test clean
 diff --git a/common/tests/medialib/test_medialib.c b/common/tests/medialib/test_medialib.c
 new file mode 100644
-index 0000000..f8cd57f
+index 0000000..fe0c0fb
 --- /dev/null
 +++ b/common/tests/medialib/test_medialib.c
-@@ -0,0 +1,518 @@
+@@ -0,0 +1,515 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later
 + * Copyright (C) 2026 AERA | Erez Yaary */
 +/*
@@ -1518,12 +1510,9 @@ index 0000000..f8cd57f
 +	same_n("report of no id", jf->report(&a, "../x", 0, 0, &r), -1);
 +	ok("places reported");
 +
-+	jf->stream(&a, FLM, MM_VIDEO, 61500, url, sizeof(url));
-+	same("video stream", url,
-+	     "http://192.168.1.x:8096/Videos/" FLM "/stream?static=true&MediaSourceId=" FLM "&DeviceId=e1a2&ApiKey=" TOK);
++	same_n("a video has no address (the key in none)", jf->stream(&a, FLM, MM_VIDEO, 0, url, sizeof(url)), -1);
 +	same_n("a stream of nothing", jf->stream(&a, FLM, MM_NONE, 0, url, sizeof(url)), -1);
-+	same_n("video stream too long", jf->stream(&a, FLM, MM_VIDEO, 0, url, 90), -1);
-+	ok("a video's address");
++	ok("no video address");
 +}
 +
 +static void t_requests(void)
