@@ -2662,8 +2662,16 @@ it in 1.44".
   is heard as gaps, not as a machine that stops. What the testers' figures say decides what comes
   next (68060 code for the hot loops, or not).
 - **Stations on the CPU (task 83):** `fill_cmp` takes a station's bytes (the probe's first, then
-  `ns_read`; nothing yet is a later turn's, never the end) and its 3 s before it plays are decoded
+  `ns_read`; nothing yet is a later turn's, never the end) and its 6 s before it plays are decoded
   and resampled once the output's rate is known (its step: before that the resampler can't move).
+  3 s, the DSP's, until 6 Dec 2026: on a FireBee under MiNT a 320 kbit/s station broke up while a
+  browser was busy beside it, the CPU shared; 6 s rides out such bursts (the owner's choice, 6 Dec
+  2026). While the CPU makes the sound (an MP3, a VGM's chips, the synth), EPlay asks MiNT for a
+  priority 10 higher (`Pnice`) and gives it back as it pauses or stops, as it does the DSP; without
+  MiNT nothing is asked, and a process not the superuser's is refused (logged once). The stop's
+  log adds EPlay's own CPU time from MiNT (`Prusage`) against the clock's, so a log tells EPlay's
+  work from other programs' (`tests/hatari/mint_share.py`: FreeMiNT and XaAES on the CT60's
+  stand-in, a VGM's chips on the CPU with `VGMCPU=1`).
   The FireBee's edition takes stations too. stream_test.py's live and drop pass on the 68060 with
   its FPU and without one (`EPLAY_RIG_INF=MP3CPU=1`).
 - **What the rigs can't show on Hatari's 68060.** Gapless MP3 without an FPU (play060.py's

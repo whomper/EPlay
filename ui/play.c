@@ -132,7 +132,22 @@ static int gw_calm, gsd_cap, gsd_sheds;
 #else
 #define OUT_HW (SND_XB ? "XBIOS" : "Falcon")	/* (phase 11, step 4: the XBIOS's sound alone) */
 #endif
+/* (the log's: whose clock the sound plays on; "the Falcon's clock" was
+   all it said until a FireBee's log, 6 Dec 2026) */
+static const char *out_clock(void)
+{
+#ifdef EPLAY_FB
+	return "the AC'97's clock, through FireTOS's XBIOS";
+#else
+	if (SND_XB)
+		return "the XBIOS's clock";
+	if (snd_dma8)
+		return "the 8-bit DMA's clock";
+	return "the Falcon's clock";
+#endif
+}
 #define CMP_IN 16384
+#define CMP_NET_LEAD_S 6	/* a station the CPU decodes: seconds queued before it plays */
 static unsigned char cmp_in[CMP_IN];
 static long cmp_at, cmp_n;		/* the file's bytes waiting in cmp_in */
 static short cmp_pcm[1152 * 2];
@@ -478,6 +493,78 @@ static volatile long t_frames;	/* MP3 frames sent to the DSP */
 static unsigned long ms_now(void)
 {
 	return tos_ms();
+}
+
+/* ---- MiNT: a bigger share of the CPU while the CPU makes the sound ----
+   (6 Dec 2026: a FireBee's station broke up while a browser was busy
+   beside it; MiNT shares the CPU among the programs by their priority.)
+   Pnice(d) adds d to the Unix-way priority, less is more, and gives back
+   minus it in a word (FreeMiNT's k_resource.c); refused (EACCES) for a
+   process not the superuser's, and EINVFN (-32) where GEMDOS has no MiNT.
+   Prusage: the process's system and user time in ms, MiNT's count, so the
+   log tells EPlay's own time from what other programs took */
+#define Pnice(d)   trap1_ww(0x10a, (d))
+#define Prusage(r) trap1_wl(0x11e, (long)(r))
+#define CPU_NICE 10
+static int nice_by;			/* how much higher EPlay's priority is, to give back */
+static int nice_said;			/* a refusal logged once a run */
+static long use_ms0 = -1;		/* Prusage's sum as the CPU began, -1 not counting */
+static unsigned long use_t0;
+
+static long use_ms(void)
+{
+	long r[8];
+	if (Prusage(r) < 0)
+		return -1;
+	return r[0] + r[1];
+}
+
+static void cpu_share_on(void)
+{
+	long b, a;
+	if (!cmp || nice_by || use_ms0 >= 0)
+		return;
+	b = Pnice(0);
+	if (b < 0)
+		return;				/* (not MiNT: the CPU is EPlay's alone anyway) */
+	use_ms0 = use_ms();
+	use_t0 = ms_now();
+	a = Pnice(-CPU_NICE);
+	if (a < 0) {
+		if (!nice_said)
+			elog("MiNT: a bigger share of the CPU refused (%ld): EPlay isn't the superuser's", a);
+		nice_said = 1;
+		return;
+	}
+	nice_by = (short)a - (short)b;	/* (the word's minus: what was gained) */
+	if (nice_by > 0)
+		elog("MiNT: EPlay's priority %d higher while the CPU makes the sound (the Unix way, %d to %d)",
+		     nice_by, -(short)b, -(short)a);
+	else
+		nice_by = 0;			/* (at the top already) */
+}
+
+/* the log's line: EPlay's own time against the clock's, since it began */
+static void cpu_share_note(void)
+{
+	long now;
+	unsigned long wall;
+	if (use_ms0 < 0 || (now = use_ms()) < 0)
+		return;
+	wall = ms_now() - use_t0;
+	elog("the CPU: EPlay's own %ld ms of the %lu ms since it began (MiNT's count; the rest EPlay waiting, other "
+	     "programs and the system: where its work above took more of the clock than this, others had the CPU)%s",
+	     now - use_ms0, wall, nice_by ? "; its priority raised" : "");
+}
+
+static void cpu_share_off(void)
+{
+	if (nice_by > 0) {
+		long r = Pnice(nice_by);
+		elog("MiNT: EPlay's priority given back (the Unix way, %d)", r < 0 ? 0 : -(short)r);
+	}
+	nice_by = 0;
+	use_ms0 = -1;
 }
 
 /* the buffer topped up from the file: what is left moved to its start */
@@ -1933,9 +2020,15 @@ int play_open(const char *path, char *err, int n)
 #endif
 	pcm_got = 0;
 	{
-		/* (an address without its query: a library's key stays out of the log) */
-		const char *q = net ? strchr(path, '?') : 0;
-		elog("open %.*s (%ld bytes)", (int)(q ? q - path : (long)strlen(path)), path, file_size);
+		/* (an address without its query: a library's key stays out of the log.
+		   A station: the address it plays from, after a station list or a
+		   redirect, not the list's; a FireBee's log, 6 Dec 2026) */
+		const char *u = net && ns_url()[0] ? ns_url() : path;
+		const char *q = net ? strchr(u, '?') : 0;
+		if (net && file_size == 0x7fffffffL)
+			elog("open %.*s (a stream, its length not known)", (int)(q ? q - u : (long)strlen(u)), u);
+		else
+			elog("open %.*s (%ld bytes)", (int)(q ? q - u : (long)strlen(u)), u, file_size);
 	}
 	if (play_tags.title[0] || play_tags.artist[0] || play_tags.album[0] || play_tags.pic_end)
 		elog("tags: \"%s\", \"%s\", \"%s\"; album art %ld bytes%s", play_tags.title, play_tags.artist,
@@ -2498,11 +2591,17 @@ made_ahead:
 				elog("%ld Hz to the DMA's %ld Hz by the CPU, as it decodes", cmp_rin, out_rate);
 #endif
 			if (net) {
-				/* a station decoded on the CPU (task 83): its 3 s in
-				   the queue as the DSP's are, decoded and resampled to
-				   the output's rate (its step known only now) */
-				long want = out_rate * 4L * 3;
-				unsigned long t0 = ms_now();
+				/* a station decoded on the CPU (task 83): 6 s in the
+				   queue before it plays, decoded and resampled to the
+				   output's rate (its step known only now). 3 s, the
+				   DSP's, until a FireBee's tester heard a 320 kbit/s
+				   station break up while a browser was busy beside it:
+				   the CPU shared, the queue has to ride out its bursts
+				   (the owner, 6 Dec 2026) */
+				long want = out_rate * 4L * CMP_NET_LEAD_S;
+				unsigned long t0;
+				cpu_share_on();		/* (the queue filled with the bigger share too) */
+				t0 = ms_now();
 				if (want > q_size / 2)
 					want = q_size / 2;
 				while (q_w < want && !conn_stop && ms_now() - t0 < 20000) {
@@ -2593,7 +2692,7 @@ made_ahead:
 	else
 		snprintf(play_out, sizeof(play_out), "%s  %s (not the file's rate)", OUT_HW, kr);
 	elog("output: %ld Hz, %s%s%s; queue %ld bytes (Settings: %s)", out_rate,
-	     ext ? "the external clock" : "the Falcon's clock", dsp && out_rate != rate ? ", resampled on the DSP" : "",
+	     ext ? "the external clock" : out_clock(), dsp && out_rate != rate ? ", resampled on the DSP" : "",
 	     s_sblim < 32 ? ", the subbands above about 15 kHz left out" : "", q_size, settings_output_name(out_set));
 	t_end = t_dsp = t_failed = 0;
 	t_frames = 0;
@@ -2977,6 +3076,7 @@ void play_start(void)
 	}
 	if ((fh >= 0 || net) && state != PS_PLAYING) {
 		state = PS_PLAYING;
+		cpu_share_on();		/* (where the CPU makes the sound: MiNT's bigger share) */
 		if (dsp) {
 			snd_dsp_out(out_rate, out_rate == snd_ext_rate);
 			elog("the matrix: $%04X $%04X $%04X $%04X", snd_matrix[0], snd_matrix[1], snd_matrix[2],
@@ -3005,6 +3105,7 @@ static unsigned long give_at;
 void play_stop(void)
 {
 	paused = 0;
+	cpu_share_off();		/* (MiNT: the priority given back, as the DSP is) */
 #ifndef EPLAY_ST
 	cmp_tick_ok = 0;	/* (first: the synth GEM's again) */
 #endif
@@ -3449,7 +3550,14 @@ const char *play_stream_note(void)
 const char *play_disk_note(void)
 {
 	static char b[220];
-	long need = kind ? (dsp ? rate : out_rate) * fmt.bytes / 1024 : bitrate * 125 / 1024;	/* KB/s the music takes */
+	/* (KB/s the music takes, as it comes: an MP3 decoded on the CPU is an
+	   MP3's bit rate, not the sound it makes; a FireBee's log, 6 Dec 2026) */
+	int coded = !kind || (cmp_mp3()
+#if defined(EPLAY_FB) || defined(SND_XB_ON)
+			      && !cmp_wav
+#endif
+			      );
+	long need = !coded ? (dsp ? rate : out_rate) * fmt.bytes / 1024 : bitrate * 125 / 1024;
 	char sp[24];
 	if (rd_ms > 0)
 		snprintf(sp, sizeof(sp), "%ld KB/s", rd_bytes / rd_ms * 1000 / 1024);
@@ -3465,7 +3573,8 @@ void play_log_stop(void)
 	if (state == PS_PLAYING) {
 		elog("stopped at %ld ms; %ld underruns (%s)", play_ms(), snd_underruns, play_keep_up());
 		elog("the stream: %s", play_stream_note());
-		elog("the disk: %s", play_disk_note());
+		elog("%s: %s", net ? "the network" : "the disk", play_disk_note());
+		cpu_share_note();
 	}
 }
 
@@ -4012,7 +4121,8 @@ int play_step(int ms)
 		nf_debug(l);			/* (the rigs) */
 		elog("played to the end: %ld ms, %ld frames to the DSP (%s)", play_ms(), t_frames, play_keep_up());
 		elog("the stream: %s", play_stream_note());
-		elog("the disk: %s", play_disk_note());
+		elog("%s: %s", net ? "the network" : "the disk", play_disk_note());
+		cpu_share_note();
 		if (xs && xs_dry)
 			elog("the queue ran dry %ld times (the DSP waited for samples: silence)", xs_dry);
 		play_stop();
@@ -4027,7 +4137,8 @@ int play_step(int ms)
 		nf_debug(l);			/* (the rigs; nothing on the Atari) */
 		elog("played to the end: %ld ms, %ld frames to the DSP, %ld underruns (%s)", play_ms(), t_frames,
 		     snd_underruns, play_keep_up());
-		elog("the disk: %s", play_disk_note());
+		elog("%s: %s", net ? "the network" : "the disk", play_disk_note());
+		cpu_share_note();
 		play_stop();
 		elog_save();
 		return 1;
