@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-2.0-or-later
 | Copyright (C) 2026 AERA | Erez Yaary
 | pad.S - written by tools/mkpad.py against 1.70's build/atari/eplay.map: do not edit.
-| 590 pads, 101536 bytes, each section at its place there, mod the 68030's
+| 590 pads, 101510 bytes, each section at its place there, mod the 68030's
 | 256-byte caches (the 68030's build alone; the Makefile keeps each one)
 	.section ".text.!","ax"
 	.globl ep_pad_0
@@ -1226,7 +1226,7 @@ ep_pad_304:
 	.section ".text.snd_mfp_note!","ax"
 	.globl ep_pad_305
 ep_pad_305:
-	.space 48
+	.space 30
 	.section ".text.snd_open_to.part.0!","ax"
 	.globl ep_pad_306
 ep_pad_306:
@@ -1238,7 +1238,7 @@ ep_pad_307:
 	.section ".text.snd_xb_wrote!","ax"
 	.globl ep_pad_308
 ep_pad_308:
-	.space 178
+	.space 170
 	.section ".text.state!","ax"
 	.globl ep_pad_309
 ep_pad_309:
@@ -1843,70 +1843,70 @@ ep_pad_458:
 	.globl ep_pad_459
 ep_pad_459:
 	.space 252
-	.section ".bss.done.5!","aw",@nobits
+	.section ".bss.dma_found!","aw",@nobits
 	.globl ep_pad_460
 ep_pad_460:
-	.space 248
-	.section ".bss.dspgms_noplay!","aw",@nobits
+	.space 254
+	.section ".bss.done.5!","aw",@nobits
 	.globl ep_pad_461
 ep_pad_461:
-	.space 252
-	.section ".bss.dw!","aw",@nobits
+	.space 248
+	.section ".bss.dspgms_noplay!","aw",@nobits
 	.globl ep_pad_462
 ep_pad_462:
-	.space 250
-	.section ".bss.emu_win!","aw",@nobits
+	.space 252
+	.section ".bss.dw!","aw",@nobits
 	.globl ep_pad_463
 ep_pad_463:
-	.space 224
-	.section ".bss.ended!","aw",@nobits
+	.space 250
+	.section ".bss.emu_win!","aw",@nobits
 	.globl ep_pad_464
 ep_pad_464:
-	.space 252
-	.section ".bss.f_r!","aw",@nobits
+	.space 224
+	.section ".bss.ended!","aw",@nobits
 	.globl ep_pad_465
 ep_pad_465:
-	.space 254
-	.section ".bss.f_w!","aw",@nobits
+	.space 252
+	.section ".bss.f_r!","aw",@nobits
 	.globl ep_pad_466
 ep_pad_466:
 	.space 254
-	.section ".bss.fbuf!","aw",@nobits
+	.section ".bss.f_w!","aw",@nobits
 	.globl ep_pad_467
 ep_pad_467:
-	.space 252
-	.section ".bss.fig_x!","aw",@nobits
+	.space 254
+	.section ".bss.fbuf!","aw",@nobits
 	.globl ep_pad_468
 ep_pad_468:
-	.space 240
-	.section ".bss.fill_last!","aw",@nobits
+	.space 252
+	.section ".bss.fig_x!","aw",@nobits
 	.globl ep_pad_469
 ep_pad_469:
-	.space 252
-	.section ".bss.first_!","aw",@nobits
+	.space 240
+	.section ".bss.fill_last!","aw",@nobits
 	.globl ep_pad_470
 ep_pad_470:
-	.space 206
-	.section ".bss.fn!","aw",@nobits
+	.space 252
+	.section ".bss.first_!","aw",@nobits
 	.globl ep_pad_471
 ep_pad_471:
-	.space 128
-	.section ".bss.foot_y!","aw",@nobits
+	.space 206
+	.section ".bss.fn!","aw",@nobits
 	.globl ep_pad_472
 ep_pad_472:
-	.space 190
-	.section ".bss.frac!","aw",@nobits
+	.space 128
+	.section ".bss.foot_y!","aw",@nobits
 	.globl ep_pad_473
 ep_pad_473:
-	.space 252
-	.section ".bss.fs!","aw",@nobits
+	.space 190
+	.section ".bss.frac!","aw",@nobits
 	.globl ep_pad_474
 ep_pad_474:
-	.space 126
-	.section ".bss.fs_sys_cw!","aw",@nobits
+	.space 252
+	.section ".bss.fs!","aw",@nobits
 	.globl ep_pad_475
 ep_pad_475:
-	.space 254
+	.space 126
 	.section ".bss.gem_screen_held!","aw",@nobits
 	.globl ep_pad_476
 ep_pad_476:
