@@ -66,7 +66,7 @@ OWN     := main bar art scrfmt sart draw about play cmp3 prefs libhost loadwin s
 CSRC    := bidi charset pic png inflate jpegdc dirlist util futil conn ovl
 CTP     := tjpgd
 CATARI  := libc tos gem crash dspjpeg net_tos sting tls_ovl
-CUI     := mbar iconify fsel fontsel aboutbox aboutline alert dialog av cpucheck text offdraw click dd popup help filepick badge busy field clip settings dlgbuild tooltip
+CUI     := mbar iconify fsel fontsel aboutbox aboutline alert dialog av cpucheck text offdraw click dd popup help filepick badge transport busy field clip settings dlgbuild tooltip
 ifeq ($(CPU),68000)
 # the STE: no DSP, so its programs and their tables not carried (dspstub.c
 # answers for them, as on a Falcon whose DSP is missing)
