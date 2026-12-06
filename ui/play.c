@@ -2025,7 +2025,14 @@ int play_open(const char *path, char *err, int n)
 		   redirect, not the list's; a FireBee's log, 6 Dec 2026) */
 		const char *u = net && ns_url()[0] ? ns_url() : path;
 		const char *q = net ? strchr(u, '?') : 0;
-		if (net && file_size == 0x7fffffffL)
+		/* (a library's song, an episode, a web track: a whole file whose
+		   length the server said; a station: no length) */
+		if (net && ns_whole() && ns_from() > 0)
+			elog("open %.*s (a file of %ld bytes, from its byte %ld)", (int)(q ? q - u : (long)strlen(u)), u,
+			     ns_total(), ns_from());
+		else if (net && ns_whole())
+			elog("open %.*s (a file of %ld bytes)", (int)(q ? q - u : (long)strlen(u)), u, ns_total());
+		else if (net && file_size == 0x7fffffffL)
 			elog("open %.*s (a stream, its length not known)", (int)(q ? q - u : (long)strlen(u)), u);
 		else
 			elog("open %.*s (%ld bytes)", (int)(q ? q - u : (long)strlen(u)), u, file_size);
