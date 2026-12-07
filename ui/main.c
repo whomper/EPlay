@@ -1221,12 +1221,24 @@ static void none_playable(int before)
 
 /* names as VA_START has them (quoted where they have spaces): added; now 1
    plays the first of them at once, else it plays only if nothing plays */
+/* the program to start again at Quit: --back= on EPlay's command line
+   (EWeb's, guidelines 4.6: the round trip on a single-tasking AES, as
+   EMail's with EWeb; the hub, 7 Dec 2026) */
+static char back_prg[200];
+
 static void add_names(const char *s, int now)
 {
 	char f[256];
 	int first = -1, before = list_count();
 	while ((s = av_arg(s, f, sizeof(f))) != 0) {
-		int i = add_one(f);
+		int i;
+		if (f[0] == '-' && f[1] == '-') {
+			/* (an option, not a file: --back=PATH kept, the others passed over) */
+			if (!strncmp(f, "--back=", 7) && f[7])
+				snprintf(back_prg, sizeof(back_prg), "%s", f + 7);
+			continue;
+		}
+		i = add_one(f);
 		if (first < 0 && i >= 0 && !list_at(i)->bad)	/* (the first it can play here) */
 			first = i;
 	}
@@ -3010,6 +3022,18 @@ int app_main(void)
 	av_exit();
 	v_clsvwk(vdi_h);
 	quit_step("colours, menu bar and VDI given back");
+	if (back_prg[0] && aes_count() == 1 && !get_cookie(0x4D616758L)) {	/* (MagX: MagiC runs it beside) */
+		/* the program that started EPlay with --back=, started again
+		   once EPlay has ended (TOS's AES runs it after this one), with
+		   --resume: EWeb's way back (guidelines 4.6) */
+		static char tail[16];
+		static const char r[] = "--resume";
+		short ok;
+		tail[0] = (char)(sizeof(r) - 1);
+		memcpy(tail + 1, r, sizeof(r));
+		ok = Fattrib(back_prg, 0, 0) >= 0 && shel_write(1, 1, 0, back_prg, tail) > 0;
+		elog("quit: %s %s --resume%s", ok ? "back to" : "not back to", back_prg, ok ? "" : " (not found, or refused)");
+	}
 	crash_remove();
 	{
 		const char *o = crash_over();

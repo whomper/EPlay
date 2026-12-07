@@ -12,7 +12,7 @@ does on the emulator's console (nf_debug), which the rig follows.
 
     make && python3 play_test.py WORK [CASE...] [MACHINE...]
 
-The cases: wav, wavvol, aiff, aiff24, wav22, mp3, mp3long, vbr, fsel, auto, aiff44, settings, keys, selall, list, m3u, tree, repeat, shuffle, save, mini, addplay, wavrg, wavrgup, mp3rg, vgm, vgz, vgmsn, vgmopn, vgmmd, vgmopl, vgmopl3, vgmopl3late, vgmlow, midsyn, wavlow (the TT and STE alone), adpcm, adpcm44 (not the STE), adpcmlow (the STE alone), stall, firstrun, quitlog, logasgo, quit (and many, manym3u, manytree); all but the many ones by default. The machines: Erez's configuration by default
+The cases: wav, wavvol, aiff, aiff24, wav22, mp3, mp3long, vbr, fsel, auto, aiff44, settings, keys, selall, list, m3u, back, tree, repeat, shuffle, save, mini, addplay, wavrg, wavrgup, mp3rg, vgm, vgz, vgmsn, vgmopn, vgmmd, vgmopl, vgmopl3, vgmopl3late, vgmlow, midsyn, wavlow (the TT and STE alone), adpcm, adpcm44 (not the STE), adpcmlow (the STE alone), stall, firstrun, quitlog, logasgo, quit (and many, manym3u, manytree); all but the many ones by default. The machines: Erez's configuration by default
 (machines.ERZ_MACHINE, Falcon-4:256 with NVDI; on EmuTOS without NVDI here, a
 stand-in: the hub's, 10 Nov 2026); Falcon (with the DFB1) when named, once a week (the
 hub's test matrix, 7 Nov 2026: it never found what Falcon-4 missed). Each case leaves
@@ -216,6 +216,13 @@ ORDERED = {
     "m3u": ([("A.WAV", None), ("SUB\\B.MP3", ["-b", "128"]), ("C.WAV", None),
              ("LIST.M3U", "#EXTM3U\r\n#EXTINF:1,A\r\nA.WAV\r\nSUB/B.MP3\r\n\r\nC:\\C.WAV\r\n")],
             "C:\\LIST.M3U", ["A.WAV", "B.MP3", "C.WAV"], True),
+    # (the round trip with EWeb, guidelines 4.6, the hub 7 Dec 2026: EWeb on
+    # plain TOS starts EPlay with its list and --back=; the list's entries
+    # TOS paths; at Quit EPlay starts the stand-in, FAKEWEB.PRG, with --resume)
+    "back": ([("MUSIC\\ONE.WAV", None), ("MUSIC\\TWO.WAV", None),
+              ("EWEB.M3U", "#EXTM3U\r\n#EXTINF:1,EWeb - One\r\nC:\\MUSIC\\ONE.WAV\r\n"
+                           "#EXTINF:1,EWeb - Two\r\nC:\\MUSIC\\TWO.WAV\r\n")],
+             "C:\\EWEB.M3U --back=C:\\FAKEWEB.PRG", ["ONE.WAV", "TWO.WAV"], True),
     "tree": ([("TREE\\B\\T2.WAV", None), ("TREE\\A\\T1.WAV", None), ("TREE\\T0.WAV", None),
               ("TREE\\A\\NOTES.TXT", "not music\r\n")],
              "C:\\TREE\\", ["T1.WAV", "T2.WAV", "T0.WAV"], True),   # (path order: A\\, B\\, then T0: 'A' < 'T')
@@ -754,6 +761,8 @@ def run(work, case, spec):
         if os.path.exists(os.path.join(TOP, "binary", ovl)):
             shutil.copy(os.path.join(TOP, "binary", ovl), hd)
     shutil.copy(os.path.join(HERE, "build", "LAUNCH.PRG"), hd)
+    if case == "back":
+        shutil.copy(os.path.join(HERE, "build", "FAKEWEB.PRG"), hd)	# (EWeb's stand-in)
     f = make_file(hd, case)
     tail = "C:\\%s" % f
     if case == "list":
@@ -1235,8 +1244,20 @@ def run(work, case, spec):
             else:               # shuffle: each once
                 ok = sorted(names[:n]) == sorted(f for f, _ in files) and len(names) == n
             ok = ok and (end is not None) == ends and (ends or len(names) >= n)
-            return ok, m.describe(), "played: %s (wanted %s)%s" % (
-                " ".join(names), " ".join(want) if want else "each once", "; ended" if end else "")
+            note = ""
+            if case == "back":
+                # (Control+Q: EPlay goes, and TOS's AES starts the stand-in with --resume)
+                cmd(fifo, "hatari-event", "keydown", "0x1d")
+                cmd(fifo, "hatari-event", "keypress", "0x10")
+                cmd(fifo, "hatari-event", "keyup", "0x1d")
+                back = wait_line(log, lambda l: l.startswith("LOG quit: back to") or l.startswith("LOG quit: not back"), 20)
+                came = wait_line(log, lambda l: l.startswith("FAKEWEB tail:"), 30) or ""
+                listed = [l for l in open(log, errors="replace") if l.startswith("EPLAY list: ")]
+                ok = ok and bool(back) and back.startswith("LOG quit: back to C:\\FAKEWEB.PRG") and \
+                    came.strip() == "FAKEWEB tail: --resume" and not any("FAKEWEB" in l or "--back" in l for l in listed)
+                note = "; %s; the stand-in: %s" % ((back or "no quit: back line")[4:].strip(), came.strip() or "never started")
+            return ok, m.describe(), "played: %s (wanted %s)%s%s" % (
+                " ".join(names), " ".join(want) if want else "each once", "; ended" if end else "", note)
         if case == "list":
             # the three in turn, then the end: the playing lines in order
             last = wait_line(log, lambda l: l.startswith("EPLAY playing: " + LIST[-1][0]), 60)

@@ -14,12 +14,15 @@ LDFLAGS := -m68000 -nostdlib -static -no-pie -Wl,--emit-relocs -Wl,-T,$(A)/link.
            -Wl,--build-id=none -Wl,-z,noexecstack -Wl,--no-warn-rwx-segments
 B       := build
 
-all: $(B)/LAUNCH.PRG $(B)/PCMTEST.PRG $(B)/LOCKCHK.PRG
+all: $(B)/LAUNCH.PRG $(B)/PCMTEST.PRG $(B)/LOCKCHK.PRG $(B)/FAKEWEB.PRG
 .PHONY: mp3cpu
 mp3cpu: $(B)/MP3CPU.PRG
 $(B)/%.PRG: $(B)/%.elf ../../common/tools/elf2tos.py
 	python3 ../../common/tools/elf2tos.py $< $@
 $(B)/LAUNCH.elf: $(B)/crt0.o $(B)/launch.o $(B)/gem.o $(B)/tos.o $(B)/libc.o $(B)/nf.o
+	$(CC) $(LDFLAGS) -o $@ $^ -lgcc
+# (EWeb's stand-in for the back case: its command line said, then it ends)
+$(B)/FAKEWEB.elf: $(B)/crt0.o $(B)/fakeweb.o $(B)/gem.o $(B)/tos.o $(B)/libc.o $(B)/nf.o
 	$(CC) $(LDFLAGS) -o $@ $^ -lgcc
 # (the crash case under FreeMiNT: the sound's and the DSP's locks after EPlay crashed)
 $(B)/LOCKCHK.elf: $(B)/crt0.o $(B)/lockchk.o $(B)/gem.o $(B)/tos.o $(B)/libc.o $(B)/nf.o

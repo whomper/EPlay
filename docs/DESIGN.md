@@ -3765,6 +3765,21 @@ what it draws, the paging and the slider, the double click on each kind,
 the buttons, Find, Back and Esc, the server's refusals, then 20,000
 clicks, keys, scrolls and sizes at random over servers of every size.
 
+## The round trip with EWeb on plain TOS (the hub, 7 Dec 2026; guidelines 4.6)
+
+On a single-tasking AES EWeb can't hand EPlay a list while both run: Play there said only "start
+EPlay first". EWeb now starts EPLAY.PRG itself (shel_write), with its eweb.m3u's path as the command
+line (its entries TOS paths or http(s) addresses, which EPlay's lists already took), and ends. EPlay
+plays the list as if it had been opened. After the list EWeb gives `--back=<its path>`: main.c keeps
+it (an option, never a file: any `--` word is passed over) and, at Quit, on TOS's own AES (aes_count 1,
+no MagX), starts that program with `--resume` by shel_write after the window, the menu bar and the
+VDI are given back, as EMail does with EWeb (EMail 2.31). The AES runs it once EPlay has ended. Under
+MiNT and MagiC nothing changes: there the two run side by side. The log says "quit: back to PATH
+--resume" (or "not back to", where the program isn't there). play_test.py back: EWEB.M3U of two TOS
+paths given with `--back=C:\FAKEWEB.PRG`, the rig's own stand-in for EWeb (tests/hatari/fakeweb.c,
+which says its command line and ends): both play, and Control+Q starts the stand-in with `--resume`
+(Falcon-4:256 with NVDI, the STE on TOS 1.62, the TT on TOS 3.06).
+
 ## Web tracks: a whole file at a web address (decided 29 Nov 2026)
 
 Erez played Bandcamp through EWeb (an accessory, handing EPlay the address): the row's
