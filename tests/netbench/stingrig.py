@@ -9,7 +9,7 @@ each driver:
     sudo python3 stingrig.py --sting DIR --enec FILE [--hatari HATARI]
                              [--machine ST|Falcon-4]... [--driver enec|aeranec]...
 
-The floppy: AUTO\\STING.PRG then AUTO\\NETTEST3.PRG (build/NETTEST3.TTP),
+The floppy: AUTO\\STING.PRG then AUTO\\NETTEST3.PRG (build/NETTEST4.TTP),
 STING\\ with TCP.STX, UDP.STX, the driver, DEFAULT.CFG and ROUTE.TAB as
 common/net/enec/test/run.py makes them (MSS 1460, window 5840, Delay 10),
 and NETTEST.INF with RIG=1, NATFEATS=1, PI= and PORTIP= (the port's
@@ -34,6 +34,12 @@ import run as enecrun  # noqa: E402
 import netbench  # noqa: E402
 
 INF = "PI=%s\r\nPORTIP=%s\r\nRIG=1\r\nNATFEATS=1\r\n" % (wire.PI, wire.ATARI)
+if os.environ.get("READMS"):	# NETTEST busy that long after each TCP read (a program writing to disk)
+    INF += "READMS=%s\r\n" % os.environ["READMS"]
+if os.environ.get("WRITEKB"):	# NETTEST writes that many KB to its disk every that many KB read
+    INF += "WRITEKB=%s\r\n" % os.environ["WRITEKB"]
+if os.environ.get("HOLDMS"):	# with WRITEKB: every interrupt held off that long instead of the write
+    INF += "HOLDMS=%s\r\n" % os.environ["HOLDMS"]
 
 
 def cfg_text(sets):
@@ -51,7 +57,7 @@ def cfg_text(sets):
     return "\n".join(lines)
 
 
-def floppy(path, sting, driver_file, driver_name, prg, sets=None):
+def floppy(path, sting, driver_file, driver_name, prg, sets=None, tcp=None):
     subprocess.run(["mkfs.fat", "-C", "-F", "12", "-f", "2", "-r", "112", "-s", "2", "-S", "512",
                     path, "720"], check=True, capture_output=True)
     work = tempfile.mkdtemp()
@@ -63,6 +69,8 @@ def floppy(path, sting, driver_file, driver_name, prg, sets=None):
         f.write("A:\\STING\\\r\n")
     for x in ("TCP.STX", "UDP.STX"):
         shutil.copy(os.path.join(sting, "STING", x), os.path.join(work, "STING", x))
+    if tcp:  # another TCP.STX (--tcp: 01.40, as most users have)
+        shutil.copy(tcp, os.path.join(work, "STING", "TCP.STX"))
     shutil.copy(driver_file, os.path.join(work, "STING", driver_name))
     with open(os.path.join(work, "STING", "DEFAULT.CFG"), "w") as f:
         f.write(cfg_text(sets).replace("\n", "\r\n"))
@@ -81,16 +89,16 @@ def floppy(path, sting, driver_file, driver_name, prg, sets=None):
     shutil.rmtree(work)
 
 
-def run(machine, driver, hatari, sting, enec, timeout=900, sets=None, stats=None):
+def run(machine, driver, hatari, sting, enec, timeout=900, sets=None, stats=None, tcp=None):
     last = {k: (stats or {}).get(k, 0) for k in ("resent_by_atari", "resent_to_atari", "out_of_order", "to_atari", "from_atari")}
     args, tos = enecrun.MACHINES[machine]
     tmp = tempfile.mkdtemp()
     img = os.path.join(tmp, "boot.st")
     if driver == "enec":
-        floppy(img, sting, enec, "ENEC.STX", os.path.join(HERE, "build", "NETTEST3.TTP"), sets)
+        floppy(img, sting, enec, "ENEC.STX", os.path.join(HERE, "build", "NETTEST4.TTP"), sets, tcp)
     else:
-        floppy(img, sting, os.path.join(ENEC, "build", "AERANEC.STX"), "AERANEC.STX",
-               os.path.join(HERE, "build", "NETTEST3.TTP"), sets)
+        floppy(img, sting, os.environ.get("AERANEC_STX") or os.path.join(ENEC, "build", "AERANEC.STX"), "AERANEC.STX",
+               os.path.join(HERE, "build", "NETTEST4.TTP"), sets, tcp)
     env = dict(os.environ, HOME=tmp, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy",
                HATARI_ENEC="%d,%d" % (wire.HATARI_PORT, wire.OUR_PORT))
     cmd = [hatari, "--confirm-quit", "no", "--natfeats", "yes", "--sound", "off", "--fast-forward", "no",
@@ -134,7 +142,7 @@ def run(machine, driver, hatari, sting, enec, timeout=900, sets=None, stats=None
                     d = {k: stats[k] - last[k] for k in ("resent_by_atari", "resent_to_atari", "out_of_order", "to_atari", "from_atari")}
                     print("  %s/%s   (the wire in that part: %s)" % (machine, driver, d), flush=True)
                     last.update({k: stats[k] for k in last})
-            if "NETTEST3 done" in line:
+            if "NETTEST3 done" in line or "NETTEST4 done" in line:
                 break
     finally:
         p.terminate()
@@ -155,6 +163,7 @@ def main():
     ap.add_argument("--enec", required=True)
     ap.add_argument("--set", action="append", help="KEY=VALUE in STinG's DEFAULT.CFG (RCV_WND=8760, MSS=1024, THREADING=5)")
     ap.add_argument("--runs", type=int, default=1)
+    ap.add_argument("--tcp", help="another TCP.STX in place of the STING folder's (01.40)")
     a = ap.parse_args()
     stats = wire.start(lambda m: print("  wire:", m, flush=True))
     t = threading.Thread(target=netbench.serve, kwargs={"host": wire.PI, "log": lambda m: print("  netbench:", m, flush=True)},
@@ -167,12 +176,12 @@ def main():
             for d in a.driver or ["enec", "aeranec"]:
                 print("== %s, %s, run %d, %s" % (m, d, k + 1, " ".join(a.set or ["the usual settings"])), flush=True)
                 before = dict(stats)
-                res[(m, d, k)] = run(m, d, a.hatari, a.sting, a.enec, sets=a.set, stats=stats)
+                res[(m, d, k)] = run(m, d, a.hatari, a.sting, a.enec, sets=a.set, stats=stats, tcp=a.tcp)
                 print("  wire: %s" % {x: stats[x] - before[x] for x in stats if isinstance(stats[x], int)}, flush=True)
     print("== summary")
     fail = 0
     for (m, d, k), out in res.items():
-        done = any("NETTEST3 done" in x for x in out)
+        done = any("NETTEST3 done" in x or "NETTEST4 done" in x for x in out)
         tcp = [x for x in out if x.startswith("TCP, the fastest")]
         udp = [x for x in out if x.startswith("UDP from the Pi")]
         ping = [x for x in out if "50 pings" in x]

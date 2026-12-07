@@ -17,6 +17,10 @@
  *                  close after the server's certificates (openssl
  *                  s_server, which took ChaCha20), no; and a whole
  *                  handshake's log names the curve and the server's key
+ *   ahead DIR      a download of 400 KB from openssl s_server -WWW, through
+ *                  a socket read as STinG's is (non-blocking, a segment at
+ *                  most): the same bytes, with the read-ahead of records
+ *                  while one is decrypted (TLS_AHEAD)
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -123,7 +127,17 @@ void pf_now(PFTIME *t)
 }
 
 /* a clock that moves 10 ms a look: tls.c's turns come by the time */
-unsigned long pf_ms(void) { static unsigned long t; return t += 10; }
+static int sting_clock;		/* ahead: the build machine's clock, as STinG's waits are real */
+unsigned long pf_ms(void)
+{
+	static unsigned long t;
+	if (sting_clock) {
+		struct timespec ts;
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		return (unsigned long)ts.tv_sec * 1000UL + (unsigned long)ts.tv_nsec / 1000000UL;
+	}
+	return t += 10;
+}
 
 void pf_entropy(unsigned char *buf, int n)
 {
@@ -135,7 +149,7 @@ void pf_entropy(unsigned char *buf, int n)
 /* the network: refused (the roots and seed runs); in retry, the hello
    goes out and then nothing comes, or an alert, or (h >= 0) a real
    server until our second flight, after its certificates */
-enum { NET_REFUSE, NET_QUIET, NET_ALERT, NET_SOCKET };
+enum { NET_REFUSE, NET_QUIET, NET_ALERT, NET_SOCKET, NET_STING };
 static int net_mode, net_writes, net_drop = 2;	/* hung up at that write */
 static long net_at;
 
@@ -144,7 +158,7 @@ long net_write(int h, const void *buf, long n)
 	if (net_mode == NET_REFUSE)
 		return -1;
 	net_writes++;
-	if (net_mode == NET_SOCKET)
+	if (net_mode == NET_SOCKET || net_mode == NET_STING)
 		return (long)write(h, buf, (size_t)n);
 	return n;
 }
@@ -158,6 +172,12 @@ long net_read(int h, void *buf, long max)
 		memcpy(buf, alert + net_at, (size_t)r);
 		net_at += r;
 		return r;
+	}
+	if (net_mode == NET_STING) {	/* STinG's: what has come, a segment at most */
+		r = (long)recv(h, buf, (size_t)(max > 1460 ? 1460 : max), MSG_DONTWAIT);
+		if (r < 0)
+			return 0;
+		return r > 0 ? r : -1;
 	}
 	if (net_mode != NET_SOCKET || (net_drop && net_writes >= net_drop))
 		return -1;		/* hung up */
@@ -452,6 +472,99 @@ static int retry_test(const char *dir)
 	return 0;
 }
 
+/* a file of 400 KB over TLS, read as an app reads it */
+static int ahead_test(const char *dir)
+{
+	char key[300], crt[300], ca[300], cmd[1200], port[16], err[200], *got;
+	static unsigned char want[400 * 1024];
+	TLS *t;
+	pid_t srv;
+	long n = 0, r, body = -1, i;
+	int s, tries;
+	FILE *f;
+	printf("== ahead\n");
+	snprintf(tls_seed_path, sizeof(tls_seed_path), "%s/SEED.DAT", dir);
+	snprintf(key, sizeof(key), "%s/key.pem", dir);
+	snprintf(crt, sizeof(crt), "%s/crt.pem", dir);
+	snprintf(ca, sizeof(ca), "%s/ca.pem", dir);
+	snprintf(cmd, sizeof(cmd),
+		 "cd %s && openssl req -x509 -newkey rsa:2048 -nodes -keyout cakey.pem -out ca.pem -days 2 "
+		 "-subj /CN=Test-CA >/dev/null 2>&1 && openssl req -newkey rsa:2048 -nodes -keyout key.pem "
+		 "-out req.pem -subj /CN=localhost >/dev/null 2>&1 && printf 'subjectAltName=DNS:localhost\\n' "
+		 "> ext.cnf && openssl x509 -req -in req.pem -CA ca.pem -CAkey cakey.pem -CAcreateserial "
+		 "-days 2 -sha256 -extfile ext.cnf -out crt.pem >/dev/null 2>&1", dir);
+	if (system(cmd) != 0)
+		return check(0, "openssl makes a certificate"), 0;
+	for (i = 0; i < (long)sizeof(want); i++)
+		want[i] = (unsigned char)(i * 7 + (i >> 9));
+	snprintf(cmd, sizeof(cmd), "%s/big.bin", dir);
+	f = fopen(cmd, "wb");
+	if (!f || fwrite(want, 1, sizeof(want), f) != sizeof(want))
+		return check(0, "the file to serve"), 0;
+	fclose(f);
+	snprintf(port, sizeof(port), "%d", 20000 + (int)((getpid() + 7919) % 20000));
+	fflush(stdout);
+	srv = fork();
+	if (srv == 0) {
+		char acc[40];
+		snprintf(acc, sizeof(acc), "127.0.0.1:%s", port);
+		if (chdir(dir) || !freopen("/dev/null", "w", stdout) || !freopen("/dev/null", "w", stderr))
+			_exit(127);
+		execlp("openssl", "openssl", "s_server", "-accept", acc, "-cert", "crt.pem", "-key", "key.pem",
+		       "-tls1_2", "-cipher", "ECDHE-RSA-CHACHA20-POLY1305", "-groups", "X25519", "-WWW",
+		       "-naccept", "1", "-quiet", (char *)0);
+		_exit(127);
+	}
+	s = connect_to(port);
+	check(s >= 0, "openssl s_server -WWW answers");
+	if (s < 0)
+		return 0;
+	tls_free_anchors();
+	tls_load_anchors(ca, err, sizeof(err));
+	real_now = 1;
+	tls_forget_sessions();
+	net_mode = NET_STING, net_writes = 0, net_drop = 0;
+	sting_clock = 1;
+	logged[0] = 0;
+	tls_log = log_line;
+	t = tls_start(s, "localhost", 0, 0, err, sizeof(err));
+	tls_log = 0;
+	check(t != 0, "the handshake");
+	if (!t)
+		printf("%s  (%s)\n", logged, err);
+	got = malloc(sizeof(want) + 4096);
+	if (t && got) {
+		static const char req[] = "GET /big.bin HTTP/1.0\r\n\r\n";
+		check(tls_write(t, req, (long)strlen(req)) == (long)strlen(req), "the request sent");
+		for (tries = 0; tries < 2000000 && n < (long)sizeof(want) + 4096; tries++) {
+			r = tls_read(t, got + n, 1000);	/* an app's small reads */
+			if (r < 0)
+				break;
+			n += r;
+		}
+		for (i = 0; i + 3 < n; i++)
+			if (!memcmp(got + i, "\r\n\r\n", 4)) {
+				body = i + 4;
+				break;
+			}
+		check(body > 0 && n - body == (long)sizeof(want), "the whole file came");
+		check(body > 0 && n - body == (long)sizeof(want) && !memcmp(got + body, want, sizeof(want)),
+		      "byte for byte");
+		if (body < 0 || n - body != (long)sizeof(want))
+			printf("  (%ld bytes, the body at %ld: %s)\n", n, body, err);
+	}
+	free(got);
+	if (t)
+		tls_close(t);
+	real_now = 0;
+	sting_clock = 0;
+	net_mode = NET_REFUSE;
+	close(s);
+	kill(srv, SIGTERM);
+	waitpid(srv, 0, 0);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc >= 3 && !strcmp(argv[1], "roots"))
@@ -460,7 +573,9 @@ int main(int argc, char **argv)
 		seed(argv[2], atoi(argv[3]));
 	else if (argc >= 3 && !strcmp(argv[1], "retry"))
 		retry_test(argv[2]);
+	else if (argc >= 3 && !strcmp(argv[1], "ahead"))
+		ahead_test(argv[2]);
 	else
-		return printf("usage: test_tlsfiles roots DIR | seed DIR N | retry DIR\n"), 2;
+		return printf("usage: test_tlsfiles roots DIR | seed DIR N | retry DIR | ahead DIR\n"), 2;
 	return failed != 0;
 }

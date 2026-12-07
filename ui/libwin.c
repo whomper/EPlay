@@ -1355,6 +1355,49 @@ static int status_ok(int status, char *why, int wn)
 	return 0;
 }
 
+/* the server as Settings took it, made an address: spaces either side
+   and a / at the end gone; with no scheme, http:// before it and, where
+   no port is given either, Jellyfin's own 8096 (a bare "192.168.1.x"
+   was "not an address EPlay can fetch", 7 Dec 2026). With a scheme it is
+   as typed: a server behind a proxy on 80 or 443 is meant so. 0 when the
+   address won't fit */
+static int server_fix(ML_ACCOUNT *a, const ML_ADAPTER *p)
+{
+	char t[sizeof(a->server)];
+	const char *s = a->server, *g = p->tag;
+	int n = 0, b = 0, i, k = 0, scheme = 0, port = 0;
+	while (s[b] == ' ')
+		b++;
+	while (s[b + n])
+		n++;
+	while (n && (s[b + n - 1] == ' ' || s[b + n - 1] == '/'))
+		n--;
+	if (!n)
+		return 1;
+	for (i = 0; i + 2 < n; i++)
+		if (s[b + i] == ':' && s[b + i + 1] == '/' && s[b + i + 2] == '/')
+			scheme = 1;
+	if (!scheme) {
+		for (i = 0; i < n && s[b + i] != '/'; i++)
+			if (s[b + i] == ':')
+				port = 1;
+		k = ml_s(t, 0, (int)sizeof(t), "http://");
+	}
+	if (k < 0 || k + n >= (int)sizeof(t))
+		return 0;
+	for (i = 0; i < n; i++)
+		t[k++] = s[b + i];
+	t[k] = 0;
+	if (!scheme && !port && g[0] == 'j' && g[1] == 'e' && g[2] == 'l' && g[3] == 'l' && g[4] == 'y' &&
+	    g[5] == 'f' && g[6] == 'i' && g[7] == 'n' && !g[8])
+		k = ml_s(t, k, (int)sizeof(t), ":8096");
+	if (k < 0)
+		return 0;
+	for (i = 0; i <= k; i++)
+		a->server[i] = t[i];
+	return 1;
+}
+
 static int lw_signin(int pn, ML_ACCOUNT *a, const char *password, char *why, int wn)
 {
 	const ML_ADAPTER *p = pn > 0 ? ml_adapter(pn - 1) : 0;
@@ -1364,6 +1407,10 @@ static int lw_signin(int pn, ML_ACCOUNT *a, const char *password, char *why, int
 	int status = 0, ok, i;
 	if (!H || !p) {
 		ml_s(why, 0, wn, "no platform chosen");
+		return 0;
+	}
+	if (!server_fix(a, p)) {
+		ml_s(why, 0, wn, "the server's address is too long");
 		return 0;
 	}
 	if (!a->server[0] || !a->user[0]) {

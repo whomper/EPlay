@@ -119,14 +119,17 @@ static int h_adapter(void) { return plat_now; }
 static ML_ACCOUNT *h_account(void) { return &acct; }
 static int saved_;
 static void h_saved(void) { saved_++; }
+static char last_server[160];
+static int signing;
 static int h_http(const char *server, const ML_REQ *r, long max, char **data, long *len, int *status, char *why,
 		  int wn)
 {
-	(void)server, (void)max;
+	(void)max;
 	requests++;
+	snprintf(last_server, sizeof(last_server), "%s", server);
 	snprintf(last_path, sizeof(last_path), "%s", r->path);
 	snprintf(last_body, sizeof(last_body), "%s", r->body);
-	if (!strstr(r->auth, "Token=\"f00dfeed"))
+	if (!signing && !strstr(r->auth, "Token=\"f00dfeed"))
 		check("every request carries the key", 0);
 	if (fail_now) {
 		snprintf(why, (size_t)wn, "no route to the server");
@@ -980,6 +983,41 @@ static void t_one_item(void)
 	ok("an app that plays one item: no Add, Play only on what has media, one item handed over");
 }
 
+/* the server as typed in Settings, made an address before the sign-in
+   asks it (a bare "192.168.1.x" was "not an address EPlay can fetch",
+   7 Dec 2026), and kept so */
+static void t_server(void)
+{
+	static const char *const c[][2] = {
+		{ "192.168.1.5", "http://192.168.1.5:8096" },
+		{ "192.168.1.5:8096", "http://192.168.1.5:8096" },
+		{ " 192.168.1.5:8920/ ", "http://192.168.1.5:8920" },
+		{ "jellyfin.local", "http://jellyfin.local:8096" },
+		{ "http://192.168.1.5", "http://192.168.1.5" },
+		{ "http://192.168.1.5:8096/", "http://192.168.1.5:8096" },
+		{ "https://jf.example/", "https://jf.example" },
+	};
+	ML_ACCOUNT a;
+	char why[100], what[200];
+	unsigned i;
+	for (i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+		a = acct;
+		snprintf(a.server, sizeof(a.server), "%s", c[i][0]);
+		last_server[0] = 0;
+		signing = 1;
+		L->signin(1, &a, "secret", why, (int)sizeof(why));
+		signing = 0;
+		snprintf(what, sizeof(what), "the server %s asked as %s and kept so", c[i][0], c[i][1]);
+		check(what, !strcmp(last_server, c[i][1]) && !strcmp(a.server, c[i][1]));
+	}
+	a = acct;
+	memset(a.server, 'x', sizeof(a.server) - 1);
+	a.server[sizeof(a.server) - 1] = 0;
+	requests = 0;
+	check("a server too long for http:// before it: refused, nothing asked",
+	      !L->signin(1, &a, "secret", why, (int)sizeof(why)) && !requests && strstr(why, "too long"));
+}
+
 int main(void)
 {
 	ml_register(&ml_jellyfin);
@@ -997,5 +1035,6 @@ int main(void)
 	t_one_item();
 	t_stand_in();
 	t_rough();
+	t_server();
 	return bad;
 }
