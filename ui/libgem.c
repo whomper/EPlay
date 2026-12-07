@@ -32,7 +32,7 @@
 static const ML_GEMDEF *D;
 static const ML_WINOPS *L;		/* the window's logic, once there */
 static short lw = -1;
-static GRECT work;
+static GRECT lg_work;
 static ML_HOST host;
 
 extern short ap_id;		/* (the app's: its messages to itself) */
@@ -285,8 +285,8 @@ static void h_redraw(short x, short y, short w, short h)
 	GRECT a;
 	if (lw <= 0 || w <= 0 || h <= 0)
 		return;
-	a.x = (short)(work.x + x);
-	a.y = (short)(work.y + y);
+	a.x = (short)(lg_work.x + x);
+	a.y = (short)(lg_work.y + y);
 	a.w = w;
 	a.h = h;
 	if (pending) {
@@ -308,8 +308,8 @@ static void h_redraw(short x, short y, short w, short h)
 
 static void rect(GRECT *r, short x, short y, short w, short h)
 {
-	r->x = (short)(work.x + x);
-	r->y = (short)(work.y + y);
+	r->x = (short)(lg_work.x + x);
+	r->y = (short)(lg_work.y + y);
 	r->w = w;
 	r->h = h;
 }
@@ -332,7 +332,7 @@ static void h_frame(short x, short y, short w, short h)
 
 static void h_line(short x1, short y1, short x2, short y2)
 {
-	line_col((short)(work.x + x1), (short)(work.y + y1), (short)(work.x + x2), (short)(work.y + y2), 1);
+	line_col((short)(lg_work.x + x1), (short)(lg_work.y + y1), (short)(lg_work.x + x2), (short)(lg_work.y + y2), 1);
 }
 
 static void h_text(short x, short y, const char *s, short most, int style)
@@ -340,10 +340,10 @@ static void h_text(short x, short y, const char *s, short most, int style)
 	long n = (long)strlen(s);
 	short cols = most > 0 ? most : (short)n;
 	if (D->text) {
-		D->text((short)(work.x + x), (short)(work.y + y), s, n, cols, style);
+		D->text((short)(lg_work.x + x), (short)(lg_work.y + y), s, n, cols, style);
 		return;
 	}
-	text_at((short)(work.x + x), (short)(work.y + y), s, n, cols,
+	text_at((short)(lg_work.x + x), (short)(lg_work.y + y), s, n, cols,
 		(short)(((style & LT_BOLD) ? TX_BOLD : 0) | ((style & LT_INVERSE) ? TX_INVERSE : 0) |
 			((style & LT_GREY) ? TX_DIM : 0)));
 }
@@ -654,8 +654,8 @@ static int h_picture(const char *url, short x, short y, short px)
 	src.fd_h = px;
 	src.fd_wdwidth = e->wpl;
 	src.fd_nplanes = planes;
-	pxy[0] = (short)(a.x - work.x - x);
-	pxy[1] = (short)(a.y - work.y - y);
+	pxy[0] = (short)(a.x - lg_work.x - x);
+	pxy[1] = (short)(a.y - lg_work.y - y);
 	pxy[2] = (short)(pxy[0] + a.w - 1);
 	pxy[3] = (short)(pxy[1] + a.h - 1);
 	pxy[4] = a.x;
@@ -679,7 +679,7 @@ void mlg_palette_changed(void)
 			lp[i].st = LP_WANT;	/* (made again when it is drawn: what shows first) */
 		}
 	if (lw > 0)
-		h_redraw(0, 0, work.w, work.h);
+		h_redraw(0, 0, lg_work.w, lg_work.h);
 }
 
 static int h_play(const char *const *lines, const ML_ITEM *const *items, int n, int how)
@@ -902,13 +902,13 @@ int mlg_open(void)
 	wind_set_str(lw, WF_NAME, D->title ? D->title : " Library ");
 	x = wind_x8(LKIND, x, y, bw, bh);
 	wind_open(lw, x, y, bw, bh);
-	wind_get(lw, WF_WORKXYWH, &work.x, &work.y, &work.w, &work.h);
+	wind_get(lw, WF_WORKXYWH, &lg_work.x, &lg_work.y, &lg_work.w, &lg_work.h);
 	if (D->nf) {
 		char l[80];
 		snprintf(l, sizeof(l), "%s %d %d %d %d\n", D->nf, x, y, bw, bh);
 		nf_debug(l);		/* (the rigs') */
 	}
-	L->sized(work.w, work.h);
+	L->sized(lg_work.w, lg_work.h);
 	return 1;
 }
 
@@ -953,10 +953,10 @@ static void redraw(const GRECT *area)
 	wind_get(lw, WF_FIRSTXYWH, &r.x, &r.y, &r.w, &r.h);
 	while (r.w && r.h) {
 		GRECT c = r;
-		if (cut(area, &c) && cut(&work, &c)) {
+		if (cut(area, &c) && cut(&lg_work, &c)) {
 			clip_on(&c);
 			lp_clip = c;
-			L->draw((short)(c.x - work.x), (short)(c.y - work.y), c.w, c.h);
+			L->draw((short)(c.x - lg_work.x), (short)(c.y - lg_work.y), c.w, c.h);
 			if (D->font_back)
 				D->font_back();	/* (the system font again: the AES's and the app's other text) */
 		}
@@ -999,12 +999,12 @@ int mlg_message(short *msg)
 	case WM_MOVED:
 		msg[4] = wind_x8(LKIND, msg[4], msg[5], msg[6], msg[7]);
 		wind_set(lw, WF_CURRXYWH, msg[4], msg[5], msg[6], msg[7]);
-		wind_get(lw, WF_WORKXYWH, &work.x, &work.y, &work.w, &work.h);
+		wind_get(lw, WF_WORKXYWH, &lg_work.x, &lg_work.y, &lg_work.w, &lg_work.h);
 		break;
 	case WM_SIZED:
 		wind_set(lw, WF_CURRXYWH, msg[4], msg[5], msg[6], msg[7]);
-		wind_get(lw, WF_WORKXYWH, &work.x, &work.y, &work.w, &work.h);
-		L->sized(work.w, work.h);
+		wind_get(lw, WF_WORKXYWH, &lg_work.x, &lg_work.y, &lg_work.w, &lg_work.h);
+		L->sized(lg_work.w, lg_work.h);
 		break;
 	case WM_ARROWED:
 		L->scroll(msg[4] == WA_UPPAGE ? LS_PAGEUP : msg[4] == WA_DNPAGE ? LS_PAGEDOWN :
@@ -1053,15 +1053,15 @@ int mlg_button(const AEVENT *ev, void (*idle)(void), void (*msg)(short *m))
 		wind_set(lw, WF_TOP, 0, 0, 0, 0);
 		return 1;
 	}
-	if (ev->mx < work.x || ev->my < work.y || ev->mx >= work.x + work.w || ev->my >= work.y + work.h)
+	if (ev->mx < lg_work.x || ev->my < lg_work.y || ev->mx >= lg_work.x + lg_work.w || ev->my >= lg_work.y + lg_work.h)
 		return 1;
-	x = (short)(ev->mx - work.x);
-	y = (short)(ev->my - work.y);
+	x = (short)(ev->mx - lg_work.x);
+	y = (short)(ev->my - lg_work.y);
 	dbl = (ev->mbutton & 1) && press_double(LW_PRESS, ev->mx, ev->my);
 	L->click(x, y, 1, ev->kstate);
 	if (!(ev->mbutton & 1) || lw <= 0)
 		return 1;
-	r = work;
+	r = lg_work;
 	if (press_track(&r, ev->mx, ev->my, idle, msg, &dx, &dy) == PRESS_IN && dbl && lw > 0)
 		L->click(x, y, 2, ev->kstate);	/* (only a row takes a second press) */
 	return 1;
@@ -1081,7 +1081,7 @@ void mlg_font_changed(short fcw, short fch, short fsys)
 	host.fch = fch;
 	host.fsys = fsys;
 	if (L && lw > 0) {
-		wind_get(lw, WF_WORKXYWH, &work.x, &work.y, &work.w, &work.h);
-		L->sized(work.w, work.h);
+		wind_get(lw, WF_WORKXYWH, &lg_work.x, &lg_work.y, &lg_work.w, &lg_work.h);
+		L->sized(lg_work.w, lg_work.h);
 	}
 }

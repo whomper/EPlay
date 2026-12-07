@@ -142,19 +142,19 @@ static struct {
 	unsigned short port;
 	int tls;
 	unsigned long used;
-} kept[KEEP];
+} http_kept[KEEP];
 
 static void drop(int i)
 {
-	conn_close(kept[i].c);
-	kept[i].c = 0;
+	conn_close(http_kept[i].c);
+	http_kept[i].c = 0;
 }
 
 void http_close_all(void)
 {
 	int i;
 	for (i = 0; i < KEEP; i++)
-		if (kept[i].c)
+		if (http_kept[i].c)
 			drop(i);
 }
 
@@ -170,38 +170,38 @@ static int take(const URLP *p, int *reused, char *err, int errlen)
 	int tls = http_gate[0] ? 0 : p->tls;
 	*reused = 0;
 	for (i = 0; i < KEEP; i++)
-		if (kept[i].c && kept[i].port == port && kept[i].tls == tls && !strcmp(kept[i].host, host)) {
+		if (http_kept[i].c && http_kept[i].port == port && http_kept[i].tls == tls && !strcmp(http_kept[i].host, host)) {
 			/* anything waiting on a quiet line is its end */
-			if (conn_pending(kept[i].c)) {
+			if (conn_pending(http_kept[i].c)) {
 				drop(i);
 				k = i;
 				break;
 			}
-			kept[i].used = pf_ms();
+			http_kept[i].used = pf_ms();
 			*reused = 1;
 			return i;
 		}
 	if (i == KEEP)
 		for (i = 0; i < KEEP; i++) {
-			if (!kept[i].c) {
+			if (!http_kept[i].c) {
 				k = i;
 				break;
 			}
-			if (kept[i].used < kept[k].used)
+			if (http_kept[i].used < http_kept[k].used)
 				k = i;
 		}
-	if (kept[k].c)
+	if (http_kept[k].c)
 		drop(k);
-	kept[k].c = conn_open("HTTP", host, port, 0, tls ? SEC_TLS : SEC_PLAIN, err, errlen);
-	if (!kept[k].c) {
+	http_kept[k].c = conn_open("HTTP", host, port, 0, tls ? SEC_TLS : SEC_PLAIN, err, errlen);
+	if (!http_kept[k].c) {
 		if (http_gate[0])	/* (7.3's words) */
 			snprintf(err, errlen, "The Gateway doesn't answer: is it on? (%s:%u)", host, port);
 		return -1;
 	}
-	str_copy(kept[k].host, host, sizeof(kept[k].host));
-	kept[k].port = port;
-	kept[k].tls = tls;
-	kept[k].used = pf_ms();
+	str_copy(http_kept[k].host, host, sizeof(http_kept[k].host));
+	http_kept[k].port = port;
+	http_kept[k].tls = tls;
+	http_kept[k].used = pf_ms();
 	return k;
 }
 
@@ -439,13 +439,13 @@ static int is_redirect(int s)
 	return s == 301 || s == 302 || s == 303 || s == 307 || s == 308;
 }
 
-/* one request and its answer on kept[k]; 1 when an answer came. *again
+/* one request and its answer on http_kept[k]; 1 when an answer came. *again
    (only when may_again) when the line failed before anything came: a
    kept one closed meanwhile, or a new one's first request lost */
 static int exchange(int k, const URLP *p, const HTTPREQ *q, int post, const char *auth, SBUF *body, long max,
 		    HTTPRESP *rs, HEAD *h, int may_again, int *again, char *err, int errlen)
 {
-	CONN *c = kept[k].c;
+	CONN *c = http_kept[k].c;
 	c->timeout_ms = q->timeout_ms > 0 ? q->timeout_ms : 60000;
 	SBUF req, line, packed;
 	int ok = 0, closed = 0, tries, flags = q->flags;
