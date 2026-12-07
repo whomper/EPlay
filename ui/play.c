@@ -3863,6 +3863,7 @@ static long crash_vbl_on(void)
 }
 #pragma GCC diagnostic pop
 
+#ifndef EPLAY_ST
 /* a station's DSP that stopped answering: its program loaded again, the
    DSP kept locked, the connection and the queue kept, the stream taken
    up from the queue's next frame (the frames the DSP held, a few hundred
@@ -3893,6 +3894,7 @@ static int dsp_again(void)
 	return 1;
 }
 
+#endif
 int play_step(int ms)
 {
 	unsigned long t0 = ms_now();
@@ -4039,12 +4041,14 @@ int play_step(int ms)
 				elog("the DSP stalled: started again from %ld ms%s", at,
 				     s_ext ? ", the external clock measured again" : "");
 				t_failed = 0;
+#ifndef EPLAY_ST
 				if (dsp_again()) {
 					elog("the DSP's program loaded again; the station's connection and queue kept");
 					elog_save();
 					play_note_new = 1;
 					return 1;
 				}
+#endif
 				if (play_seek(at, err, sizeof(err))) {
 					elog_save();
 					play_note_new = 1;
