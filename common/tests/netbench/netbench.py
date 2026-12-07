@@ -10,22 +10,40 @@ on the Atari:
 
 It listens on port 8799, UDP and TCP, until Ctrl+C and answers the
 Atari's commands, printing what each test saw:
-    UDP HELLO              -> HELLO netbench 3
+    UDP HELLO              -> HELLO netbench 4
     UDP SINK / SINKEND     count the Atari's 'D' datagrams -> SINKSTAT bytes datagrams ms
     UDP SOURCE kbs ms size send 'D' datagrams at kbs KB/s for ms -> SOURCEEND sent ms
     UDP ECHO / ECHOEND     send each 'E' datagram back
     UDP TCPSTAT            -> TCPSTAT bytes ms n, the last TCP SINK's count and how many
                               have ended (n: version 3; NETTEST 2 reads the first two)
+    UDP SRCSTAT            -> SRCSTAT n bytes retrans stall_ms rto_ms cwnd, the last TCP
+                              SOURCE: how many have ended, the segments Linux sent again,
+                              its longest wait to hand bytes on (version 4)
     TCP "SINK\n"           count the bytes after the line until the Atari closes
     TCP "SOURCE ms\n"      send ms of bytes (each its offset's low 8 bits), then close
 """
 import socket
+import struct
 import sys
 import threading
 import time
 
 PORT = 8799
-VERSION = 3
+VERSION = 4
+
+
+def tcp_info(conn):
+    """Linux's TCP_INFO: (segments sent again in all, rto in ms, cwnd), or None"""
+    try:
+        b = conn.getsockopt(socket.IPPROTO_TCP, getattr(socket, "TCP_INFO", 11), 104)
+        if len(b) < 104:
+            return None
+        rto = struct.unpack_from("I", b, 8)[0] // 1000
+        cwnd = struct.unpack_from("I", b, 80)[0]
+        total = struct.unpack_from("I", b, 100)[0]
+        return (total, rto, cwnd)
+    except OSError:
+        return None
 
 
 class Bench:
@@ -37,6 +55,8 @@ class Bench:
         self.tcp_last = (0, 1)    # the last TCP SINK: bytes, ms
         self.tcp_sinks = 0        # TCP SINKs ended
         self.source_end = -10.0   # when the last SOURCE ended
+        self.src_last = (0, 0, 0, 0, 0)   # the last TCP SOURCE: bytes, retrans, stall ms, rto ms, cwnd
+        self.src_n = 0            # TCP SOURCEs ended
 
     def handle(self, data, addr):
         """one datagram from the Atari; a SOURCE runs to its end here"""
@@ -89,6 +109,8 @@ class Bench:
             self.send(b"ECHOSTOP", addr)
         elif cmd[0] == "TCPSTAT":
             self.send(b"TCPSTAT %d %d %d" % (self.tcp_last + (self.tcp_sinks,)), addr)
+        elif cmd[0] == "SRCSTAT":
+            self.send(b"SRCSTAT %d %d %d %d %d %d" % ((self.src_n,) + self.src_last), addr)
 
     def tcp(self, conn, addr):
         """one TCP connection from the Atari: SINK or SOURCE"""
@@ -124,12 +146,21 @@ class Bench:
                 conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 16384)
                 buf = bytes(range(256)) * 256
                 off, t0 = 0, time.monotonic()
+                stall = 0.0     # the longest send() (the Atari's window shut, or a loss)
                 while time.monotonic() - t0 < ms / 1000.0:
+                    t = time.monotonic()
                     off += conn.send(memoryview(buf)[off % len(buf):])
+                    stall = max(stall, time.monotonic() - t)
+                info = tcp_info(conn)
                 conn.shutdown(socket.SHUT_WR)
                 while conn.recv(4096):
                     pass
-                self.log("TCP: sent %d bytes in %d ms" % (off, ms))
+                info = tcp_info(conn) or info
+                retrans, rto, cwnd = info if info else (0, 0, 0)
+                self.src_last = (off, retrans, int(stall * 1000), rto, cwnd)
+                self.src_n += 1
+                self.log("TCP: sent %d bytes in %d ms, %d sent again, longest wait %d ms, rto %d ms"
+                         % (off, ms, retrans, stall * 1000, rto))
         except (OSError, ValueError) as e:
             self.log("TCP: %s" % e)
         finally:

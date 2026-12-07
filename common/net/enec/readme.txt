@@ -17,6 +17,29 @@ Ports dialog, the same ARP. What it does faster:
     own on the card, so they are written while a big frame goes out;
   - on a 68030 the data cache is off only while the card is touched.
 
+What aeranec-4 (driver 01.03) changes
+  - The card's memory is measured when STinG turns the port on. Most
+    drivers use 8 KB of it, a receive ring of four full frames; where
+    the card has 16 KB (its pages $60-$7F hold their own bytes, not the
+    first half's again) the ring takes the rest: nine full frames. TCP
+    with a Receive Window of 5840 sends four full segments at once, which
+    filled four frames' ring to the last page: one frame lost now and
+    then, and each loss stops TCP for a quarter of a second (STinG sends
+    no early acknowledgement for it; the other machine waits for its
+    timer). On an emulated Falcon with the program busy 20 ms after each
+    read, as a program saving to disk is: three of five runs lost a
+    frame with four frames' ring, none with nine. With every interrupt
+    held off for half a second each 64 KB (a disk driver that masks
+    them), four frames' ring at 5840 lost a frame in two runs of five,
+    at 4380 and 2920 in none, and nine frames' ring at 5840 in none.
+  - While STinG sends (its acknowledgements, the window's updates), the
+    card is emptied into the queue between datagrams: the timer can't
+    take frames while the send has the card.
+  - The card's own counts are kept: frames it threw away with a bad CRC
+    or alignment, frames it missed, and the collisions when sending (a
+    collision out of its window is the mark of a duplex mismatch with the
+    switch). NETTEST 4 prints them, and the ring's size.
+
 What aeranec-3 (driver 01.02) changes
   - The card's receive ring holds four full frames. At 300 KB/s and more
     it filled between two of STinG's polls (Delay 10: 10 ms apart), and
@@ -28,7 +51,7 @@ What aeranec-3 (driver 01.02) changes
     through, and never calls STinG. On a TT or Falcon (a 68020 or better)
     only, where it takes 16 KB more memory: on an 8 MHz ST the extra copy
     cost more than it saved, so an ST works as with aeranec-2.
-  - NETTEST 3 shows how many frames the timer took ("AERANEC's timer").
+  - NETTEST 3 and 4 show how many frames the timer took ("AERANEC's timer").
 
 What aeranec-2 (driver 01.01) fixes
   - When more came in than the machine could take, the card's receive ring
@@ -60,11 +83,16 @@ STinG's settings with AERANEC
   gained, so it is the whole change). The same on both machines:
     STinG CPX, Delay:                                10 (its least)
     STinG Protocols CPX, TCP, MSS:                   1460
-    STinG Protocols CPX, TCP, Receive Window:        4380
+    STinG Protocols CPX, TCP, Receive Window:        4380, or 5840 where
+                                                     NETTEST 4 says the
+                                                     ring holds 9 frames
     STinG Protocols CPX, TCP, Initial RTT and TTL:   leave as they are
   A Receive Window of 4380 brought a Falcon 213 KB/s in by TCP (191 with
   5840, 142 with 2920) and an ST 71 (69); 8760 and more had frames sent
-  again. A Delay of 20 halves the echo and loses UDP on a Falcon. An MSS
+  again. 5840 is four full segments, as many as a ring of four frames
+  holds: a frame is lost whenever the machine is late to empty the card
+  (a disk write, another program), and each loss stops TCP for a quarter
+  of a second. With nine frames' ring 5840 loses none. A Delay of 20 halves the echo and loses UDP on a Falcon. An MSS
   of 536 halves TCP both ways.
   Don't set the MSS to 512 or 1024: TCP.STX 01.35 adds the MSS to a
   16-bit congestion window, which then comes round to exactly 0 after

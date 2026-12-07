@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 AERA | Erez Yaary */
 /*
- * NETTEST3.TTP: NETTEST 2's measurements made through STinG and whichever
+ * NETTEST4.TTP: NETTEST 2's measurements made through STinG and whichever
  * port driver it loaded (ENEC.STX, AERANEC.STX or another), against the
  * same netbench.py on the Pi (port 8799, UDP and TCP). Run it with STinG
  * loaded and the port to the Pi on; it uses STinG's own address and
@@ -17,10 +17,14 @@
  *   3 echo: a datagram there and back, as fast as they go;
  *   4 TCP, the Falcon sending 3 s with output buffers of 4380, 8760 and
  *     17520 bytes, timed until the Pi has acknowledged it all;
- *   5 TCP, the Pi sending 3 s, twice, every byte checked;
+ *   5 TCP, the Pi sending 3 s, five times, every byte checked, with what
+ *     the Pi's Linux saw (segments sent again, its longest wait: netbench 4);
  *   6 last, the Pi sending UDP for 3 s at a row of rates up to past what
  *     arrives: what arrived, what was lost, and whether the Pi still
  *     answers after it (a driver may stop when the card's ring overflows).
+ * After each part, and each TCP run of 5, what the driver counted in it:
+ * frames in and out, the card's overruns, frames dropped, AERANEC's
+ * timer's frames and its queue full (NETTEST 4).
  *
  * The Pi's address: the command line (a .TTP), else NETTEST.INF's PI=,
  * asked for with that as the default. NETTEST.INF's FALCON= (NETTEST 2's)
@@ -553,6 +557,14 @@ static void port_counts(const char *when)
 			 (unsigned long)at.frames_in, (unsigned long)at.frames_out, (unsigned long)at.lost, (unsigned long)at.rdc_late);
 		say(line);
 	}
+	{	/* AERANEC 01.03 on: the card's ring, as the driver found its memory ('AC') */
+		u32 ac[7] = { 0, 0, 0, 0, 0, 0, 0 };
+		if (cntrl(PORT_NAME, (u32)ac, ('A' << 8) | 'C') == 0 && ac[6] > 0x47) {
+			snprintf(line, sizeof(line), "   (AERANEC %s: the card's ring %lu pages, %lu full frames)\r\n", when,
+				 (unsigned long)(ac[6] - 0x47), (unsigned long)((ac[6] - 0x47 - 1) / 6));
+			say(line);
+		}
+	}
 	{	/* AERANEC 01.02 on: frames its timer took off the card between polls ('AQ') */
 		u32 aq[2] = { 0, 0 };
 		if (cntrl(PORT_NAME, (u32)aq, ('A' << 8) | 'Q') == 0) {
@@ -560,6 +572,64 @@ static void port_counts(const char *when)
 				 (unsigned long)aq[0], (unsigned long)aq[1]);
 			say(line);
 		}
+	}
+}
+
+/* what the driver counted in one part: a snapshot before and after (NETTEST 4) */
+typedef struct { int gs, es, at, aq, ac; long dropped; u16 rx, tx, rxdrop, ovr; u32 fin, fout, lost, aqf, aqfull, acv[7]; } SNAP;
+
+static void snap(SNAP *n)
+{
+	long st[3] = { 0, 0, 0 };
+	u16 *t = 0;
+	AT_STATS at;
+	u32 aq[2] = { 0, 0 };
+	memset(n, 0, sizeof(*n));
+	if ((n->gs = cntrl(PORT_NAME, (u32)st, ('G' << 8) | 'S') == 0) != 0)
+		n->dropped = st[0];
+	if ((n->es = cntrl(PORT_NAME, (u32)&t, ('E' << 8) | 'S') == 0 && t && sane(t)) != 0) {
+		n->rx = t[0];
+		n->tx = t[1];
+		n->rxdrop = t[4];
+		n->ovr = t[9];
+	}
+	memset(&at, 0, sizeof(at));
+	if ((n->at = cntrl(PORT_NAME, (u32)&at, ('A' << 8) | 'T') == 0) != 0) {
+		n->fin = at.frames_in;
+		n->fout = at.frames_out;
+		n->lost = at.lost;
+	}
+	if ((n->aq = cntrl(PORT_NAME, (u32)aq, ('A' << 8) | 'Q') == 0) != 0) {
+		n->aqf = aq[0];
+		n->aqfull = aq[1];
+	}
+	n->ac = cntrl(PORT_NAME, (u32)n->acv, ('A' << 8) | 'C') == 0;	/* AERANEC 01.03 on */
+}
+
+static void delta(const char *what, const SNAP *a)
+{
+	SNAP b;
+	int k = 0;
+	snap(&b);
+	k = snprintf(line, sizeof(line), "   (%s:", what);
+	if (b.es)
+		k += snprintf(line + k, sizeof(line) - k, " frames in %u out %u, overruns %u, rx dropped %u",
+			      (u16)(b.rx - a->rx), (u16)(b.tx - a->tx), (u16)(b.ovr - a->ovr), (u16)(b.rxdrop - a->rxdrop));
+	else if (b.at)
+		k += snprintf(line + k, sizeof(line) - k, " frames in %lu out %lu, overruns %lu",
+			      (unsigned long)(b.fin - a->fin), (unsigned long)(b.fout - a->fout), (unsigned long)(b.lost - a->lost));
+	if (b.gs)
+		k += snprintf(line + k, sizeof(line) - k, ", STinG dropped %ld", b.dropped - a->dropped);
+	if (b.aq)
+		k += snprintf(line + k, sizeof(line) - k, ", the timer took %lu, its queue full %lu",
+			      (unsigned long)(b.aqf - a->aqf), (unsigned long)(b.aqfull - a->aqfull));
+	snprintf(line + k, sizeof(line) - k, ")\r\n");
+	say(line);
+	if (b.ac) {
+		snprintf(line, sizeof(line), "   (the card in it: %lu bad CRC, %lu misaligned, %lu missed; sending, %lu collisions, %lu given up, %lu late)\r\n",
+			 (unsigned long)(b.acv[0] - a->acv[0]), (unsigned long)(b.acv[1] - a->acv[1]), (unsigned long)(b.acv[2] - a->acv[2]),
+			 (unsigned long)(b.acv[3] - a->acv[3]), (unsigned long)(b.acv[4] - a->acv[4]), (unsigned long)(b.acv[5] - a->acv[5]));
+		say(line);
 	}
 }
 
@@ -907,16 +977,53 @@ static void part_tcp_send(void)
 }
 
 /* ---- 6 TCP, the Pi sends */
+static u32 write_kb;	/* WRITEKB=: every that many KB read, that many written to DISK.TMP
+			   beside the program (a program saving what it fetched) */
+static u32 write_most;	/* the longest such write, in 200 Hz ticks */
+static u32 hold_ms;	/* HOLDMS=, with WRITEKB=: in place of the write, every interrupt
+			   held off that long (SR $2700), as a disk driver may while it
+			   moves a sector run: no 200 Hz tick, no STinG, no driver timer */
+
+/* (supervisor) every interrupt off for hold_ms, timed by MFP timer C's count,
+   which runs on meanwhile (192 a 5 ms tick, counting down) */
+static long hold_fn(void)
+{
+	volatile u8 *tcdr = (volatile u8 *)0xfffffa23L;
+	u32 ticks = 0, want = hold_ms / 5;
+	u8 was = *tcdr, now;
+	unsigned short sr;
+	__asm__ volatile ("move.w %%sr,%0\n\tmove.w #0x2700,%%sr" : "=d" (sr));
+	while (ticks < want) {
+		now = *tcdr;
+		if (now > was)		/* came round: a tick */
+			ticks++;
+		was = now;
+	}
+	__asm__ volatile ("move.w %0,%%sr" : : "d" (sr));
+	return 0;
+}
+
+static u32 read_ticks;	/* the rigs: READMS= in NETTEST.INF, a program busy after each read
+			   (writing to a disk) for that long: STinG's window shut meanwhile */
 static void part_tcp_receive(void)
 {
 	int k;
+	unsigned long srcn = 0;
 	say("\r\n5. TCP, the Pi sends, the Falcon reads through STinG and checks (3 s each)\r\n");
-	for (k = 0; k < 2; k++) {
-		u32 t0, tfirst = 0, tlast = 0, got = 0, wrong = 0;
+	drain();
+	if (ask("SRCSTAT", "SRCSTAT")) {
+		unsigned long v[1] = { 0 };
+		nums(answer, v, 1);
+		srcn = v[0];
+	}
+	for (k = 0; k < 5; k++) {
+		u32 t0, tfirst = 0, tlast = 0, got = 0, wrong = 0, stall = 0, wrote_at = 0;
 		int eof = 0;
 		char a[16];
 		short cn;
+		SNAP s0;
 		drain();
+		snap(&s0);
 		cn = tcp_connect(0, "SOURCE 3000\n");
 		if (cn < 0)
 			break;
@@ -932,8 +1039,33 @@ static void part_tcp_receive(void)
 							wrong++;
 					if (!tfirst)
 						tfirst = hz();
+					else if (hz() - tlast > stall)
+						stall = hz() - tlast;
 					tlast = hz();
 					got += (u32)n;
+					if (read_ticks) {
+						u32 tb = hz();
+						while (hz() - tb < read_ticks)
+							;
+					}
+					if (write_kb && got - wrote_at >= write_kb * 1024) {
+						long h = hold_ms ? -1 : Fcreate("DISK.TMP", 0);
+						u32 tw = hz(), left = write_kb * 1024;
+						wrote_at = got;
+						if (hold_ms)
+							Supexec(hold_fn);
+						if (h >= 0) {
+							while (left) {
+								u32 k = left > sizeof(buf) ? sizeof(buf) : left;
+								if (Fwrite((short)h, (long)k, buf) != (long)k)
+									break;
+								left -= k;
+							}
+							Fclose((short)h);
+						}
+						if (hz() - tw > write_most)
+							write_most = hz() - tw;
+					}
 				}
 			} else if (c == E_EOF || (c < 0 && c != E_NODATA)) {
 				eof = c == E_EOF;
@@ -942,9 +1074,39 @@ static void part_tcp_receive(void)
 		}
 		tcp_close(cn);
 		kbs(a, sizeof(a), got, tlast > tfirst ? tlast - tfirst : 1);
-		snprintf(line, sizeof(line), "   run %d: %s KB/s (%lu KB), %lu wrong%s\r\n", k + 1, a, (unsigned long)(got / 1024),
-			 (unsigned long)wrong, eof ? "" : " (no end from the Pi)");
+		snprintf(line, sizeof(line), "   run %d: %s KB/s (%lu KB), %lu wrong, the longest wait %lu ms%s\r\n", k + 1, a,
+			 (unsigned long)(got / 1024), (unsigned long)wrong, (unsigned long)stall * 5, eof ? "" : " (no end from the Pi)");
 		say(line);
+		{	/* the Pi's side (netbench 4): its Linux's count of segments sent again */
+			int tries;
+			for (tries = 0; tries < 10; tries++) {
+				unsigned long v[6] = { 0, 0, 0, 0, 0, 0 };
+				u32 tw = hz();
+				while (hz() - tw < 40)
+					;
+				drain();
+				if (!ask("SRCSTAT", "SRCSTAT"))
+					break;
+				if (nums(answer, v, 6) == 6 && v[0] != srcn) {
+					srcn = v[0];
+					snprintf(line, sizeof(line), "      the Pi: %lu bytes, %lu segments sent again, its longest wait %lu ms, rto %lu ms\r\n",
+						 v[1], v[2], v[3], v[4]);
+					say(line);
+					break;
+				}
+			}
+		}
+		if (write_kb) {
+			if (hold_ms)
+				snprintf(line, sizeof(line), "      every interrupt held off %lu ms every %lu KB\r\n",
+					 (unsigned long)hold_ms, (unsigned long)write_kb);
+			else
+				snprintf(line, sizeof(line), "      writing %lu KB to the disk every %lu KB: the longest write %lu ms\r\n",
+					 (unsigned long)write_kb, (unsigned long)write_kb, (unsigned long)write_most * 5);
+			say(line);
+			write_most = 0;
+		}
+		delta("the driver in it", &s0);
 		if (got && tlast > tfirst) {
 			u32 v = kbs_whole(got, tlast - tfirst);
 			if (v > best_tcp_rx)
@@ -955,7 +1117,7 @@ static void part_tcp_receive(void)
 }
 
 /* ---- NETTEST.INF */
-static char inf_fal[16], inf_pi[16], inf_portip[16];
+static char inf_fal[16], inf_pi[16], inf_portip[16], inf_readms[16];
 static int rig;
 
 static void inf_val(const char *b, const char *key, char *v)
@@ -983,6 +1145,16 @@ static void inf_read(void)
 	inf_val(b, "FALCON=", inf_fal);
 	inf_val(b, "PI=", inf_pi);
 	inf_val(b, "PORTIP=", inf_portip);
+	inf_val(b, "READMS=", inf_readms);
+	read_ticks = (u32)atoi(inf_readms) / 5;
+	{
+		char w[16] = "";
+		inf_val(b, "WRITEKB=", w);
+		write_kb = (u32)atoi(w);
+		w[0] = 0;
+		inf_val(b, "HOLDMS=", w);
+		hold_ms = (u32)atoi(w);
+	}
 	rig = strstr(b, "RIG=1") != NULL;
 	nf_on = strstr(b, "NATFEATS=1") != NULL;
 }
@@ -1028,7 +1200,7 @@ static void ask_line(const char *prompt, char *v, int max)
 static void key_wait(void)
 {
 	if (rig) {
-		say("NETTEST3 done\r\n");
+		say("NETTEST4 done\r\n");
 		for (;;)
 			;
 	}
@@ -1054,9 +1226,9 @@ int main(void)
 		if (parse_ip(t, &pi_ip))
 			strcpy(inf_pi, t);
 	}
-	say("NETTEST 3: the network through STinG and its driver\r\n");
+	say("NETTEST 4: the network through STinG and its driver\r\n");
 	if (!d || memcmp(d->magic, "STiKmagic", 10)) {
-		say("STinG isn't loaded. Boot with STinG and the port to the Pi on, then run NETTEST3 again.\r\n");
+		say("STinG isn't loaded. Boot with STinG and the port to the Pi on, then run NETTEST4 again.\r\n");
 		key_wait();
 		return 1;
 	}
@@ -1095,6 +1267,14 @@ int main(void)
 	mem0 = kr_free_total();
 	snprintf(line, sizeof(line), "   STinG's memory: %ld KB free\r\n", mem0 / 1024);
 	say(line);
+	{	/* the card's ring, as AERANEC 01.03 found the card's memory */
+		u32 ac[7] = { 0, 0, 0, 0, 0, 0, 0 };
+		if (cntrl(PORT_NAME, (u32)ac, ('A' << 8) | 'C') == 0 && ac[6] > 0x47) {
+			snprintf(line, sizeof(line), "   AERANEC: the card's receive ring %lu pages (%lu full frames)\r\n",
+				 (unsigned long)(ac[6] - 0x47), (unsigned long)((ac[6] - 0x47 - 1) / 6));
+			say(line);
+		}
+	}
 	log_flush();
 	part_ping();
 	log_flush();
@@ -1108,11 +1288,22 @@ int main(void)
 		const char *by = pi_port && pi_port->driver && sane(pi_port->driver) ? str(pi_port->driver->author) : "?";
 		snprintf(line, sizeof(line), "   the Pi: %s\r\n", answer);
 		say(line);
-		part_send();
-		part_echo();
-		part_tcp_send();
-		part_tcp_receive();
-		part_receive();		/* last: past what it can take, a driver may stop */
+		{
+			SNAP s0;
+			snap(&s0);
+			part_send();
+			delta("the driver in it", &s0);
+			snap(&s0);
+			part_echo();
+			delta("the driver in it", &s0);
+			snap(&s0);
+			part_tcp_send();
+			delta("the driver in it", &s0);
+			part_tcp_receive();	/* each run's own */
+			snap(&s0);
+			part_receive();		/* last: past what it can take, a driver may stop */
+			delta("the driver in it", &s0);
+		}
 		drain();
 		say(ask("HELLO", "HELLO") ? "   after it, the Pi still answers\r\n"
 			: "   after it, the Pi no longer answers: the driver stopped receiving or sending\r\n");
@@ -1124,7 +1315,7 @@ int main(void)
 			 drv, ver, by, (unsigned long)best_rx, (unsigned long)best_tcp_tx, (unsigned long)best_tcp_rx);
 		say(line);
 	} else
-		say("\r\nThe Pi's netbench.py doesn't answer on port 8799: start it on the Pi, then run NETTEST3 again.\r\n");
+		say("\r\nThe Pi's netbench.py doesn't answer on port 8799: start it on the Pi, then run NETTEST4 again.\r\n");
 	if (uc >= 0) {
 		drain();
 		udp_close(uc);

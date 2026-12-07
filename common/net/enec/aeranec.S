@@ -80,7 +80,8 @@ ISR_RST	= 0x80
 TX_BIG	= 0x40
 TX_SMALL = 0x46
 RX_START = 0x47
-RX_STOP	= 0x60
+RX_STOP	= 0x60			| the ring's end on 8 KB; $80 where the card has 16 KB
+				| (ring_probe: rx_stop, 01.03)
 
 SEND_TICKS = 2			| a poll sends until it has had 10 ms
 RECV_TICKS = 4			| and empties the ring for up to 20 ms
@@ -446,10 +447,13 @@ card_open:
 	putc	R_RBCR1, 0
 	putc	R_RCR, 0x20
 	putc	R_TCR, 0x02
+	bsr	ring_probe
+	putc	R_CR, CR_NODMA+CR_STOP
 	putc	R_TPSR, TX_BIG
 	putc	R_PSTART, RX_START
 	putc	R_BNRY, RX_START
-	putc	R_PSTOP, RX_STOP
+	move.b	rx_stop,%d1
+	putd	R_PSTOP, %d1
 	putc	R_ISR, 0xff
 	putc	R_IMR, 0
 	putc	R_CR, CR_NODMA+CR_PAGE1+CR_STOP
@@ -519,35 +523,42 @@ my_cntrl:
 	move.b	(%a0)+,(%a1)+
 	move.b	(%a0)+,(%a1)+
 	move.b	(%a0)+,(%a1)+
-	bra.s	cn_ok
+	bra	cn_ok
 1:	cmp.w	#0x4551,%d1		| 'EQ' the hardware we can be
 	bne.s	2f
 	move.l	#supp_hw,(%a1)
-	bra.s	cn_ok
+	bra	cn_ok
 2:	cmp.w	#0x4554,%d1		| 'ET' set the type
 	bne.s	3f
 	move.w	10(%sp),%d0
 	and.w	#7,%d0
 	move.w	%d0,hw_type
-	bra.s	cn_ok
+	bra	cn_ok
 3:	cmp.w	#0x4555,%d1		| 'EU' get it
 	bne.s	4f
 	move.w	hw_type,(%a1)
-	bra.s	cn_ok
+	bra	cn_ok
 4:	cmp.w	#0x4553,%d1		| 'ES' the statistics (ENEC's table)
 	bne.s	5f
 	move.l	#stats,(%a1)
-	bra.s	cn_ok
+	bra	cn_ok
 5:	cmp.w	#0x4541,%d1		| 'EA' the ARP cache (ENEC's table)
 	bne.s	6f
 	move.l	#arp_n,(%a1)
-	bra.s	cn_ok
+	bra	cn_ok
 6:	cmp.w	#0x4151,%d1		| 'AQ' the queue: frames the timer took,
 	bne.s	8f			| times it was full (AERANEC 01.02 on)
 	move.l	aq_timer,(%a1)+
 	move.l	aq_full,(%a1)
-	bra.s	cn_ok
-8:	cmp.w	#0x4154,%d1		| 'AT' our own times (AERANEC only)
+	bra	cn_ok
+8:	cmp.w	#0x4143,%d1		| 'AC' the card's tallies and the transmit's
+	bne.s	9f			| collisions (AERANEC 01.03 on): six longs
+	lea	ac_block,%a0
+	moveq	#AC_LONGS-1,%d0
+7:	move.l	(%a0)+,(%a1)+
+	dbra	%d0,7b
+	bra	cn_ok
+9:	cmp.w	#0x4154,%d1		| 'AT' our own times (AERANEC only)
 	bne	cn_fnavail
 	lea	at_block,%a0
 	moveq	#AT_LONGS-1,%d0
@@ -576,7 +587,8 @@ cn_fnavail:
 | (card_busy), after its record; q_get by the poll alone, after the record
 | is used: the queue needs no lock of its own.
 RXQ_SIZE = 16384
-TC_FAST	= 4			| frames a timer tick takes (a 68020 or better)
+TC_FAST	= 6			| frames a timer tick takes (a 68020 or better):
+				| the ring's four, and two a missed tick left
 
 | (d3 the record's size, even) d0 1 with a0 the record's place and q_new
 | the queue's end after it, else d0 0; d1, d2 changed
@@ -640,7 +652,7 @@ drain:
 	bne	dr_bad
 	cmp.b	#RX_START,%d4
 	bcs	dr_bad
-	cmp.b	#RX_STOP,%d4
+	cmp.b	rx_stop,%d4
 	bcc	dr_bad
 	cmp.w	#64,%d5
 	bcs	dr_bad
@@ -688,7 +700,8 @@ drain:
 	subq.b	#1,%d1
 	cmp.b	#RX_START,%d1
 	bcc.s	3f
-	moveq	#RX_STOP-1,%d1
+	move.b	rx_stop,%d1
+	subq.b	#1,%d1
 3:	putd	R_BNRY, %d1
 	tst.b	ovw_on			| an overrun's recovery: on a 68020 or better
 	beq	drain			| one frame taken is enough (the datasheet's
@@ -712,7 +725,8 @@ dr_bad:					| the ring's pointers lost: start it again
 	subq.b	#1,%d1
 	cmp.b	#RX_START,%d1
 	bcc.s	1f
-	moveq	#RX_STOP-1,%d1
+	move.b	rx_stop,%d1
+	subq.b	#1,%d1
 1:	putd	R_BNRY, %d1
 	rts
 
@@ -801,6 +815,7 @@ rx_next:
 	tst.w	drain_left		| one taken: on
 	beq.s	rx_next
 rx_done:
+	bsr	tallies
 	tst.b	ovw_on
 	beq.s	9f
 	bsr	ovw_end
@@ -1165,7 +1180,7 @@ rx_next68:
 	bne	rx_bad68
 	cmp.b	#RX_START,%d4
 	bcs	rx_bad68
-	cmp.b	#RX_STOP,%d4
+	cmp.b	rx_stop,%d4
 	bcc	rx_bad68
 	cmp.w	#64,%d5
 	bcs	rx_bad68
@@ -1203,7 +1218,8 @@ rx_next68:
 	subq.b	#1,%d1
 	cmp.b	#RX_START,%d1
 	bcc.s	3f
-	moveq	#RX_STOP-1,%d1
+	move.b	rx_stop,%d1
+	subq.b	#1,%d1
 3:	putd	R_BNRY, %d1
 	tst.b	ovw_on			| an overrun's recovery: on a 68020 or better
 	beq	rx_next68			| one frame taken is enough (the datasheet's
@@ -1222,9 +1238,11 @@ rx_bad68:					| the ring's pointers lost: start it again
 	subq.b	#1,%d1
 	cmp.b	#RX_START,%d1
 	bcc.s	1f
-	moveq	#RX_STOP-1,%d1
+	move.b	rx_stop,%d1
+	subq.b	#1,%d1
 1:	putd	R_BNRY, %d1
 rx_done68:
+	bsr	tallies
 	tst.b	ovw_on
 	beq.s	9f
 	bsr	ovw_end
@@ -1481,7 +1499,11 @@ my_send:
 	bsr	tx_arp
 	sf	arp_due
 tx_next:
-	tst.w	P_ACTIVE(%a6)
+	tst.b	cpu_fast		| frames come in while STinG sends (its ACKs,
+	beq.s	0f			| a window's updates): the card emptied into
+	move.w	#TC_FAST,drain_left	| the queue between them, as the timer would,
+	bsr	drain			| whose ticks miss while the lock is ours
+0:	tst.w	P_ACTIVE(%a6)
 	beq	tx_done
 	move.l	P_SEND(%a6),%d0
 	beq	tx_done
@@ -1578,6 +1600,93 @@ tx_quit:
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
 	rts
 
+| the card's own tallies (page 0, cleared when read): frames it threw away
+| with a bad CRC or alignment, and missed for want of room ('AC', 01.03)
+tallies:
+	moveq	#0,%d0
+	getr	0x0d, %d0		| CNTR0: frame alignment
+	add.l	%d0,ac_align
+	getr	0x0e, %d0		| CNTR1: CRC
+	add.l	%d0,ac_crc
+	getr	0x0f, %d0		| CNTR2: missed
+	add.l	%d0,ac_missed
+	rts
+
+| (supervisor, the card stopped, in loopback and monitor, its registers in
+| a2-a5) how much memory the card has. A NetUSBee or EtherNEC in 8-bit mode
+| answers at $40-$5F (8 KB: a ring of four full frames); a card with 16 KB
+| holds its own bytes at $60-$7F too, while $40-$5F keep theirs (not the
+| same memory seen twice), and its ring then reaches $80: nine frames
+ring_probe:
+	move.b	#RX_STOP,rx_stop
+	moveq	#0x40,%d2
+	bsr	pg_write
+	moveq	#0x5f,%d2
+	bsr	pg_write
+	moveq	#0x60,%d2
+	bsr	pg_write
+	moveq	#0x7f,%d2
+	bsr	pg_write
+	moveq	#0x40,%d2
+	bsr	pg_check
+	bne.s	9f
+	moveq	#0x5f,%d2
+	bsr	pg_check
+	bne.s	9f
+	moveq	#0x60,%d2
+	bsr	pg_check
+	bne.s	9f
+	moveq	#0x7f,%d2
+	bsr	pg_check
+	bne.s	9f
+	move.b	#0x80,rx_stop
+9:	rts
+
+| page d2's first 32 bytes: a pattern of its own (d2 * 3, then 7 more each)
+pg_write:
+	moveq	#32,%d5
+	bsr	dma_out
+	moveq	#31,%d6
+	move.b	%d2,%d3
+	add.b	%d2,%d3
+	add.b	%d2,%d3
+	lea	WR+R_DATA*512,%a3
+1:	moveq	#0,%d1
+	move.b	%d3,%d1
+	add.w	%d1,%d1
+	tst.b	(%a3,%d1.w)
+	addq.b	#7,%d3
+	dbra	%d6,1b
+	move.w	#2000,%d1		| the last byte in
+2:	getr	R_ISR, %d0
+	btst	#6,%d0
+	dbne	%d1,2b
+	putc	R_ISR, ISR_RDC
+	rts
+
+| Z set if page d2 holds pg_write's pattern
+pg_check:
+	putc	R_RBCR0, 32
+	putc	R_RBCR1, 0
+	putc	R_RSAR0, 0
+	putd	R_RSAR1, %d2
+	putc	R_CR, CR_RREAD+CR_START
+	moveq	#31,%d6
+	move.b	%d2,%d3
+	add.b	%d2,%d3
+	add.b	%d2,%d3
+	moveq	#0,%d4
+1:	move.b	(%a2),%d0
+	cmp.b	%d3,%d0
+	beq.s	2f
+	moveq	#1,%d4
+2:	addq.b	#7,%d3
+	dbra	%d6,1b
+	putc	R_CR, CR_NODMA+CR_START
+	putc	R_ISR, ISR_RDC
+	tst.w	%d4
+	rts
+
 | the transmitter free (it is quick: 1.2 ms for the longest frame)
 tx_wait:
 	tst.b	tx_busy
@@ -1590,6 +1699,18 @@ tx_wait:
 	neg.w	%d1
 	ext.l	%d1
 	add.l	%d1,at_tx_spins
+	getr	R_TPSR, %d0		| TSR: the frame's collisions ('AC', 01.03)
+	moveq	#0,%d1
+	getr	0x05, %d1		| NCR: how many
+	and.w	#15,%d1
+	add.l	%d1,ac_coll
+	btst	#3,%d0			| aborted, too many
+	beq.s	3f
+	addq.l	#1,ac_abort
+3:	btst	#7,%d0			| out of the window: a duplex mismatch's mark
+	beq.s	4f
+	addq.l	#1,ac_owc
+4:
 	putc	R_ISR, ISR_PTX+ISR_TXE
 	sf	tx_busy
 2:	rts
@@ -1741,7 +1862,7 @@ msg_run:	.asciz	"AERANEC.STX: a STinG module, loaded by STinG.\r\n"
 msg_card:	.asciz	"AERANEC.STX: no EtherNEC or NetUSBee answers on the cartridge port.\r\n"
 msg_sting:	.asciz	"AERANEC.STX: STinG not found.\r\n"
 s_name:		.asciz	"EtherNet"
-s_version:	.asciz	"01.02"
+s_version:	.asciz	"01.03"
 s_author:	.asciz	"AERA | Erez Yaary"
 s_none:		.asciz	"No selection"
 s_ne2000:	.asciz	"NE2000"
@@ -1835,6 +1956,16 @@ at_tx_spins:	.space	4		| turns spent waiting for the transmitter
 AT_LONGS = 10
 aq_timer:	.space	4		| frames the timer took off the card
 aq_full:	.space	4		| times the queue had no room
+ac_block:				| 'AC': the card's tallies, the transmit's
+ac_crc:		.space	4
+ac_align:	.space	4
+ac_missed:	.space	4
+ac_coll:	.space	4		| collisions, counted by the card
+ac_abort:	.space	4		| frames given up after 16
+ac_owc:		.space	4		| collisions out of the window
+ac_ring:	.space	3		| the ring's pages, in its last byte
+rx_stop:	.space	1		| the ring's end (ring_probe)
+AC_LONGS = 7
 q_put:		.space	2
 q_get:		.space	2
 q_new:		.space	2
