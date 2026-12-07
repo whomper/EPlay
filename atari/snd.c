@@ -791,7 +791,10 @@ int snd_take(void)
 		return 0;
 	locked = 1;
 	Supexec(keep_regs);
-	if (!ext_measured) {		/* (another program had it at the start) */
+	if (!ext_measured && snd_ext_use) {
+		/* (another program had it at the start; not with snd_ext_use 0:
+		   the 220 ms of the measure, Timer A counting, spared at a
+		   program's start, EVideo's 125 ms grown to 430 on a Falcon) */
 		Supexec(read_gpio);
 		snd_ext_rate = snd_ext_measure();
 		ext_measured = 1;

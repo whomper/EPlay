@@ -30,6 +30,8 @@
 #include "maccess.h"
 #include "memory.h"
 #include "enec.h"
+#include "cycles.h"
+#include "newcpu.h"
 
 static uint8_t mem[0x10000];
 static uint8_t cr = 0x21, isr, pstart = 0x46, pstop = 0x60, bnry = 0x46, tpsr, rcr, tcr, dcr, imr,
@@ -39,7 +41,12 @@ static double tx_until;
 static int sock = -1;
 static struct sockaddr_in them;
 static const uint8_t mac[6] = { 0x00, 0x00, 0xe8, 0x12, 0x34, 0x56 };
-static unsigned long n_rx, n_tx, n_over;
+static unsigned long n_rx, n_tx, n_over, n_loop;
+/* the echo's times (HATARI_ENEC_DEBUG): an echo frame in to the next one
+   out (the Atari's turnaround), a remote write's start to its TXP */
+static double e_in, e_turn, e_wstart, e_write, e_read, e_wait, e_reply;
+static int e_n;
+static void etrace(const char *what);
 void enec_report(void);
 
 bool enec_on(void)
@@ -83,6 +90,17 @@ static void wire(void)
 	fprintf(stderr, "enec: the card on the cartridge port, its wire udp %d -> %d\n", a, b);
 }
 
+/* up to 8 printable letters of a datagram's start (a trace line) */
+static const char *word8(const uint8_t *p)
+{
+	static char w[9];
+	int i;
+	for (i = 0; i < 8 && p[i] >= 0x20 && p[i] < 0x7f; i++)
+		w[i] = (char)p[i];
+	w[i] = 0;
+	return w;
+}
+
 static int pages_free(void)
 {
 	int n = pstop - pstart, used = curr - bnry - 1;
@@ -110,6 +128,10 @@ static void take(void)
 	if (cr & 1)
 		return;
 	while ((n = recv(sock, f, sizeof(f), 0)) > 0) {
+		if (tcr & 0x06) {	/* in loopback the wire's frames don't come in (an overrun's recovery) */
+			n_loop++;
+			continue;
+		}
 		int len = (int)n, need, p, next, i;
 		uint16_t a;
 		uint8_t hdr[4];
@@ -122,6 +144,14 @@ static void take(void)
 			continue;
 		}
 		need = (len + 8 + 255) / 256;	/* the header, the frame, its CRC */
+		if (getenv("HATARI_ENEC_DEBUG") && f[12] == 0x08 && f[13] == 0x06)
+			fprintf(stderr, "enec: %.3f ARP %s in for %d.%d.%d.%d, ring free %d of %d%s\n", now(),
+				f[21] == 1 ? "question" : "answer", f[38], f[39], f[40], f[41], pages_free(),
+				pstop - pstart, need > pages_free() ? ": LOST" : "");
+		if (getenv("HATARI_ENEC_DEBUG") && n > 47 && f[12] == 0x08 && f[13] == 0x00 && f[23] == 17 &&
+		    n < 120)
+			fprintf(stderr, "enec: %.3f UDP in \"%s\", ring free %d%s\n", now(), word8(f + 42),
+				pages_free(), need > pages_free() ? ": LOST" : "");
 		if (need > pages_free()) {
 			isr |= 0x10;
 			n_over++;
@@ -141,6 +171,10 @@ static void take(void)
 			a++;
 			if (a >= (pstop << 8))
 				a = (uint16_t)(pstart << 8);
+		}
+		if (n > 1000 && f[42] == 'E') {
+			e_in = now();
+			etrace("in");
 		}
 		curr = (uint8_t)next;
 		isr |= 0x01;
@@ -221,10 +255,51 @@ static void wr(int reg, uint8_t v)
 	}
 	if (reg == 0) {
 		int busy = cr & 0x04;
+		if ((v & 0x18) == 0x10 && rbcr > 1000)	/* a big remote write begins */
+		{	e_wstart = now();
+			etrace("write"); }
+		if ((v & 0x18) == 0x08 && rbcr > 1000 && e_in > 0 && e_read == 0)	/* the echo frame read */
+		{	e_read = now();
+			etrace("read"); }
 		cr = (uint8_t)((v & ~0x04) | busy);
+		/* ISR's RST: set as the chip stops, cleared by a start (the DP8390's
+		   datasheet; an overrun's recovery waits for it) */
+		if (v & 0x01)
+			isr |= 0x80;
+		else if (v & 0x02)
+			isr &= (uint8_t)~0x80;
+		if ((v & 0x04) && getenv("HATARI_ENEC_TXLOG"))
+			fprintf(stderr, "enec: TXP %s: page %02x, %d bytes, cr was %02x\n", busy ? "IGNORED, busy" : "taken",
+				tpsr, tbcr, cr);
 		if ((v & 0x04) && (v & 0x02) && !busy) {
 			int len = tbcr < 60 ? 60 : tbcr;
 			sendto(sock, mem + (tpsr << 8), tbcr, 0, (struct sockaddr *)&them, sizeof(them));
+			etrace(tbcr > 1000 ? "txp big" : "txp small");
+			if (getenv("HATARI_ENEC_DEBUG") && tbcr > 1000 && mem[(tpsr << 8) + 42] == 'E' && e_in > 0) {
+				double t = now();
+				e_turn += t - e_in;
+				e_write += t - e_wstart;
+				if (e_read > 0) {
+					e_wait += e_read - e_in;
+					e_reply += e_wstart - e_read;
+				}
+				e_in = 0;
+				e_read = 0;
+				if (++e_n == 32) {
+					fprintf(stderr, "enec: echo: turnaround %.2f ms (in to read %.2f, read to reply %.2f), the frame's writing %.2f ms (32 echoes)\n",
+						e_turn * 1000 / e_n, e_wait * 1000 / e_n, e_reply * 1000 / e_n, e_write * 1000 / e_n);
+					e_n = 0;
+					e_turn = e_write = e_wait = e_reply = 0;
+				}
+			}
+			{
+				const uint8_t *o = mem + (tpsr << 8);
+				if (getenv("HATARI_ENEC_DEBUG") && tbcr > 47 && o[12] == 0x08 && o[13] == 0x00 && o[23] == 17 &&
+				    tbcr < 120)
+					fprintf(stderr, "enec: %.3f UDP out \"%s\" (page %02x)\n", now(), word8(o + 42), tpsr);
+			}
+			if (getenv("HATARI_ENEC_DEBUG") && mem[(tpsr << 8) + 12] == 0x08 && mem[(tpsr << 8) + 13] == 0x06)
+				fprintf(stderr, "enec: %.3f ARP %s out\n", now(), mem[(tpsr << 8) + 21] == 1 ? "question" : "answer");
 			tx_until = now() + (len + 24) * 8 / 10e6;
 			cr |= 0x04;
 			n_tx++;
@@ -260,8 +335,43 @@ static void wr(int reg, uint8_t v)
 }
 
 /* one bus cycle: a read in $FA0000-$FAFFFF reads, in $FB0000-$FBFFFF writes */
+/* HATARI_ENEC_TRACE: the echo's events in the emulated machine's time (8 MHz
+   cycles as ms): each burst of card accesses (a poll), the echo frame read,
+   its reply's write and TXP; a few hundred lines from the echo's start */
+static int tr_n = -1;
+static void etrace(const char *what)
+{
+	if (tr_n < 0)
+		tr_n = getenv("HATARI_ENEC_TRACE") ? 0 : 100000;
+	if (tr_n >= 400 || (e_in == 0 && tr_n == 0 && strcmp(what, "in") != 0))
+		return;
+	tr_n++;
+	fprintf(stderr, "enec: t %.3f %s\n", CyclesGlobalClockCounter / 8000.0, what);
+}
+
 static uint8_t cycle(uaecptr addr)
 {
+	if (getenv("HATARI_ENEC_TXLOG")) {
+		/* once a second: how often the card was touched, from where, the last register */
+		static double next;
+		static unsigned long n;
+		n++;
+		if (now() >= next) {
+			fprintf(stderr, "enec: %lu accesses, the last from pc %08x, register %02x\n", n,
+				(unsigned)m68k_getpc(), (unsigned)((addr >> 9) & 0x1f));
+			n = 0;
+			next = now() + 1;
+		}
+	}
+	{
+		static Uint64 last;
+		if (CyclesGlobalClockCounter - last > 4000) {
+			char b[40];
+			snprintf(b, sizeof(b), "poll (the last ended %.3f)", last / 8000.0);
+			etrace(b);
+		}
+		last = CyclesGlobalClockCounter;
+	}
 	uint32_t off = addr & 0x1ffff;
 	int reg = (int)(off >> 9) & 0x1f;
 	if (off < 0x10000)
@@ -312,5 +422,6 @@ addrbank enec_bank = {
 void enec_report(void)
 {
 	if (sock >= 0)
-		fprintf(stderr, "enec: %lu frames sent, %lu taken in, %lu lost to a full ring\n", n_tx, n_rx, n_over);
+		fprintf(stderr, "enec: %lu frames sent, %lu taken in, %lu lost to a full ring, %lu while in loopback\n",
+			n_tx, n_rx, n_over, n_loop);
 }

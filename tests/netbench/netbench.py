@@ -36,6 +36,7 @@ class Bench:
         self.echo = False
         self.tcp_last = (0, 1)    # the last TCP SINK: bytes, ms
         self.tcp_sinks = 0        # TCP SINKs ended
+        self.source_end = -10.0   # when the last SOURCE ended
 
     def handle(self, data, addr):
         """one datagram from the Atari; a SOURCE runs to its end here"""
@@ -48,7 +49,10 @@ class Bench:
             s[1] += 1
             s[3] = now
             return
-        if data[:1] == b"E" and self.echo:
+        # an echo's data is long; ECHOEND (and an ECHO) are commands, never
+        # sent back (netbench 3 up to d8247f8f echoed ECHOEND too, so the
+        # echo never ended and the next ECHO came back as data)
+        if data[:1] == b"E" and self.echo and len(data) > 32:
             self.send(data, addr)
             return
         cmd = data.decode("ascii", "replace").split()
@@ -70,6 +74,11 @@ class Bench:
                          % (s[1], s[0], ms, s[0] / 1024 / (ms / 1000)))
             self.sink = None
         elif cmd[0] == "SOURCE" and len(cmd) == 4:
+            # a SOURCE asked again while one ran (its SOURCING lost in the
+            # flood) waited in the socket: not a second flood
+            if time.monotonic() - self.source_end < 0.25:
+                self.log("SOURCE asked again during the last one: not run")
+                return
             self.source(addr, int(cmd[1]), int(cmd[2]), int(cmd[3]))
         elif cmd[0] == "ECHO":
             self.echo = True
@@ -146,10 +155,12 @@ class Bench:
                 sent += 1
             time.sleep(0.0005)
         took = int((time.monotonic() - t0) * 1000)
-        time.sleep(0.2)
-        for _ in range(3):
+        # the count, again over a second: a slow Atari is still reading the
+        # flood, and a full ring loses what comes meanwhile
+        for _ in range(6):
+            time.sleep(0.2)
             self.send(b"SOURCEEND %d %d" % (sent, took), addr)
-            time.sleep(0.05)
+        self.source_end = time.monotonic()
         self.log("sent %d datagrams of %d bytes at %d KB/s asked" % (sent, size, kbs))
 
 

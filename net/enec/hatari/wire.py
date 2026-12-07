@@ -30,6 +30,7 @@ PI = "192.168.77.10"
 HATARI_PORT, OUR_PORT = 47011, 47012
 
 stats = {"to_atari": 0, "from_atari": 0, "dropped": 0, "resent_by_atari": 0, "resent_to_atari": 0,
+         "out_of_order": 0,
          "ping": ""}
 
 
@@ -48,9 +49,12 @@ def tap_up():
 
 
 class Resent:
-    """TCP data sent again: a segment ending at or before the furthest seen"""
+    """TCP data sent again: a segment ending at or before the furthest seen.
+    One whose bytes weren't all seen before came out of order (counted in
+    stats' out_of_order), not again"""
     def __init__(self):
         self.top = {}
+        self.seen = {}
 
     def see(self, f):
         if len(f) < 54 or f[12:14] != b"\x08\x00" or f[23] != 6:
@@ -67,8 +71,16 @@ class Resent:
         seq = struct.unpack("!I", tcp[4:8])[0]
         end = (seq + n) & 0xffffffff
         top = self.top.get(key)
+        seen = self.seen.setdefault(key, set())
+        if len(seen) > 20000:
+            seen.clear()
         if top is not None and ((top - end) & 0xffffffff) < 0x80000000:
-            return 1
+            if (seq, end) in seen:
+                return 1
+            seen.add((seq, end))
+            stats["out_of_order"] += 1
+            return 0
+        seen.add((seq, end))
         self.top[key] = end
         return 0
 

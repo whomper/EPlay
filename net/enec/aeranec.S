@@ -252,6 +252,8 @@ probe:
 	bne.s	1b
 	cmp.l	#30,%d1
 	seq	cpu030
+	cmp.l	#20,%d1
+	scc	cpu_fast		| a 68020 or better
 	bra.s	1b
 4:	move.l	0x8,old_buserr		| no card on the bus: a bus error, not bombs
 	move.l	#probe_buserr,0x8
@@ -547,9 +549,12 @@ my_receive:
 	beq	rx_quit
 	tst.b	card_up
 	beq	rx_quit
-	bsr	now
-	move.l	%d0,t_enter
 	addq.l	#1,at_rx_calls
+	tst.b	cpu_fast		| the times (NETTEST's 'AT') on a 68020 or
+	beq.s	1f			| better: on an ST the poll's time is the
+	bsr	now			| program's, every bit of it
+	move.l	%d0,t_enter
+1:
 	bsr	card_regs
 	bsr	cache_off
 	move.l	HZ200,d_start
@@ -581,6 +586,11 @@ rx_next:
 	swap	%d4			| d4.b = next, d4 hi = status
 	putc	R_CR, CR_NODMA+CR_START
 	putc	R_ISR, ISR_RDC
+	move.w	%d4,%d0			| the status: received whole, nothing else
+	lsr.w	#8,%d0			| (a multicast and the deferral aside)
+	and.b	#0x5f,%d0
+	cmp.b	#0x01,%d0
+	bne	rx_bad
 	cmp.b	#RX_START,%d4
 	bcs	rx_bad
 	cmp.b	#RX_STOP,%d4
@@ -623,6 +633,11 @@ rx_next:
 	bcc.s	3f
 	moveq	#RX_STOP-1,%d1
 3:	putd	R_BNRY, %d1
+	tst.b	ovw_on			| an overrun's recovery: on a 68020 or better
+	beq	rx_next			| one frame taken is enough (the datasheet's
+	tst.b	cpu_fast		| step 6), and the card takes frames again
+	beq	rx_next			| while the rest are read; a 68000 reads the
+	bsr	ovw_end			| ring empty first (it would only fill again)
 	bra	rx_next
 
 rx_bad:					| the ring's pointers lost: start it again
@@ -638,11 +653,16 @@ rx_bad:					| the ring's pointers lost: start it again
 	moveq	#RX_STOP-1,%d1
 1:	putd	R_BNRY, %d1
 rx_done:
-	getr	R_ISR, %d0		| the receive bits acknowledged
+	tst.b	ovw_on
+	beq.s	9f
+	bsr	ovw_end
+9:	getr	R_ISR, %d0		| the receive bits acknowledged
 	and.b	#ISR_PRX+ISR_RXE,%d0
 	beq.s	1f
 	putd	R_ISR, %d0
 1:	bsr	cache_on
+	tst.b	cpu_fast
+	beq.s	rx_quit
 	bsr	now
 	sub.l	t_enter,%d0
 	add.l	%d0,at_rx_time
@@ -650,41 +670,47 @@ rx_quit:
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
 	rts
 
-| an overrun: the DP8390's way out (stop, loopback, the ring emptied)
+| an overrun: the DP8390's way out (National's datasheet and AN-874): stop,
+| RBCR cleared, 2 ms, loopback, start; then the ring is read as always
+| (rx_next) and ovw_end clears OVW, leaves loopback and sends again a frame
+| the stop cut off: on a 68020 or better once the first frame is out of the
+| ring, on a 68000 once it is empty (or at the poll's end). Nothing that
+| was in the ring is thrown away.
 overrun:
 	addq.w	#1,st_rx_over_errors
 	addq.l	#1,at_lost
 	getr	R_CR, %d3		| was a frame going out?
 	putc	R_CR, CR_NODMA+CR_STOP
-	move.w	#2000,%d1
-1:	getr	R_ISR, %d0
-	btst	#7,%d0
-	dbne	%d1,1b
+	bsr	now			| a whole transmit's time and more, 2 ms: National's
+	move.l	%d0,%d4			| later datasheets call RST no sure sign
+1:	bsr	now
+	sub.l	%d4,%d0
+	cmp.l	#77,%d0
+	bcs.s	1b
 	putc	R_RBCR0, 0
 	putc	R_RBCR1, 0
-	moveq	#0,%d2
+	sf	ovw_resend
 	btst	#2,%d3
 	beq.s	2f
 	getr	R_ISR, %d0
 	and.b	#ISR_PTX+ISR_TXE,%d0
-	seq	%d2			| it was, and didn't finish: again after
+	seq	ovw_resend		| it was, and didn't finish: again after
 2:	putc	R_TCR, 0x02
 	putc	R_CR, CR_NODMA+CR_START
-	putc	R_CR, CR_NODMA+CR_PAGE1+CR_START
-	getr	R_CURR, %d1
-	putc	R_CR, CR_NODMA+CR_START
-	move.b	%d1,next_pkt
-	subq.b	#1,%d1
-	cmp.b	#RX_START,%d1
-	bcc.s	3f
-	moveq	#RX_STOP-1,%d1
-3:	putd	R_BNRY, %d1
+	st	ovw_on
+	rts
+
+| the overrun's end, once the ring is read (or the poll's time is up: the
+| frames still in it are the next poll's, now that OVW is cleared)
+ovw_end:
 	putc	R_ISR, ISR_OVW
 	putc	R_TCR, 0x00
-	tst.b	%d2
-	beq.s	4f
+	sf	ovw_on
+	tst.b	ovw_resend
+	beq.s	1f
+	sf	ovw_resend
 	putc	R_CR, CR_NODMA+CR_TXP+CR_START
-4:	rts
+1:	rts
 
 | an IP datagram, d6 bytes of it on the card: into an IP_DGRAM on the
 | receive queue (ENEC's checks)
@@ -710,6 +736,7 @@ rx_ip:
 	clr.l	G_OPTIONS(%a6)
 	clr.l	G_DATA(%a6)
 	clr.l	G_NEXT(%a6)
+	sf	ri_short
 	move.w	G_LENGTH(%a6),%d0
 	cmp.w	%d6,%d0
 	bhi	ri_free			| longer than the frame
@@ -729,6 +756,7 @@ rx_ip:
 	move.l	%d1,-(%sp)
 	bsr	krmalloc
 	tst.l	%d0
+	seq	ri_short
 	beq	ri_free
 	move.l	%d0,G_OPTIONS(%a6)
 	move.l	%d0,%a0
@@ -754,6 +782,7 @@ rx_ip:
 3:	move.l	%d0,-(%sp)
 	bsr	krmalloc
 	tst.l	%d0
+	seq	ri_short
 	beq	ri_free
 	move.l	%d0,G_DATA(%a6)
 	move.l	%d0,%a0
@@ -785,6 +814,8 @@ ri_free:
 	bsr	krfree
 2:	move.l	%a6,-(%sp)
 	bsr	krfree
+	tst.b	ri_short		| no memory for its parts: a drop, not a length
+	bne.s	ri_nomem
 	addq.w	#1,st_rx_length_errors
 ri_nomem:
 	lea	my_port,%a6
@@ -944,10 +975,16 @@ my_send:
 	bne	tx_quit
 	tst.b	card_up
 	beq	tx_quit
+	addq.l	#1,at_tx_calls
+	tst.b	arp_due			| nothing to send: back at once (on an ST
+	bne.s	1f			| the poll's every cycle is the program's,
+	tst.l	P_SEND(%a6)		| whose answer may make this very poll)
+	beq	tx_quit
+1:	tst.b	cpu_fast
+	beq.s	2f
 	bsr	now
 	move.l	%d0,t_enter
-	addq.l	#1,at_tx_calls
-	bsr	card_regs
+2:	bsr	card_regs
 	bsr	cache_off
 	move.l	HZ200,d_start
 	clr.w	sent_now
@@ -1044,6 +1081,8 @@ tx_done:
 	bls.s	1f
 	move.w	%d0,at_most+2
 1:	bsr	cache_on
+	tst.b	cpu_fast
+	beq.s	tx_quit
 	bsr	now
 	sub.l	t_enter,%d0
 	add.l	%d0,at_tx_time
@@ -1214,7 +1253,7 @@ msg_run:	.asciz	"AERANEC.STX: a STinG module, loaded by STinG.\r\n"
 msg_card:	.asciz	"AERANEC.STX: no EtherNEC or NetUSBee answers on the cartridge port.\r\n"
 msg_sting:	.asciz	"AERANEC.STX: STinG not found.\r\n"
 s_name:		.asciz	"EtherNet"
-s_version:	.asciz	"01.00"
+s_version:	.asciz	"01.01"
 s_author:	.asciz	"AERA | Erez Yaary"
 s_none:		.asciz	"No selection"
 s_ne2000:	.asciz	"NE2000"
@@ -1312,4 +1351,8 @@ tx_page:	.space	1
 arp_due:	.space	1
 card_up:	.space	1
 cpu030:		.space	1
+cpu_fast:	.space	1		| _CPU 20 or more
+ovw_on:		.space	1		| an overrun's recovery under way (loopback)
+ovw_resend:	.space	1		| the frame the stop cut off, to send again
+ri_short:	.space	1		| rx_ip: memory refused
 	.even

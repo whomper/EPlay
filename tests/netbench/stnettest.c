@@ -365,7 +365,11 @@ static int udp_recv(void)
 {
 	NDB *d;
 	int n;
-	if (count(uc) <= 0)
+	short c = count(uc);
+	/* nothing, or an error such as E_NODATA. (CNbyte_count is a 16-bit count: past 32 KB
+	   queued it reads negative, and NETTEST 3 up to d8247f8f took that for
+	   nothing, so after a flood on an ST it never read again) */
+	if (c == 0 || (c < 0 && c > -100))	/* STinG's errors are small */
 		return -1;
 	d = get_ndb(uc);
 	if (!d)
@@ -397,11 +401,41 @@ static int wait_answer(const char *want, u32 ticks)
 /* a command to the Pi, again until it answers (5 times, 0.5 s each) */
 static int ask(const char *cmd, const char *want)
 {
-	int i;
-	for (i = 0; i < 5; i++) {
-		udp_send(uc, cmd, (short)strlen(cmd));
+	int i, r, err = 0;
+	for (i = 0; i < 8; i++) {
+		r = udp_send(uc, cmd, (short)strlen(cmd));
+		if (r < 0)
+			err = r;
 		if (wait_answer(want, 100))
 			return 1;
+	}
+	if (err) {	/* STinG refused the command itself: say so */
+		snprintf(line, sizeof(line), "   (STinG refused to send \"%s\": %d)\r\n", cmd, err);
+		say(line);
+	}
+	return 0;
+}
+
+/* SOURCE: its SOURCING, or the flood itself if that was lost; asked again
+   only after a quiet 1.5 s (netbench runs no second flood meanwhile) */
+static int flood_first;	/* a 'D' ask_flood read: its length, for the count */
+
+static int ask_flood(const char *cmd)
+{
+	int i;
+	flood_first = 0;
+	for (i = 0; i < 3; i++) {
+		u32 t0 = hz();
+		udp_send(uc, cmd, (short)strlen(cmd));
+		while (hz() - t0 < 300) {
+			int n = udp_recv();
+			if (n >= 8 && !memcmp(rx, "SOURCING", 8))
+				return 1;
+			if (n > 5 && rx[0] == 'D') {
+				flood_first = n;
+				return 1;
+			}
+		}
 	}
 	return 0;
 }
@@ -653,12 +687,19 @@ static void part_receive(void)
 		int r;
 		drain();
 		snprintf(cmd, sizeof(cmd), "SOURCE %d 3000 1472", rates[k]);
-		if (!ask(cmd, "SOURCING")) {
+		if (!ask_flood(cmd)) {
 			say("   the Pi's netbench.py doesn't answer\r\n");
 			port_counts("then");
 			return;
 		}
 		t0 = hz();
+		if (flood_first) {
+			t0 = hz();
+			first = 0;
+			got = (u32)flood_first;
+			n = 1;
+			t1 = t0;
+		}
 		for (;;) {
 			r = udp_recv();
 			if (r > 5 && rx[0] == 'D') {
@@ -677,7 +718,7 @@ static void part_receive(void)
 				sent = v[0];
 				break;
 			}
-			if (hz() - t0 > 1400)
+			if (hz() - t0 > 1800)	/* the flood's 3 s and its SOURCEEND's second, and room */
 				break;
 		}
 		kbs(a, sizeof(a), got, t1 > t0 ? t1 - t0 : 1);
@@ -692,8 +733,8 @@ static void part_receive(void)
 				if (v > best_rx)
 					best_rx = v;
 			}
-			if (!sent || pct > 200)
-				bad++;
+			if (!sent || pct > 600)	/* far past what this machine takes: the ladder ends */
+				bad = 2;
 		}
 		log_flush();
 	}
@@ -702,6 +743,8 @@ static void part_receive(void)
 /* ---- 4 echo */
 static void part_echo(void)
 {
+	AT_STATS at0, at1;
+	int have_at;
 	u32 t0, t, n = 0, lost = 0, seq = 0;
 	u8 *d = buf;
 	char a[16];
@@ -713,6 +756,8 @@ static void part_echo(void)
 		return;
 	}
 	memset(d, 0x33, 1472);
+	memset(&at0, 0, sizeof(at0));
+	have_at = cntrl(PORT_NAME, (u32)&at0, ('A' << 8) | 'T') == 0;
 	t0 = hz();
 	do {
 		u32 tp;
@@ -742,6 +787,13 @@ static void part_echo(void)
 	snprintf(line, sizeof(line), "   %lu round trips (%lu lost), %lu a second: %s KB/s each way\r\n", (unsigned long)n,
 		 (unsigned long)lost, (unsigned long)(n * 200 / (t ? t : 1)), a);
 	say(line);
+	if (have_at && cntrl(PORT_NAME, (u32)&at1, ('A' << 8) | 'T') == 0) {
+		u32 rc = at1.rx_calls - at0.rx_calls, tc = at1.tx_calls - at0.tx_calls;
+		u32 rt = (at1.rx_time - at0.rx_time) * 10 / 384, tt = (at1.tx_time - at0.tx_time) * 10 / 384;
+		snprintf(line, sizeof(line), "   (AERANEC in it: %lu receive calls, %lu ms; %lu send calls, %lu ms)\r\n",
+			 (unsigned long)rc, (unsigned long)rt, (unsigned long)tc, (unsigned long)tt);
+		say(line);
+	}
 }
 
 /* ---- 5 TCP, the Falcon sends */
@@ -1056,6 +1108,7 @@ int main(void)
 		drain();
 		say(ask("HELLO", "HELLO") ? "   after it, the Pi still answers\r\n"
 			: "   after it, the Pi no longer answers: the driver stopped receiving or sending\r\n");
+
 		port_counts("at the end");
 		snprintf(line, sizeof(line), "\r\nThrough STinG and the driver %s %s by %s:\r\n"
 			 "UDP from the Pi, the fastest with nothing lost: %lu KB/s.\r\n"

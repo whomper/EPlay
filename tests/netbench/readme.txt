@@ -23,7 +23,7 @@ On the Atari: NETTEST 3, through STinG
      STING folder:
        - ENEC.STX: the driver you had;
        - AERANEC.STX: rename ENEC.STX to ENEC.STY, copy aeranec.stx in
-         (from the aeranec-1 release), and reboot.
+         (from the aeranec-2 release), and reboot.
      Keep STinG's settings (MSS, receive window, Delay) the same for both
      runs, so that only the driver differs.
   2. Copy nettest3.ttp into a folder of its own and run it from the
@@ -36,6 +36,11 @@ On the Atari: NETTEST 3, through STinG
   NETTEST 3 changes none of STinG's settings. Its first lines name the
   driver STinG has (its version and author), and STinG's MSS, receive
   window and Delay.
+  The settings that measured best with AERANEC, on an ST and a Falcon
+  alike (aeranec-2's readme has the figures): STinG CPX, Delay 10; STinG
+  Protocols CPX, TCP, MSS 1460 and Receive Window 4380. Never an MSS of
+  512 or 1024: TCP.STX 01.35's congestion window then comes round to 0
+  and STinG stops for good.
 
 On the Atari: NETTEST 2, without STinG
   Boot without STinG (hold Control while booting, or move STING.PRG out
