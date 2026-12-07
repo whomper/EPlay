@@ -7,6 +7,35 @@ same measurements as NETTEST 2, but through STinG: ping, UDP both ways,
 echo, and TCP both ways. Run it once with ENEC.STX and once with
 AERANEC.STX to compare the two drivers on your machine.
 
+What NETTEST 7 adds: a test without a Pi
+  - Run nettest4.ttp with WEB as its parameter (or press Return alone when
+    it asks for the Pi's address). It downloads 2,000,000 bytes five
+    times over plain HTTP from speed.cloudflare.com (else from
+    ipv4.download.thinkbroadband.com), each on a new TCP connection, and
+    shows each run's speed and longest wait, with AERANEC the card's own
+    counts in it (bad CRC, collisions, missed), then a verdict: bad CRCs
+    with no collisions (or the card's FUDUP bit set) are a card in full
+    duplex on a switch port in half duplex: run NECDUPLX HALF. With
+    another driver it says the counts aren't available. STinG must reach
+    the internet (a gateway in ROUTE.TAB, a NAMESERVER in DEFAULT.CFG).
+  - The Pi's tests are as in NETTEST 6; the first line says NETTEST 7.
+  - With AERANEC 01.06 (aeranec-7) on, the port's counts end with "the
+    longest time with interrupts held off: N us": the longest stretch
+    the driver kept every interrupt below its own waiting (a sound
+    played from a timer, the 200 Hz clock). Under about 1000 is as it
+    should be.
+
+What NETTEST 6 adds (with AERANEC 01.05, aeranec-6)
+  - At its start, what the driver found on the card's chip: lines
+    beginning "AERANEC: page 3:" (its configuration registers, the same
+    offsets in page 0, the chip's ID, a check that writes reach page 3,
+    and the EEPROM's first words), then "page 3 reached: ... CONFIG3 is
+    CONFIG3" when every check agrees, and what duplex the EEPROM gives
+    the card.
+  - After each part, "the carrier: heard at N of M sends": how often a
+    frame was coming in while the card sent one.
+  - The program is still nettest4.ttp; its first line says NETTEST 6.
+
 What NETTEST 4 adds to NETTEST 3
   - After each part, what the driver counted in that part alone: frames in
     and out, the card's overruns, frames dropped, AERANEC's timer's frames;

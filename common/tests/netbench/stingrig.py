@@ -42,6 +42,9 @@ if os.environ.get("HOLDMS"):	# with WRITEKB: every interrupt held off that long 
     INF += "HOLDMS=%s\r\n" % os.environ["HOLDMS"]
 
 
+EXTRA = []	# more of STinG's modules on the floppy (webrig.py: RESOLVE.STX)
+
+
 def cfg_text(sets):
     """DEFAULT.CFG as common/net/enec/test/run.py has it, with KEY=VALUE changes"""
     lines = enecrun.CFG.split("\n")
@@ -67,7 +70,7 @@ def floppy(path, sting, driver_file, driver_name, prg, sets=None, tcp=None):
     shutil.copy(prg, os.path.join(work, "AUTO", "NETTEST3.PRG"))
     with open(os.path.join(work, "AUTO", "STING.INF"), "w") as f:
         f.write("A:\\STING\\\r\n")
-    for x in ("TCP.STX", "UDP.STX"):
+    for x in ["TCP.STX", "UDP.STX"] + EXTRA:
         shutil.copy(os.path.join(sting, "STING", x), os.path.join(work, "STING", x))
     if tcp:  # another TCP.STX (--tcp: 01.40, as most users have)
         shutil.copy(tcp, os.path.join(work, "STING", "TCP.STX"))
@@ -82,7 +85,7 @@ def floppy(path, sting, driver_file, driver_name, prg, sets=None, tcp=None):
     subprocess.run(["mmd", "-i", path, "::AUTO", "::STING"], check=True, env=env)
     subprocess.run(["mcopy", "-i", path, os.path.join(work, "NETTEST.INF"), "::NETTEST.INF"], check=True, env=env)
     for d, names in (("AUTO", ["STING.PRG", "STING.INF", "NETTEST3.PRG"]),
-                     ("STING", ["TCP.STX", "UDP.STX", driver_name, "DEFAULT.CFG", "ROUTE.TAB"])):
+                     ("STING", ["TCP.STX", "UDP.STX"] + EXTRA + [driver_name, "DEFAULT.CFG", "ROUTE.TAB"])):
         for n in names:
             subprocess.run(["mcopy", "-i", path, os.path.join(work, d, n), "::%s/%s" % (d, n)],
                            check=True, env=env)

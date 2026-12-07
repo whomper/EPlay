@@ -27,7 +27,15 @@
  * timer's frames and its queue full (NETTEST 4).
  *
  * The Pi's address: the command line (a .TTP), else NETTEST.INF's PI=,
- * asked for with that as the default. NETTEST.INF's FALCON= (NETTEST 2's)
+ * asked for with that as the default.
+ *
+ * NETTEST 7's web mode, for a machine with no Pi: WEB on the command line,
+ * or Return alone when the Pi's address is asked for (WEB=1 in NETTEST.INF
+ * for the rigs). Five plain HTTP/1.1 downloads of 2,000,000 bytes from
+ * speed.cloudflare.com (else ipv4.download.thinkbroadband.com), each on a
+ * fresh TCP connection, with AERANEC's counts around each ('AC', 'AP') and
+ * the card's duplex ('AD'), then a verdict: bad CRCs with no collisions
+ * (or FUDUP set) are a full-duplex card on a half-duplex switch port. NETTEST.INF's FALCON= (NETTEST 2's)
  * is kept. For the test rigs alone: RIG=1 (nothing asked, no key waited
  * for), NATFEATS=1 (lines to the emulator's console), PORTIP= (the port's
  * address set and the port turned on, as STinG's CPX would).
@@ -359,6 +367,8 @@ static int parse_ip(const char *s, u32 *ip)
 
 /* ---- the UDP channel to netbench.py: its commands and the data */
 static u32 pi_ip;
+static int web;		/* NETTEST 7's web mode: WEB on the command line, Return alone
+			   at the Pi's address, or WEB=1 in NETTEST.INF */
 static short uc = -1;
 static char answer[200];
 static u8 rx[2048] __attribute__((aligned(4)));
@@ -524,7 +534,9 @@ static void part_setup(void)
 				pi_port = p;
 		}
 	}
-	if (pi_port) {
+	if (web)
+		;
+	else if (pi_port) {
 		snprintf(line, sizeof(line), "   to the Pi through port %s\r\n", str(pi_port->name));
 		say(line);
 	} else
@@ -573,10 +585,36 @@ static void port_counts(const char *when)
 			say(line);
 		}
 	}
+	{	/* AERANEC 01.06 on: the longest stretch it held interrupts off ('AH') */
+		u32 ah[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+		static const char *const where[4] = { "-", "its timer", "receiving", "sending" };
+		if (cntrl(PORT_NAME, (u32)ah, ('A' << 8) | 'H') == 0) {
+			snprintf(line, sizeof(line), "   (AERANEC %s: the longest time with interrupts held off: %lu us, %s; its timer's work %lu us)\r\n",
+				 when, (unsigned long)ah[0], where[ah[1] & 3], (unsigned long)ah[5]);
+			say(line);
+		}
+	}
 }
 
 /* what the driver counted in one part: a snapshot before and after (NETTEST 4) */
-typedef struct { int gs, es, at, aq, ac; long dropped; u16 rx, tx, rxdrop, ovr; u32 fin, fout, lost, aqf, aqfull, acv[7]; } SNAP;
+typedef struct { int gs, es, at, aq, ac, ap; long dropped; u16 rx, tx, rxdrop, ovr; u32 fin, fout, lost, aqf, aqfull, acv[7], apv[4]; } SNAP;
+
+/* 'AP' (AERANEC 01.05 on): what the port's start found on the card's page 3
+   and in its EEPROM, and the carrier (RSR's DFR) at each send */
+typedef struct {
+	u8 ver, cr0, cr3, e_before, e_c0, cfg[5], cfg2_t, cfg2_r, cfg3_w, e_00, id0, id1;
+	u16 ee[5];
+	u8 ee_dummy, e_80;
+	u32 sends, dfr, reserved[2];
+	u8 want_full, spare[3];
+	u8 p0[4];	/* page 0's registers 1, 3, 5, 6 */
+} AP_BLOCK;
+
+static int ap_get(AP_BLOCK *b)
+{
+	memset(b, 0, sizeof(*b));
+	return cntrl(PORT_NAME, (u32)b, ('A' << 8) | 'P') == 0 && b->ver == 1;
+}
 
 static void snap(SNAP *n)
 {
@@ -604,6 +642,13 @@ static void snap(SNAP *n)
 		n->aqfull = aq[1];
 	}
 	n->ac = cntrl(PORT_NAME, (u32)n->acv, ('A' << 8) | 'C') == 0;	/* AERANEC 01.03 on */
+	{
+		AP_BLOCK b;
+		if ((n->ap = ap_get(&b)) != 0) {	/* AERANEC 01.05 on */
+			n->apv[0] = b.sends;
+			n->apv[1] = b.dfr;
+		}
+	}
 }
 
 static void delta(const char *what, const SNAP *a)
@@ -631,6 +676,71 @@ static void delta(const char *what, const SNAP *a)
 			 (unsigned long)(b.acv[3] - a->acv[3]), (unsigned long)(b.acv[4] - a->acv[4]), (unsigned long)(b.acv[5] - a->acv[5]));
 		say(line);
 	}
+	if (b.ap) {
+		int k2 = snprintf(line, sizeof(line), "   (the carrier: heard at %lu of %lu sends",
+				  (unsigned long)(b.apv[1] - a->apv[1]), (unsigned long)(b.apv[0] - a->apv[0]));
+		snprintf(line + k2, sizeof(line) - k2, ")\r\n");
+		say(line);
+	}
+}
+
+/* AERANEC 01.05: the card's page 3 and EEPROM, as the port's start found
+   them ('AP'). FUDUP (CONFIG3 bit 6) is read only on an RTL8019AS: it comes
+   from the EEPROM's CONFIG3 byte */
+static void ap_report(void)
+{
+	AP_BLOCK b;
+	u8 mac[6];
+	int i, order = 0;	/* the EEPROM's byte order: 1 high byte first, 2 low */
+	if (!ap_get(&b))
+		return;
+	snprintf(line, sizeof(line), "   AERANEC: page 3: CR $%02x (in page 0 $%02x), 9346CR $%02x, after $C0 $%02x, after $00 $%02x\r\n",
+		 b.cr3, b.cr0, b.e_before, b.e_c0, b.e_00);
+	say(line);
+	snprintf(line, sizeof(line), "   AERANEC: page 3: CONFIG0 $%02x, CONFIG1 $%02x, CONFIG2 $%02x, CONFIG3 $%02x, CONFIG4 $%02x\r\n",
+		 b.cfg[0], b.cfg[1], b.cfg[2], b.cfg[3], b.cfg[4]);
+	say(line);
+	snprintf(line, sizeof(line), "   AERANEC: page 0 at the same offsets: 1 $%02x, 3 $%02x, 5 $%02x, 6 $%02x; ID at $0A-$0B $%02x $%02x\r\n",
+		 b.p0[0], b.p0[1], b.p0[2], b.p0[3], b.id0, b.id1);
+	say(line);
+	{	/* the page select over the cartridge port: what page 3 must read */
+		int ok_cr = (b.cr3 & 0xc0) == 0xc0,	/* its other bits as the chip has them ($e3 seen) */ ok_e = (b.e_c0 & 0xc0) == 0xc0 && (b.e_00 & 0xc0) == 0,
+		    ok_c0 = (b.cfg[0] & 0x03) == 0, ok_c2 = (u8)(b.cfg2_t ^ b.cfg[2]) == 0x20 && b.cfg2_r == b.cfg[2];
+		snprintf(line, sizeof(line), "   AERANEC: page 3 reached: CR %s, 9346CR %s, CONFIG0 %s, CONFIG2's write %s: %s\r\n",
+			 ok_cr ? "ok" : "NO", ok_e ? "ok" : "NO", ok_c0 ? "ok" : "NO", ok_c2 ? "ok" : "NO",
+			 ok_cr && ok_e && ok_c0 && ok_c2 ? "CONFIG3 is CONFIG3" : "page 3 NOT shown to be reached");
+		say(line);
+	}
+	snprintf(line, sizeof(line), "   AERANEC: page 3: at EEM 11: CONFIG2 $%02x -> $%02x -> $%02x (BSELB written over and back), CONFIG3 $%02x\r\n",
+		 b.cfg[2], b.cfg2_t, b.cfg2_r, b.cfg3_w);
+	say(line);
+	snprintf(line, sizeof(line), "   AERANEC: page 3: %s, %s mode, ID '%c%c' ($%02x $%02x)\r\n",
+		 (b.cfg[0] & 0xc0) == 0xc0 ? "an RTL8019" : "an RTL8019A or AS",
+		 (b.cfg[0] & 0x08) ? "jumper" : (b.cfg[3] & 0x80) ? "Plug and Play" : "jumperless",
+		 b.id0 >= 0x20 && b.id0 < 0x7f ? b.id0 : '?', b.id1 >= 0x20 && b.id1 < 0x7f ? b.id1 : '?', b.id0, b.id1);
+	say(line);
+	snprintf(line, sizeof(line), "   AERANEC: page 3: EEPROM words 0-4 $%04x $%04x $%04x $%04x $%04x (9346CR at EEM 10 $%02x, the READ's 0 %s)\r\n",
+		 b.ee[0], b.ee[1], b.ee[2], b.ee[3], b.ee[4], b.e_80, b.ee_dummy ? "missing" : "there");
+	say(line);
+	if (cntrl(PORT_NAME, (u32)mac, ('E' << 8) | 'N') == 0) {
+		for (i = 0; i < 3; i++)
+			if (b.ee[2 + i] != (u16)(mac[2 * i] << 8 | mac[2 * i + 1]))
+				break;
+		if (i == 3)
+			order = 1;
+		for (i = 0; i < 3 && !order; i++)
+			if (b.ee[2 + i] != (u16)(mac[2 * i + 1] << 8 | mac[2 * i]))
+				break;
+		if (i == 3 && !order)
+			order = 2;
+	}
+	if (order) {
+		u8 c3 = order == 1 ? (u8)(b.ee[1] >> 8) : (u8)b.ee[1];
+		snprintf(line, sizeof(line), "   AERANEC: the EEPROM holds the card's address (%s byte first): its CONFIG3 byte $%02x, %s duplex\r\n",
+			 order == 1 ? "high" : "low", c3, (c3 & 0x40) ? "full" : "half");
+	} else
+		snprintf(line, sizeof(line), "   AERANEC: the EEPROM's words don't hold the card's address: no EEPROM, or not read\r\n");
+	say(line);
 }
 
 /* ---- 1 ping, through STinG's ICMP */
@@ -1116,6 +1226,285 @@ static void part_tcp_receive(void)
 	}
 }
 
+/* ---- NETTEST 7's web mode: no Pi needed. Plain HTTP/1.1 downloads from a
+   speed test server on the internet, each on a fresh TCP connection, with
+   the card's own counts around each: whether the card's duplex matches the
+   switch's port shows in them */
+typedef struct { const char *host, *path; u32 want; } WEBSRV;
+static const WEBSRV web_servers[] = {
+	{ "speed.cloudflare.com", "/__down?bytes=2000000", 2000000 },
+	{ "ipv4.download.thinkbroadband.com", "/5MB.zip", 2000000 },	/* 5,242,880 bytes: 2,000,000 read */
+};
+#define WEB_RUNS	5
+
+static short resolve(const char *name, u32 *ip)
+{
+	short a[7];
+	if (parse_ip(name, ip))
+		return 1;
+	put_long(a, (u32)name);
+	put_long(a + 2, 0);		/* no real name wanted */
+	put_long(a + 4, (u32)ip);
+	a[6] = 1;			/* one address */
+	return (short)call(T_RESOLVE, a, 7);
+}
+
+/* the header's value for name (a "Name: value" line), or NULL */
+static const char *hdr_value(const char *h, const char *name)
+{
+	size_t n = strlen(name);
+	const char *p = h;
+	while ((p = strstr(p, "\r\n")) != NULL) {
+		p += 2;
+		if (!strncasecmp(p, name, n) && p[n] == ':') {
+			p += n + 1;
+			while (*p == ' ')
+				p++;
+			return p;
+		}
+	}
+	return NULL;
+}
+
+/* one download: 1 done (its figures in *got, *ticks, *stall), 0 the server
+   didn't answer as it should (*why says how), -1 the connection failed */
+static char why[100];
+
+static int web_get(const WEBSRV *s, u32 ip, u32 *got, u32 *ticks, u32 *stall)
+{
+	static char hdr[8192];	/* Cloudflare's answer has some 1.5 KB of header lines */
+	char req[200];
+	int hn = 0, inbody = 0, status = 0;
+	u32 tfirst = 0, tlast = 0, t0, len = 0xffffffffUL, want = s->want;
+	short cn, r;
+	*got = *ticks = *stall = 0;
+	why[0] = 0;
+	cn = tcp_open(ip, 80, 4380);
+	if (cn < 0) {
+		snprintf(why, sizeof(why), "TCP_open: %s", err_text(cn));
+		return -1;
+	}
+	r = tcp_wait(cn, TESTABLISH, 15);
+	if (r < 0) {
+		snprintf(why, sizeof(why), "no connection to port 80: %s", err_text(r));
+		tcp_close(cn);
+		return -1;
+	}
+	snprintf(req, sizeof(req), "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: NETTEST/7\r\nAccept: */*\r\n"
+		 "Connection: close\r\n\r\n", s->path, s->host);
+	t0 = hz();
+	while ((r = tcp_send(cn, req, (short)strlen(req))) == E_OBUFFULL && hz() - t0 < 1000)
+		;
+	if (r < 0) {
+		snprintf(why, sizeof(why), "TCP_send: %s", err_text(r));
+		tcp_close(cn);
+		return -1;
+	}
+	t0 = tlast = hz();
+	for (;;) {
+		short c = count(cn);
+		if (c > 0) {
+			short n = get_block(cn, buf, c > (short)sizeof(buf) ? (short)sizeof(buf) : c);
+			short off = 0;
+			if (n <= 0)
+				continue;
+			if (!inbody) {	/* the header: up to its blank line */
+				while (off < n && hn < (int)sizeof(hdr) - 1) {
+					hdr[hn++] = (char)buf[off++];
+					if (hn >= 4 && !memcmp(hdr + hn - 4, "\r\n\r\n", 4))
+						break;
+				}
+				hdr[hn] = 0;
+				if (hn < 4 || memcmp(hdr + hn - 4, "\r\n\r\n", 4)) {
+					if (hn >= (int)sizeof(hdr) - 1) {
+						snprintf(why, sizeof(why), "a header too long");
+						break;
+					}
+					continue;
+				}
+				if (strncmp(hdr, "HTTP/1.", 7) || hn < 12)
+					status = -1;
+				else
+					status = atoi(hdr + 9);
+				if (status != 200) {
+					char *e = strstr(hdr, "\r\n");
+					if (e)
+						*e = 0;
+					snprintf(why, sizeof(why), "the server answered \"%.60s\"", hdr);
+					break;
+				}
+				{
+					const char *v = hdr_value(hdr, "Content-Length");
+					if (v)
+						len = (u32)strtol(v, NULL, 10);
+				}
+				if (len < want)
+					want = len;
+				inbody = 1;
+				tfirst = tlast = hz();
+			} else if (hz() - tlast > *stall)
+				*stall = hz() - tlast;
+			if (n > off) {
+				*got += (u32)(n - off);
+				tlast = hz();
+			}
+			if (*got >= want)
+				break;
+		} else if (c == E_EOF || (c < 0 && c != E_NODATA)) {
+			if (!inbody)
+				snprintf(why, sizeof(why), "the connection closed before an answer");
+			break;
+		}
+		if (hz() - tlast > 6000) {	/* 30 s with nothing */
+			snprintf(why, sizeof(why), "nothing came for 30 s");
+			break;
+		}
+	}
+	tcp_close(cn);
+	*ticks = tlast > tfirst ? tlast - tfirst : 1;
+	if (!inbody)
+		return 0;
+	if (*got < want && !why[0])
+		snprintf(why, sizeof(why), "the connection ended at %lu bytes", (unsigned long)*got);
+	return 1;
+}
+
+/* the downloads' sums */
+static u32 w_crc, w_coll, w_missed, w_best, w_worst = 0xffffffffUL, w_stall;
+static int w_runs, w_have_ac;
+
+/* run k (0 first) from s: web_get's answer. A server's first run is its
+   probe: it says nothing when the server didn't answer as it should */
+static int web_run(const WEBSRV *s, u32 ip, int k)
+{
+	SNAP s0;
+	u32 g, t, st;
+	char a[16];
+	int got;
+	snap(&s0);
+	got = web_get(s, ip, &g, &t, &st);
+	if (got < 0 && k) {	/* a connection refused once (a port still closing): once more */
+		u32 tw = hz();
+		snprintf(line, sizeof(line), "   run %d: %s; again\r\n", k + 1, why);
+		say(line);
+		while (hz() - tw < 200)
+			;
+		got = web_get(s, ip, &g, &t, &st);
+	}
+	if (got <= 0) {
+		if (k) {
+			snprintf(line, sizeof(line), "   run %d: %s\r\n", k + 1, why);
+			say(line);
+			if (w_have_ac)
+				delta("the driver in it", &s0);
+		}
+		return got;
+	}
+	if (!k) {
+		snprintf(line, sizeof(line), "   downloading http://%s%s, %lu bytes, %d times, a new connection each\r\n",
+			 s->host, s->path, (unsigned long)s->want, WEB_RUNS);
+		say(line);
+	}
+	kbs(a, sizeof(a), g, t);
+	snprintf(line, sizeof(line), "   run %d: %s KB/s (%lu KB), the longest wait between reads %lu ms%s%s\r\n", k + 1, a,
+		 (unsigned long)(g / 1024), (unsigned long)st * 5, why[0] ? "; " : "", why);
+	say(line);
+	if (w_have_ac) {	/* (another driver's table isn't ENEC's: its counts would mislead) */
+		SNAP s1;
+		delta("the driver in it", &s0);
+		snap(&s1);
+		w_crc += s1.acv[0] - s0.acv[0];
+		w_missed += s1.acv[2] - s0.acv[2];
+		w_coll += s1.acv[3] - s0.acv[3];
+	}
+	if (g) {
+		u32 v = kbs_whole(g, t);
+		w_runs++;
+		if (v > w_best)
+			w_best = v;
+		if (v < w_worst)
+			w_worst = v;
+	}
+	if (st > w_stall)
+		w_stall = st;
+	log_flush();
+	return got;
+}
+
+static void web_main(void)
+{
+	const WEBSRV *s = 0;
+	u32 ip = 0;
+	int k, fudup = -1;
+	say("\r\nThe web test: plain HTTP downloads from a speed test server on the\r\n"
+	    "internet, through STinG and the card (no Pi needed)\r\n");
+	{
+		u32 ad[3] = { 0, 0, 0 };
+		if (cntrl(PORT_NAME, (u32)ad, ('A' << 8) | 'D') == 0)
+			fudup = (ad[1] & 0x40) != 0;
+	}
+	{
+		u32 ac[7];
+		w_have_ac = cntrl(PORT_NAME, (u32)ac, ('A' << 8) | 'C') == 0;
+	}
+	if (!w_have_ac)
+		say("   The driver isn't AERANEC: the card's own counts (bad CRC, collisions,\r\n"
+		    "   missed) aren't available, so only the speed is measured.\r\n");
+	/* the first server that resolves and answers */
+	for (k = 0; k < (int)(sizeof(web_servers) / sizeof(web_servers[0])) && !s; k++) {
+		char b[16];
+		short r = resolve(web_servers[k].host, &ip);
+		if (r <= 0) {
+			snprintf(line, sizeof(line), "   %s: not found (%s)\r\n", web_servers[k].host, err_text(r));
+			say(line);
+			continue;
+		}
+		ip_text(b, ip);
+		snprintf(line, sizeof(line), "   %s: %s\r\n", web_servers[k].host, b);
+		say(line);
+		if (web_run(&web_servers[k], ip, 0) > 0)
+			s = &web_servers[k];
+		else {
+			snprintf(line, sizeof(line), "   %s doesn't answer as it should: %s\r\n", web_servers[k].host, why);
+			say(line);
+		}
+	}
+	log_flush();
+	if (!s) {
+		say("\r\nNo speed test server answered. Check that STinG reaches the internet: its\r\n"
+		    "port's address, the gateway in ROUTE.TAB and the NAMESERVER in DEFAULT.CFG.\r\n");
+		return;
+	}
+	for (k = 1; k < WEB_RUNS; k++)
+		web_run(s, ip, k);
+	snprintf(line, sizeof(line), "\r\nThe web test from %s: %d runs, %lu to %lu KB/s, the longest wait %lu ms.\r\n",
+		 s->host, w_runs, (unsigned long)(w_runs ? w_worst : 0), (unsigned long)w_best, (unsigned long)w_stall * 5);
+	say(line);
+	if (fudup >= 0) {
+		snprintf(line, sizeof(line), "The card is in %s duplex (CONFIG3's FUDUP bit, from its EEPROM).\r\n", fudup ? "full" : "half");
+		say(line);
+	}
+	if (!w_have_ac)
+		say("The card's counts aren't available with this driver: run the test with\r\n"
+		    "AERANEC.STX to see whether the card's duplex matches the switch.\r\n");
+	else {
+		snprintf(line, sizeof(line), "In the downloads the card counted %lu bad CRC, %lu collisions, %lu missed.\r\n",
+			 (unsigned long)w_crc, (unsigned long)w_coll, (unsigned long)w_missed);
+		say(line);
+		if (w_crc && (w_coll == 0 || fudup == 1))
+			say("Verdict: the card is in full duplex and the switch port in half duplex\r\n"
+			    "(a duplex mismatch): run NECDUPLX HALF.\r\n");
+		else if (w_crc)
+			say("Verdict: bad CRCs with collisions and the card in half duplex: look at\r\n"
+			    "the cable and the switch port.\r\n");
+		else
+			say("Verdict: the link is clean: no bad CRC.\r\n");
+		if (w_missed)
+			say("Frames were missed: the card's ring was full while the machine was busy.\r\n");
+	}
+	say("The speed also depends on the internet line and the distance to the server.\r\n");
+}
+
 /* ---- NETTEST.INF */
 static char inf_fal[16], inf_pi[16], inf_portip[16], inf_readms[16];
 static int rig;
@@ -1156,6 +1545,8 @@ static void inf_read(void)
 		hold_ms = (u32)atoi(w);
 	}
 	rig = strstr(b, "RIG=1") != NULL;
+	if (strstr(b, "WEB=1"))
+		web = 1;
 	nf_on = strstr(b, "NATFEATS=1") != NULL;
 }
 
@@ -1225,8 +1616,10 @@ int main(void)
 		t[k] = 0;
 		if (parse_ip(t, &pi_ip))
 			strcpy(inf_pi, t);
+		else if (!strcasecmp(t, "WEB"))
+			web = 1;
 	}
-	say("NETTEST 4: the network through STinG and its driver\r\n");
+	say("NETTEST 8: the network through STinG and its driver\r\n");
 	if (!d || memcmp(d->magic, "STiKmagic", 10)) {
 		say("STinG isn't loaded. Boot with STinG and the port to the Pi on, then run NETTEST4 again.\r\n");
 		key_wait();
@@ -1249,20 +1642,28 @@ int main(void)
 			call(T_ON_PORT, a, 2);
 		}
 	}
-	while (!parse_ip(inf_pi, &pi_ip)) {
+	while (!web && !parse_ip(inf_pi, &pi_ip)) {
 		if (rig) {
 			say("no PI= in NETTEST.INF\r\n");
 			key_wait();
 			return 1;
 		}
+		Cconws("No Pi? Press Return alone for the web test.\r\n");
 		ask_line("The Pi's address: ", inf_pi, 16);
-		if (!parse_ip(inf_pi, &pi_ip))
+		if (!inf_pi[0])
+			web = 1;
+		else if (!parse_ip(inf_pi, &pi_ip))
 			Cconws("Not an address such as 192.168.1.10: again.\r\n");
 	}
-	inf_write();
-	ip_text(ip, pi_ip);
-	snprintf(line, sizeof(line), "The Pi: %s\r\n", ip);
-	say(line);
+	if (web) {
+		pi_ip = 0;
+		say("The web test: no Pi\r\n");
+	} else {
+		inf_write();
+		ip_text(ip, pi_ip);
+		snprintf(line, sizeof(line), "The Pi: %s\r\n", ip);
+		say(line);
+	}
 	part_setup();
 	mem0 = kr_free_total();
 	snprintf(line, sizeof(line), "   STinG's memory: %ld KB free\r\n", mem0 / 1024);
@@ -1275,16 +1676,22 @@ int main(void)
 			say(line);
 		}
 	}
-	{	/* AERANEC 01.04 on: the card's duplex, CONFIG3 as found and as set ('AD') */
+	{	/* AERANEC 01.04 on: the card's duplex, CONFIG3 as found and as left ('AD') */
 		u32 ad[3] = { 0, 0, 0 };
 		if (cntrl(PORT_NAME, (u32)ad, ('A' << 8) | 'D') == 0) {
 			snprintf(line, sizeof(line), "   AERANEC: the card in %s duplex%s (CONFIG3 $%02lx, was $%02lx)\r\n",
-				 (ad[1] & 0x40) ? "full" : "half", ad[2] ? ", as DEFAULT.CFG asks" : "",
+				 (ad[1] & 0x40) ? "full" : "half", ad[2] ? ", DEFAULT.CFG asks for full" : "",
 				 (unsigned long)(ad[1] & 0xff), (unsigned long)(ad[0] & 0xff));
 			say(line);
 		}
 	}
+	ap_report();
 	log_flush();
+	if (web) {
+		web_main();
+		port_counts("at the end");
+		goto done;
+	}
 	part_ping();
 	log_flush();
 	uc = udp_open(pi_ip, 8799);
@@ -1324,11 +1731,13 @@ int main(void)
 			 drv, ver, by, (unsigned long)best_rx, (unsigned long)best_tcp_tx, (unsigned long)best_tcp_rx);
 		say(line);
 	} else
-		say("\r\nThe Pi's netbench.py doesn't answer on port 8799: start it on the Pi, then run NETTEST4 again.\r\n");
+		say("\r\nThe Pi's netbench.py doesn't answer on port 8799: start it on the Pi, then run NETTEST4 again.\r\n"
+		    "Without a Pi, run NETTEST4 WEB: downloads from a speed test server on the internet.\r\n");
 	if (uc >= 0) {
 		drain();
 		udp_close(uc);
 	}
+done:
 	snprintf(line, sizeof(line), "STinG's memory at the end: %ld KB free (%ld at the start)\r\n", kr_free_total() / 1024, mem0 / 1024);
 	say(line);
 	say("Done: the results are in NETTEST.LOG.\r\n");
