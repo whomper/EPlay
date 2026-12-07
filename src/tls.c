@@ -263,8 +263,8 @@ struct TLS {
 	unsigned char offered_id[32];
 	long got;			/* the answer's bytes read so far */
 	int lost, ended;		/* the socket closed under BearSSL; its end logged */
-	/* bytes read ahead from the socket while a record is decrypted or
-	   its data waits for the app (ahead_fill): BearSSL's one buffer holds
+	/* bytes read ahead from the socket while a record is decrypted
+	   (ahead_fill, at chapol.c's turns): BearSSL's one buffer holds
 	   one record, and meanwhile STinG's receive window (2920 bytes) was
 	   full and the sender waited, so the network's time and the
 	   decryption's were added, not overlapped. 0: none (no memory) */
@@ -2000,7 +2000,12 @@ long tls_read(TLS *t, void *buf, long max)
 	memcpy(buf, p, len);
 	br_ssl_engine_recvapp_ack(eng, len);
 	t->got += (long)len;
-	ahead_fill(t);		/* while the app works on these bytes */
+	/* (no look at the socket here: 1.19 and 1.20 read ahead after each of
+	   the app's reads, and its next tls_read looked again, empty: a STinG
+	   call more for every read. EPlay's https station on Falcon-4:256
+	   through FAKESTNG fell from 55 to 45-50 per cent of the music's rate,
+	   nginx's AES-GCM from 45 to 39-42; without it, 1.18's again. The
+	   read-ahead is the decryption's: chapol.c's turns, record_turn) */
 	return (long)len;
 }
 
