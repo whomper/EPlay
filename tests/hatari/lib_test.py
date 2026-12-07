@@ -76,6 +76,11 @@ Cases:
           second): its first request asks for its bytes from there, the
           time shown from 12 s; Space pauses, and PODHEARD.TXT then holds
           the place it paused at
+
+On an STE (STE:mono) the 68000's edition (EPLAYST.PRG) runs keep, pictures
+and gallery; the rest play the library's MP3s, a Falcon's DSP's work, and
+are not tried. On a mono screen the pictures are dithered: their colours
+aren't counted, the requests and the INF are, and the screenshots are kept.
 """
 import json
 import os
@@ -302,7 +307,11 @@ def run(work, case, spec):
     hd = os.path.join(w, "hd")
     os.makedirs(hd)
     bin_dir = os.environ.get("EPLAY_RIG_BIN") or os.path.join(TOP, "binary")
-    shutil.copy(os.path.join(bin_dir, "eplay.prg"), os.path.join(hd, "eplay.prg"))
+    # (an STE: the 68000's edition, under the same name, as speed.py and
+    # load_test.py give it; the 68030's says there to use EPLAYST.PRG)
+    st = spec.startswith("STE")
+    mono = spec.endswith(":mono")
+    shutil.copy(os.path.join(bin_dir, "eplayst.prg" if st else "eplay.prg"), os.path.join(hd, "eplay.prg"))
     shutil.copy(os.path.join(bin_dir, "library.ovl"), os.path.join(hd, "library.ovl"))  # (the episodes' places too)
     shutil.copy(os.path.join(HERE, "build", "LAUNCH.PRG"), hd)
     wav, mp3 = os.path.join(w, "tone.wav"), os.path.join(w, "tone.mp3")
@@ -492,8 +501,10 @@ def run(work, case, spec):
                 inf = open(machines.ci_path(hd, "EPLAY.INF"), errors="replace").read()
                 kept = re.findall(r"(?m)^LIBVIEW=(.*?)\s*$", inf)
                 # (a tile's picture: 64 x 64, half red and half blue, 2,048 of each)
-                ok = len(pics) >= 6 and len(sized) == len(pics) and reds >= 6 * 1800 and blues >= 6 * 1800 \
-                    and kept == ["1"]
+                # (a mono screen: the pictures dithered, no colour to count;
+                # the requests and the INF checked, the screenshot kept)
+                colours = mono or (reds >= 6 * 1800 and blues >= 6 * 1800)
+                ok = len(pics) >= 6 and len(sized) == len(pics) and colours and kept == ["1"]
                 return ok, m.describe(), "%d pictures asked (%d at 64 pixels); %d red, %d blue pixels (%s); " \
                     "LIBVIEW after the quit: %s" % (len(pics), len(sized), reds, blues, shot, kept)
             time.sleep(2)
@@ -518,7 +529,7 @@ def run(work, case, spec):
                         blues += b_ > 150 and r_ < 90 and g_ < 90
                 pics = [r for r in jf.log if "/Images/Primary" in r]
                 text = open(log, errors="replace").read()
-                ok = len(pics) == 1 and reds > 150 and blues > 150 and "THE KEY" not in text
+                ok = len(pics) == 1 and (mono or (reds > 150 and blues > 150)) and "THE KEY" not in text
                 return ok, m.describe(), "%d pictures asked; %d red, %d blue pixels (%s)%s" % (
                     len(pics), reds, blues, shot,
                     "" if ok else "; the stand-in on %d asked: %s" % (jf.port, " | ".join(jf.log)))
@@ -702,6 +713,10 @@ def run(work, case, spec):
             x.kill()
 
 
+# the cases that play nothing, tried on an STE (its edition, EPLAYST.PRG)
+STE_CASES = ("keep", "pictures", "gallery")
+
+
 def main():
     work = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "/tmp/eplay-lib")
     cases = [a for a in sys.argv[2:] if a in CASES] or CASES
@@ -712,6 +727,11 @@ def main():
     failed = 0
     for spec in specs:
         for case in cases:
+            if spec.startswith("STE") and case not in STE_CASES:
+                # (the STE's edition plays no MP3: a DSP's work, and the
+                # library's songs come as MP3)
+                print("%-4s %s on %s: not tried (MP3 needs a Falcon's DSP)" % ("--", case, spec))
+                continue
             ok, desc, note = run(work, case, spec)
             print("%-4s %s on %s: %s" % ("ok" if ok else "FAIL", case, desc, note))
             sys.stdout.flush()
