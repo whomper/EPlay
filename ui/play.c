@@ -234,23 +234,12 @@ static int s_ext;		/* on the FDI's clock (the volume digital) */
    DSP's arithmetic as it is), WAV and AIFF scaled as the tick writes
    them. At 0 dB nothing is touched: the samples bit for bit */
 static int vol = VOL_MAX;
-/* the bar's step as 1.5 dB steps down: 1.5 dB to 18 dB, 3 dB to 39, 6 dB to
-   60 (its index the bar's VOL_MAX - v) */
-static const unsigned char vol_att[VOL_MAX] = {
-	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 30, 34, 38, 40
-};
-
 int play_vol_att(int v)
 {
-	return v >= VOL_MAX ? 0 : v <= 0 ? vol_att[VOL_MAX - 1] : vol_att[VOL_MAX - v];
+	return snd_vol_att(v);	/* (common's sndvol.c, from this file's: the same steps) */
 }
 static volatile long t_gain = 32768;	/* WAV, AIFF on the FDI: Q15; 32768 as they are */
 static volatile int t_gsub;		/* MP3 on the FDI: off each global_gain */
-static const unsigned short gain_tab[VOL_MAX] = {
-	32768, 27554, 23170, 19484, 16384, 13777, 11585, 9742,
-	8192, 6889, 5793, 4871, 4096, 3444, 2896, 2435
-};
-
 /* ReplayGain (phase 8b, 9 Nov 2026: Auto by default, louder only
    as far as the peak lets it): in the volume's steps, on top of it. Kept
    digital where the samples are touched anyway (an MP3's global_gain, WAV
@@ -277,7 +266,7 @@ static void gain_at(int d, long *g, int *sub)
 		*g = boost_tab[-d > RG_BOOST ? RG_BOOST : -d];
 		*sub = d;
 	} else {
-		*g = d >= 60 ? 0 : (long)(gain_tab[d & 3] >> (d >> 2));
+		*g = snd_gain_of(d);
 		*sub = d;
 	}
 }
@@ -309,7 +298,7 @@ static void apply_volume(void)
 	   the samples there, the codec at 0 dB) */
 	int matrix = !snd_dma8 && !SND_XB;
 	if ((s_ext || matrix || (snd_dma8 && snd_dma8_interp)) && play_is_open()) {
-		snd_dac_volume(0, 0);
+		snd_set_att(0, 0);	/* (the hardware at 0 dB: all of it on the samples) */
 		gain_at(a - rg_now, &g, &sub);
 		gain_at(a - rg_next, &gn, &subn);
 	} else {
@@ -317,7 +306,10 @@ static void apply_volume(void)
 		/* (past the codec's 22.5 dB, the rest on the samples where they
 		   are touched; the STE's LMC1992 takes the whole of it) */
 		int over = digital && a > 15 ? a - 15 : 0;
-		snd_dac_volume(vol ? a + cut : 15, !vol);
+		if (matrix)
+			snd_dac_volume(vol ? a : 15, !vol);	/* (no file open: the codec at the volume, EPlay's own) */
+		else
+			snd_set_att(a + cut, !vol);	/* (common's: the STE's LMC1992, the XBIOS's codec) */
 		gain_at(digital ? over - rg_now : 0, &g, &sub);
 		gain_at(digital ? over - rg_next : 0, &gn, &subn);
 	}

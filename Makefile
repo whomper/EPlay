@@ -59,14 +59,14 @@ LDFLAGS := $(MCPU) -nostdlib -static -no-pie -Wl,--emit-relocs -Wl,-T,common/ata
            -Wl,--sort-section=name \
            -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,noexecstack -Wl,--no-warn-rwx-segments
 
-OWN     := main bar art sart draw about play cmp3 prefs libhost loadwin snd snddsp feed hostirq term div64 stsearch finddlg vgm vgmfile vgmplay midiplay ym dspsn dspgms sncmd sncpu vgmcpu opncpu oplcpu aycpu sndxb feedxb dspopn opnd egmath dspopl opld dspmp3 elog pcm mp3frame inf tags rgain probe list order m3u netsrc urldlg \
+OWN     := main bar art sart draw about play cmp3 prefs libhost perfwin snd snddsp feed hostirq term termapp sndvol div64 stsearch finddlg vgm vgmfile vgmplay midiplay ym dspsn dspgms sncmd sncpu vgmcpu opncpu oplcpu aycpu sndxb feedxb dspopn opnd egmath dspopl opld dspmp3 elog pcm mp3frame inf tags rgain probe list order m3u netsrc urldlg \
            stream plat_tos
 # (util, conn, net_tos, sting: phase 7's streams; ovl and tls_ovl: https on a
 # Direct connection through TLS.OVL, beside the program with CACERT.PEM)
 CSRC    := bidi charset pic png inflate jpegdc dirlist util futil conn ovl scrfmt http medialib
 CTP     := tjpgd
 CATARI  := libc tos gem crash dspjpeg net_tos sting tls_ovl
-CUI     := mbar iconify fsel fontsel aboutbox aboutline alert dialog av cpucheck text offdraw click dd popup help filepick badge transport busy field clip settings dlgbuild tooltip libgem picpens
+CUI     := mbar iconify fsel fontsel aboutbox aboutline alert dialog av cpucheck text offdraw click dd popup help filepick badge transport busy field clip settings dlgbuild tooltip libgem picpens loadwin
 ifeq ($(CPU),68000)
 # the STE: no DSP, so its programs and their tables not carried (dspstub.c
 # answers for them, as on a Falcon whose DSP is missing)
@@ -222,7 +222,7 @@ $(OBJDIR)/feedxb.o: common/atari/feedfb.c common/atari/feedxb.h $(HDRS) | $(OBJD
 	$(CC) $(CFLAGS) $(OWNWARN) -DFEED_XB_IN -c -o $@ $<
 # the sound (common's, from EPlay's: snd.c, feed.c, ym.c, sndfb.c, feedfb.c)
 # with EPlay's own warnings
-SNDCOMMON := snd feed ym sndfb feedfb
+SNDCOMMON := snd sndvol feed ym sndfb feedfb
 $(addprefix $(OBJDIR)/,$(addsuffix .o,$(SNDCOMMON))): $(OBJDIR)/%.o: common/atari/%.c $(HDRS) | $(OBJDIR)
 	$(CC) $(CFLAGS) $(OWNWARN) -c -o $@ $<
 $(OBJDIR)/%.o: atari/%.c $(HDRS) | $(OBJDIR)

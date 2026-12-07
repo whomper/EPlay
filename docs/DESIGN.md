@@ -2708,7 +2708,7 @@ it in 1.44".
 
 - **The volume, logarithmic, 24 steps** (17 Nov 2026: "it should be logarithmic and not
   linear. The lower volume is not low enough just before full off"; the choice "24 steps, fine at
-  top"). `VOL_MAX` is 24. `play.c`'s `vol_att[]` gives each step's attenuation in 1.5 dB units:
+  top"). `VOL_MAX` is 24. `play.c`'s `vol_att[]` (common's `sndvol.c` since 1.72) gives each step's attenuation in 1.5 dB units:
   1.5 dB a step to 18 dB, 3 dB to 39, 6 dB to 60, so step 1 is 60 dB down (it was 22.5 dB with 16
   linear steps). `src/attq15.h`'s `att_q15()` turns it into a Q15 gain: the old 16 values, then a
   halving each 4 steps. The Falcon's codec takes 22.5 dB at most; the rest goes on the samples where
@@ -3584,6 +3584,23 @@ Falcon's rows that move change with any change to the layout (common's
 two statics renamed: the 8-file start 670, Settings closed 40 -> 50): the
 program's size and places, the 200 Hz clock's phase against them, not
 the library's code, which runs in none of these rows.
+
+Three more of EPlay's parts are common's since 1.72 (the hub, 6 Dec 2026),
+for EVideo: the Performance window, the terminate handler and the volume.
+`ui/perfwin.c` (was `ui/loadwin.c`) gives common's `ui/loadwin.c` EPlay's
+rows (the processor, a Falcon's DSP with what runs on it, the music
+ready), its figures once a second from `play_load`, the scale's steps
+(`lw_scale_ms`) and EPLAY.INF's `LOADWINDOW=`; the drawing, the two views
+and the click are common's, with the same "EPLAY load" lines for the rigs.
+Common's `atari/term.c` is EPlay's handler made the family's (its XBRA id
+now 'AETM'): the tick, then the program's `term_app`, then the sound;
+EPlay's `atari/termapp.c` is that hook (the host port's interrupt, the DSP
+given back where EPlay or an album art's decode holds it). The volume's
+steps and gains are common's `atari/sndvol.c` (`snd_vol_att`,
+`snd_gain_of`, and `snd_set_att` for the STE's LMC1992 and the XBIOS's
+codec); EPlay keeps on top what is its own: ReplayGain, an MP3's
+`global_gain` through the FDI, and the Falcon's codec at the volume while
+no file is open.
 
 The parts:
 

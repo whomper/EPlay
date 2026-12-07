@@ -32,7 +32,7 @@
 #include "play.h"
 #include "tooltip.h"
 #include "libhost.h"
-#include "loadwin.h"
+#include "perfwin.h"
 #include "netsrc.h"
 #include "prefs.h"
 #include "list.h"

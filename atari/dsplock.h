@@ -13,7 +13,7 @@
 
 #include "tos.h"
 
-extern volatile short dsp_held;		/* (term.c's) */
+extern volatile short dsp_held;		/* (termapp.c's) */
 
 static inline long dsp_lock(void)
 {

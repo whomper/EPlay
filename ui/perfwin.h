@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Copyright (C) 2026 AERA | Erez Yaary */
 /*
- * loadwin.h - the Performance window (View > Performance): the
+ * perfwin.h - the Performance window (View > Performance): the
  * processor's and the DSP's share of the time the music takes, and the music ready ahead.
  */
-#ifndef LOADWIN_H
-#define LOADWIN_H
+#ifndef PERFWIN_H
+#define PERFWIN_H
 
 int loadw_open(void);		/* opened, or topped when open: 0 when no window is left */
 void loadw_close(void);
