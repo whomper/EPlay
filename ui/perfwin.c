@@ -23,9 +23,9 @@
 
 /* the rows: the processor's, the DSP's (a Falcon's) with what it does
    under it, the music ready */
-static LW_ROW rows[3];
-static int nrows, has_dsp;
-static long cap, seen;		/* the queue's whole, the most ahead seen in it */
+static LW_ROW pw_rows[3];
+static int pw_nrows, has_dsp;
+static long pw_cap, pw_seen;		/* the queue's whole, the most ahead seen in it */
 
 static const char *cpu_name(void)
 {
@@ -44,7 +44,7 @@ static void look(void)
 	PLAYLOAD l;
 	char s[32], f[16], g[16], e[12], d[96];
 	long ms, most;
-	int lead = nrows - 1;
+	int lead = pw_nrows - 1;
 	play_load(&l);
 	snprintf(d, sizeof(d), "EPLAY load cpu %d dsp %d (%s) lead %ld of %ld\n", l.cpu, l.dsp, l.dsp_what, l.lead_ms,
 		 l.lead_most);
@@ -61,13 +61,13 @@ static void look(void)
 		lw_meter(1, l.dsp, 0, 0);
 	}
 	ms = l.lead_ms >= 0 ? l.lead_ms / 100 * 100 : -1;	/* (tenths of a second: drawn when they change) */
-	if (l.lead_most != cap || l.lead_ms < 0) {		/* (another play, or none) */
-		cap = l.lead_most;
-		seen = 0;
+	if (l.lead_most != pw_cap || l.lead_ms < 0) {		/* (another play, or none) */
+		pw_cap = l.lead_most;
+		pw_seen = 0;
 	}
-	if (l.lead_ms > seen)
-		seen = l.lead_ms;
-	most = lw_scale_ms(seen, cap);
+	if (l.lead_ms > pw_seen)
+		pw_seen = l.lead_ms;
+	most = lw_scale_ms(pw_seen, pw_cap);
 	snprintf(d, sizeof(d), "EPLAY load scale %ld\n", most);
 	nf_debug(d);
 	if (ms < 0) {
@@ -86,13 +86,8 @@ static void look(void)
 		l.voices > 0 && l.voices < l.of ? "Fewer voices for now: the oldest give way." : "Click for one line.");
 }
 
-static int place(short *x, short *y)
-{
-	return settings_loadwindow(x, y);
-}
-
 static LW_DEF def = {
-	rows, 0, 13, "EPLAY load", "Nothing plays.", look, play_load_watch, draw_forget, place,
+	pw_rows, 0, 13, "EPLAY load", "Nothing plays.", look, play_load_watch, draw_forget, settings_loadwindow,
 	settings_set_loadwindow, settings_loadwindow_line, settings_set_loadwindow_line
 };
 
@@ -104,22 +99,22 @@ int loadw_open(void)
 #else
 		has_dsp = (get_cookie(0x5F4D4348L) >> 16) == 3;	/* '_MCH': a Falcon */
 #endif
-		nrows = 0;
-		memset(rows, 0, sizeof(rows));
-		rows[nrows].kind = LW_METER;
-		rows[nrows++].label = cpu_name();
+		pw_nrows = 0;
+		memset(pw_rows, 0, sizeof(pw_rows));
+		pw_rows[pw_nrows].kind = LW_METER;
+		pw_rows[pw_nrows++].label = cpu_name();
 		if (has_dsp) {
-			rows[nrows].kind = LW_METER;
-			rows[nrows].label = "DSP";
-			rows[nrows++].sub = 1;
+			pw_rows[pw_nrows].kind = LW_METER;
+			pw_rows[pw_nrows].label = "DSP";
+			pw_rows[pw_nrows++].sub = 1;
 		}
-		rows[nrows].kind = LW_BAR;
-		rows[nrows].label = "Music ready";
-		rows[nrows++].small = "Ready";
-		def.nrows = nrows;
+		pw_rows[pw_nrows].kind = LW_BAR;
+		pw_rows[pw_nrows].label = "Music ready";
+		pw_rows[pw_nrows++].small = "Ready";
+		def.nrows = pw_nrows;
 		def.lab_cols = (short)(has_dsp ? 23 : 13);	/* ("synth: 16 of 16 voices"; "Music ready") */
-		cap = -1;
-		seen = 0;
+		pw_cap = -1;
+		pw_seen = 0;
 	}
 	return lw_open(&def);
 }
