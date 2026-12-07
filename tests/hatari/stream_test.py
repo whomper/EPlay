@@ -138,6 +138,8 @@ class Station(threading.Thread):
             if ctx:
                 try:
                     c.settimeout(60)
+                    if getattr(ctx, "_fresh", None):
+                        ctx = ctx._fresh()
                     c = ctx.wrap_socket(c, server_side=True)
                     c.settimeout(None)
                     self.log.append("TLS " + c.version() + " " + c.cipher()[0])
@@ -355,6 +357,16 @@ def make_certs(w):
         ctx.set_ciphers(os.environ["HTTPS_CIPHERS"])
     if os.environ.get("HTTPS_CURVE"):
         ctx.set_ecdh_curve(os.environ["HTTPS_CURVE"])
+    # (HTTPS_NORESUME=1: every connection a full handshake, no session
+    # resumed and no ticket: a reconnect does its key exchange again)
+    if os.environ.get("HTTPS_NORESUME"):
+        def fresh():
+            c2 = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            c2.load_cert_chain(srv, skey)
+            c2.options |= ssl.OP_NO_TICKET
+            c2._fresh = fresh
+            return c2
+        ctx = fresh()
     return ca, ctx
 
 
