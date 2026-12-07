@@ -132,7 +132,9 @@ def save(r, spec):
 
 # the "Replace" button of the dialog's question, on the screen (TOS's
 # alert centres it; found from 4-question's screenshot)
-REPLACE_AT = {"*": (278, 272)}
+REPLACE_AT = {"*": (278, 272),
+              # (a 400-line screen: the alert 40 pixels higher, centred)
+              "STE:mono": (278, 232), "ST:mono": (278, 232)}
 
 
 def main():
