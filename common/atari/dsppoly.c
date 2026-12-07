@@ -34,7 +34,9 @@
 #define HTXM    (*(volatile unsigned char *)0xffffa206L)
 #define HTXL    (*(volatile unsigned char *)0xffffa207L)
 
-#define DSP_MIN 1024		/* smaller records: the 68030's (a reload costs ~11 ms) */
+#ifndef DSP_MIN
+#define DSP_MIN 1024
+#endif		/* smaller records: the 68030's (a reload costs ~11 ms) */
 
 long get_cookie(long id);
 void conn_log(const char *who, const char *dir, const char *text, long n);
