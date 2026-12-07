@@ -707,7 +707,7 @@ static void decode(void)
 	if (on_dsp) {
 		/* the DSP free? (taken by another program, or by EPlay's own
 		   music: then the 68030 would do it, too slowly for GEM) */
-		if (trap14_w(104) == -1) {	/* Dsp_Lock */
+		if ((short)trap14_w(104) == -1) {	/* Dsp_Lock: its word */
 			fail("the DSP is in use, so it is left out");
 			return;
 		}

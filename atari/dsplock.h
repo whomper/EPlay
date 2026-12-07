@@ -17,7 +17,8 @@ extern volatile short dsp_held;		/* (termapp.c's) */
 
 static inline long dsp_lock(void)
 {
-	long r = trap14_w(104);		/* Dsp_Lock */
+	long r = (short)trap14_w(104);	/* Dsp_Lock: its word, -1 refused (the
+					   long's high word is not set by every TOS) */
 	if (r != -1)
 		dsp_held = 1;
 	return r;
