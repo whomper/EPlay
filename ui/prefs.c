@@ -750,6 +750,8 @@ static void lib_signin(SETTINGS *s, void *user)
 	memset(d_lpass, 0, sizeof(d_lpass));
 }
 
+static short o_lserver, o_lpass, o_lsign;	/* the Library page's, for the rigs' clicks (drawn) */
+
 static void page_library(SETTINGS *s, short x, short y, void *user)
 {
 	(void)y;
@@ -757,12 +759,12 @@ static void page_library(SETTINGS *s, short x, short y, void *user)
 	set_text(s, x, set_y(s, 0), "Platform:");
 	set_popup(s, (short)(x + 10), set_y(s, 0), 12, lplat_lab, 2, &d_lplat);
 	set_text(s, x, set_y(s, 2), "Server:");
-	set_long(s, (short)(x + 10), set_y(s, 2), d_lacct.server, 30, (short)(sizeof(d_lacct.server) - 1), 0);
+	o_lserver = set_long(s, (short)(x + 10), set_y(s, 2), d_lacct.server, 30, (short)(sizeof(d_lacct.server) - 1), 0);
 	set_text(s, x, set_y(s, 3), "User:");
 	set_long(s, (short)(x + 10), set_y(s, 3), d_lacct.user, 20, (short)(sizeof(d_lacct.user) - 1), 0);
 	set_text(s, x, set_y(s, 4), "Password:");
-	set_long(s, (short)(x + 10), set_y(s, 4), d_lpass, 20, (short)(sizeof(d_lpass) - 1), '*');
-	set_button(s, (short)(x + 10), set_y(s, 5), 10, "Sign in", lib_signin, 0);
+	o_lpass = set_long(s, (short)(x + 10), set_y(s, 4), d_lpass, 20, (short)(sizeof(d_lpass) - 1), '*');
+	o_lsign = set_button(s, (short)(x + 10), set_y(s, 5), 10, "Sign in", lib_signin, 0);
 	set_text(s, (short)(x + 22), set_y(s, 5), d_lstate);
 	set_text(s, x, set_y(s, 7), "Its MP3 for the Falcon:");
 	set_radio(s, x, set_y(s, 8), 12, lkbps_lab, 3, &d_lkbps);
@@ -787,6 +789,18 @@ static void drawn(OBJECT *tree, short band)
 	snprintf(l, sizeof(l), "EPLAY settings %d %d %d %d\n", tree[0].ob_x, tree[0].ob_y, tree[0].ob_width,
 		 tree[0].ob_height);
 	nf_debug(l);
+	/* (and the Library page's server, password and Sign in, the
+	   middle of each: lib_test.py's signin case) */
+	if (o_lsign > 0 && o_lserver > 0 && o_lpass > 0) {
+		short o[3], k, x, y;
+		o[0] = o_lserver, o[1] = o_lpass, o[2] = o_lsign;
+		for (k = 0; k < 3; k++) {
+			objc_offset(tree, o[k], &x, &y);
+			snprintf(l, sizeof(l), "EPLAY settings %s %d %d\n", k == 0 ? "server" : k == 1 ? "password" : "signin",
+				 x + tree[o[k]].ob_width / 2, y + tree[o[k]].ob_height / 2);
+			nf_debug(l);
+		}
+	}
 }
 
 /* an out-of-range port refused, saying what to type (D30, C21); left

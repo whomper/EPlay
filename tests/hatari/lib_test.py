@@ -72,6 +72,13 @@ Cases:
           padded to some 3.9 KB and sent with the body at once: the read
           that ends a head fills EPlay's 4 KB buffer; 1.63 called that
           "no answer" (a real Jellyfin on a LAN, 29 Nov 2026)
+  signin  (7 Dec 2026: a bare address refused at the sign-in, "not an
+          address") no account in EPLAY.INF but the user; Settings opens on
+          Library (RIGSET=1), the server typed as a bare address, 127.0.0.1
+          (the stand-in on Jellyfin's 8096), the password, Sign in: the
+          stand-in asked at /Users/AuthenticateByName, EPlay says it signed
+          in, and OK and Control+Q keep LIBSERVER=http://127.0.0.1:8096 and
+          the stand-in's key
   resume  the episode heard to 12 s before (PODHEARD.TXT, with its bytes a
           second): its first request asks for its bytes from there, the
           time shown from 12 s; Space pauses, and PODHEARD.TXT then holds
@@ -111,9 +118,10 @@ def key(fifo, code):
         cmd(fifo, "hatari-event", "keypress", code)
 
 
+PASSWORD = "rigpass"        # (letters alone: xdotool's "-" came out another key through Hatari)
 PLAY_AT = ("432", "385")
 ROW1_AT = ("200", "122")               # (the window's first row, as it first opens)               # (the library window's Play button, as it first opens)
-CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "episode", "norange", "resume", "pictures", "gallery", "picplay", "web", "longhead", "vbrhead", "vbrnohead"]
+CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "episode", "norange", "resume", "pictures", "gallery", "picplay", "web", "longhead", "vbrhead", "vbrnohead", "signin"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -126,12 +134,12 @@ SEEKSECS = 30                           # (the seek case's one song)
 class Jellyfin(threading.Thread):
     """the stand-in: Jellyfin's answers as libjf.c asks for them"""
 
-    def __init__(self, mp3):
+    def __init__(self, mp3, port=0):
         super().__init__(daemon=True)
         self.mp3 = mp3
         self.sock = socket.socket()
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.sock.bind(("127.0.0.1", 0))
+        self.sock.bind(("127.0.0.1", port))
         self.sock.listen(4)
         self.port = self.sock.getsockname()[1]
         self.log = []
@@ -224,6 +232,28 @@ class Jellyfin(threading.Thread):
             r = re.search(r"(?im)^range: (.*?)\s*$", head)
             self.log.append(line + (" [range %s]" % r.group(1) if r else ""))
             more = ""
+            if line.startswith("POST /Users/AuthenticateByName"):
+                # (the sign-in: its JSON body after the head, as long as it says)
+                n = re.search(r"(?im)^content-length: (\d+)", head)
+                body = req.split(b"\r\n\r\n", 1)[1]
+                while n and len(body) < int(n.group(1)):
+                    d = c.recv(1024)
+                    if not d:
+                        break
+                    body += d
+                try:
+                    j = json.loads(body.decode(errors="replace"))
+                except ValueError:
+                    j = {}
+                self.log.append("sign-in as %r, a password of %d" % (j.get("Username"), len(j.get("Pw") or "")))
+                if j.get("Username") == "listener" and j.get("Pw") == PASSWORD:
+                    self.log.append("signed in")
+                    a = json.dumps({"AccessToken": KEY, "User": {"Id": UID, "Name": "listener"}}).encode()
+                    c.sendall(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n"
+                              b"Connection: close\r\n\r\n" % len(a) + a)
+                else:
+                    c.sendall(b"HTTP/1.0 401 Refused\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                return
             if path.startswith("/live.mp3"):
                 # (a station: no length, the first 3 s at once, then the
                 # music's own bytes a second, round and round)
@@ -323,7 +353,7 @@ def run(work, case, spec):
     song = open(mp3, "rb").read()
     if case.startswith("vbr"):
         song = first_frame_64(song, case == "vbrhead")
-    jf = Jellyfin(song)
+    jf = Jellyfin(song, 8096 if case == "signin" else 0)	# (signin: Jellyfin's own port, the one a bare address takes)
     jf.ranges = case != "norange"
     jf.ticks = case == "seek"
     jf.padhead = 3900 if longhead else 0
@@ -359,7 +389,12 @@ def run(work, case, spec):
         jf.pictures = True
         jf.artists = 12
     jf.start()
-    with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
+    if case == "signin":
+        with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
+            fh.write("LIBRARY=1\r\nLIBUSER=listener\r\nLIBDEVICE=atari-rig\r\nLOG=1\r\nRIGSET=1\r\n"
+                     "WINDOW=87,89,472,251\r\n\r\n")
+    else:
+      with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
         fh.write("LIBRARY=1\r\nLIBSERVER=http://127.0.0.1:%d\r\nLIBUSER=listener\r\nLIBUID=%s\r\nLIBKEY=%s\r\n"
                  "LIBDEVICE=atari-rig\r\nLIBKBPS=192\r\nLOG=1\r\nWINDOW=87,89,472,251\r\n%s\r\n" % (
                      jf.port, UID, KEY, "LIBWINDOW=39,64,400,300,1\r\n" if case == "keep" else
@@ -387,7 +422,8 @@ def run(work, case, spec):
             for k, s in enumerate(SONGS[:1] if case in ("seek", "whole", "vbrhead", "vbrnohead") else SONGS):
                 fh.write("#EXTINF:%d,Test Card - Song %d\r\njellyfin:%s\r\n" % (secs, k + 1, s))
     with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
-        fh.write(("C:\\LIB.M3U" if case not in ("window", "dblclick", "keep", "pictures", "gallery") else "") + "\r\n")
+        fh.write(("C:\\LIB.M3U" if case not in ("window", "dblclick", "keep", "pictures", "gallery", "signin") else "") +
+                 "\r\n")
     natfeats(hd)
     m = machines.Machine(spec, hd)
     net = m.network(40000)
@@ -403,7 +439,7 @@ def run(work, case, spec):
                                           "--statusbar", "no", "--auto", "C:\\LAUNCH.PRG"]
     env = m.env()
     x = None
-    if case in ("window", "dblclick", "pictures", "gallery", "picplay"):
+    if case in ("window", "dblclick", "pictures", "gallery", "picplay", "signin"):
         disp = ":%d" % (60 + os.getpid() % 30)
         x = machines.xvfb(disp)
         env = m.env(dict(os.environ, DISPLAY=disp, SDL_VIDEODRIVER="x11"))
@@ -425,6 +461,64 @@ def run(work, case, spec):
             ok = opened.split()[3:7] == ["39", "64", "400", "300"] and kept == ["39,64,400,300,1"]
             return ok, m.describe(), "opened at start: %s; EPLAY.INF after the quit: LIBWINDOW=%s" % (
                 opened.strip() or "no library window", kept)
+        if case == "signin":
+            def xdo(*a):
+                return subprocess.run(["xdotool", *a], env=env, capture_output=True, text=True).stdout
+            wait_line(log, lambda l: l.startswith("EPLAY window"), 60)
+            time.sleep(4)
+            win = []
+            for _ in range(50):
+                win = (xdo("search", "--name", "Hatari") or xdo("search", "--class", "hatari")).split()
+                if win:
+                    break
+                time.sleep(0.2)
+            xdo("windowfocus", win[0])
+            xdo("key", "--delay", "120", "ctrl+comma")
+            at = {}
+            for _ in range(60):
+                text = open(log, errors="replace").read()
+                at = {k: (x_, y_) for k, x_, y_ in re.findall(r"EPLAY settings (server|password|signin) (\d+) (\d+)", text)}
+                if len(at) == 3:
+                    break
+                time.sleep(0.5)
+            if len(at) < 3:
+                return False, m.describe(), "Settings' Library page never drawn"
+            time.sleep(2)
+
+            def click(k):
+                xdo("mousemove", "--window", win[0], *at[k])
+                time.sleep(0.3)
+                xdo("click", "1")
+                time.sleep(1)
+            click("server")
+            xdo("type", "--delay", "150", "127.0.0.1")
+            time.sleep(1)
+            click("password")
+            xdo("type", "--delay", "150", PASSWORD)
+            time.sleep(1)
+            cmd(fifo, "hatari-shortcut", "screenshot")
+            click("signin")
+            done = wait_line(log, lambda l: l.startswith("LOG Settings: signed in") or
+                             l.startswith("LOG Settings: the library's sign-in refused"), 60) or ""
+            time.sleep(2)
+            cmd(fifo, "hatari-shortcut", "screenshot")
+            if "refused" in done:
+                xdo("key", "Return")        # (the alert)
+                time.sleep(2)
+            xdo("key", "Return")            # (OK)
+            time.sleep(3)
+            xdo("key", "--delay", "120", "ctrl+q")
+            wait_line(log, lambda l: l.startswith("LOG quit: out of the AES"), 30)
+            time.sleep(1)
+            inf = open(machines.ci_path(hd, "EPLAY.INF"), errors="replace").read()
+            server = re.findall(r"(?m)^LIBSERVER=(.*?)\s*$", inf)
+            keyk = re.findall(r"(?m)^LIBKEY=(.*?)\s*$", inf)
+            asked = [r for r in jf.log if r.startswith("POST /Users/AuthenticateByName")]
+            ok = done.startswith("LOG Settings: signed in") and bool(asked) and "signed in" in jf.log and \
+                server == ["http://127.0.0.1:8096"] and keyk == [KEY]
+            return ok, m.describe(), "typed 127.0.0.1; %s; asked %d time(s); EPLAY.INF after the quit: LIBSERVER=%s, " \
+                "the key %s" % (done[4:].strip() or "nothing said", len(asked), server, "kept" if keyk == [KEY] else
+                                "not kept")
         if case == "picplay":
             played = wait_line(log, said, 120)
             if not played or not played.startswith("EPLAY playing"):
