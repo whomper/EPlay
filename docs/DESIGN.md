@@ -3566,6 +3566,25 @@ list, drawing and the overlay's loading. The tests are common's
 (`common/tests/libwin`, `medialib`, `libgem`, `http`, `scrfmt`), built
 and run by EPlay's `make test` against the sources EPlay builds.
 
+Measured at the switch-over (6-7 Dec 2026, against 1.71 as released, at
+the shipped layout, two passes each, the best of each row): every library
+rig case passes on Falcon-4:256 with NVDI (`episode` failed once with a
+Right taken three times while the speed run's two emulators shared the
+machine, and passed in both runs again alone). On Falcon-4:16 every row
+is within a tick of 1.71's but the start with 8 files given, 655 -> 675
+ms: one background turn just after the start comes out at 20 ms (the
+rig counts stretches of 20 ms and over) where 1.71's stayed under it. On
+the STE (no cache) 10 s forward 205 -> 215, Down 255 -> 265, the mini
+player's bar 235 -> 245 and the 8-file start 1690 -> 1705, with others
+quicker (a WAV's start 1415 -> 1405, a double click's picture 390 ->
+380). 1.71 itself with nothing but 17 KB of text and 6 KB of BSS
+added (no code changed) comes out the same way on the STE (Down 265, 10
+s forward 215, Position bar 205 -> 215, Pause 85 -> 100), and the
+Falcon's rows that move change with any change to the layout (common's
+two statics renamed: the 8-file start 670, Settings closed 40 -> 50): the
+program's size and places, the 200 Hz clock's phase against them, not
+the library's code, which runs in none of these rows.
+
 The parts:
 
 - `src/lib.h`: the interface. A platform only makes requests (sign in,
