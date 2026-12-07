@@ -3602,6 +3602,21 @@ codec); EPlay keeps on top what is its own: ReplayGain, an MP3's
 `global_gain` through the FDI, and the Falcon's codec at the volume while
 no file is open.
 
+Measured after those three moves (7 Dec 2026), the pads refitted to 1.71's map
+(common's two loadwin.c statics renamed, AERA-Atari 6322e18b, so that each
+section can be held), against 1.71 as released at the shipped layout, two
+passes each: on Falcon-4:16 the start with 8 files 655 -> 680 ms and in
+the mini player 545 -> 565; on the STE the 8-file start 1685 -> 1695, the
+mini player's start 940 -> 950 and View > Mini player's bar 230 -> 245;
+every other row within a tick, several quicker. Both builds again with the
+rig's floor at 10 ms instead of 20 (PROF=10): on the Falcon and for the
+STE's bar the same turns, within a tick (a background turn of 15 to 20 ms
+either side of the floor; the hub cleared these rows); on the STE's two
+starts every turn after the first event call the same, and AESSTART 715 ->
+720 and 385 -> 395: the program 16 KB bigger (common's HTTP client with
+its inflate, from the library's move; common's window engines) to load and
+relocate. Those two went to the owner through the hub.
+
 The parts:
 
 - `src/lib.h`: the interface. A platform only makes requests (sign in,
