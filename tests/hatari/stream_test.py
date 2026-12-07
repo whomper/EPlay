@@ -503,7 +503,8 @@ def run(work, case, spec):
         ca, ctx = make_certs(w)
         if case == "gcm":
             ctx.maximum_version = ssl.TLSVersion.TLSv1_2
-            ctx.set_ciphers("ECDHE-RSA-AES128-GCM-SHA256")
+            # (HTTPS_CIPHERS: another cipher for the same measure)
+            ctx.set_ciphers(os.environ.get("HTTPS_CIPHERS") or "ECDHE-RSA-AES128-GCM-SHA256")
         shutil.copy(ca, os.path.join(hd, "CACERT.PEM"))
         shutil.copy(os.path.join(TOP, "common", "tlsovl", "tls.ovl"), os.path.join(hd, "TLS.OVL"))
         ts = socket.socket()
