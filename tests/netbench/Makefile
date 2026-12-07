@@ -5,7 +5,9 @@
 # code for every machine:
 #   make            build/NETTEST.TOS and build/NETTEST4.TTP (NETTEST 4:
 #                   the same through STinG and its driver; its rig is
-#                   stingrig.py, root, real STinG in Hatari with the card)
+#                   stingrig.py, root, real STinG in Hatari with the card;
+#                   NETTEST 7's web mode's, webrig.py: stand-ins for the
+#                   DNS and HTTP servers at the Pi's address)
 #   make test       the host build (on model.c, a DP8390) against this
 #                   computer's own network stack through a TAP interface
 #                   (root), netbench.py serving: fakewire.py, whole and

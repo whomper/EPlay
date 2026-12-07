@@ -17,6 +17,58 @@ Ports dialog, the same ARP. What it does faster:
     own on the card, so they are written while a big frame goes out;
   - on a 68030 the data cache is off only while the card is touched.
 
+What aeranec-7 (driver 01.06) changes
+  - On a TT or Falcon, the 200 Hz timer took up to six frames off the
+    card inside Timer C's interrupt, at IPL 5, before TOS's handler had
+    counted the tick: up to 1.2 ms on an emulated stock Falcon. All that
+    time the 200 Hz clock was a step behind Timer C's count, so a program
+    that reads its time from the two (EPlay does) found its sound timer's
+    ticks 6 ms apart when they were 1.1 ms apart. 01.06 runs TOS's
+    handler first and takes the frames after it, at the IPL of the code
+    the tick interrupted: the clock is on time and every interrupt that
+    code allows comes. The hook itself now holds Timer C for under 60 us.
+  - When STinG (or a program) calls the driver at IPL 5 or more, the
+    driver no longer waits for the card there: it takes one frame a
+    call, sends a frame only when the transmitter is free (on a
+    half-duplex switch it can wait 2 ms or more behind other frames and
+    collisions), and leaves an overrun's 2 ms wait for the card to stop
+    to the next call.
+  - It records the longest stretch it kept interrupts held off, and
+    where, and NETTEST prints it after each part: "the longest time with
+    interrupts held off: N us" (cntrl 'AH').
+  - Measured in the emulator (an EtherNEC on a stock Falcon and an 8 MHz
+    ST, STinG 1.26, a tick at 997 Hz on Timer A as EPlay has it, TCP in
+    and out, the switch in full and in half duplex with its deferrals
+    and collisions): the tick's longest gap by EPlay's clock 6.0 ms with
+    01.05 on the Falcon, 1.1 ms with 01.06; the longest stretch held off
+    1223 us with 01.05, 104 us with 01.06; an ST was 1.1 ms with both
+    (no timer there). The speed is the same, within the runs' spread
+    (Falcon 210-224 KB/s out, 179-213 in; ST 77-79 out, 68-76 in).
+
+What aeranec-6 (driver 01.05) changes
+  - 01.04 set the card to half duplex by writing CONFIG3's FUDUP bit. A
+    real card read back $50 (full duplex) afterwards: the write did not
+    take. Realtek's RTL8019AS datasheet says why: CONFIG3 is read only
+    but for its SLEEP and PWRDN bits. FUDUP comes from the card's 93C46
+    EEPROM (its CONFIG3 byte) at power-up, in every configuration mode,
+    jumper mode too. No register can change it. 01.05 doesn't try; it
+    looks at the card and says what it found.
+  - When STinG turns the port on, the driver reads the chip's page 3
+    (CR, 9346CR, CONFIG0 to CONFIG4), the same offsets in page 0 to set
+    beside them, the chip's ID ("Pp"), checks that writes reach page 3
+    (CONFIG2's boot ROM bit turned over and back), and reads the
+    EEPROM's first five words (the configuration bytes and the card's
+    address). It only reads the EEPROM: the chip can't write it without
+    a command the driver never sends. NETTEST 6 prints all of it.
+  - It counts, at each frame it sends, whether the card hears a frame
+    coming in at that moment (RSR's DFR bit). NETTEST 6 prints it for
+    each part: "the carrier: heard at N of M sends". (Whether the bit
+    follows the wire as it happens or keeps the last frame's state isn't
+    in the datasheet; the counts show which.)
+  - NECDUPLX.TTP (its own release, necduplx-N) changes the duplex where
+    it lives, in the card's EEPROM, and can put the EEPROM back.
+  - AERANEC_DUPLEX = FULL no longer changes anything; it is still shown.
+
 What aeranec-5 (driver 01.04) changes
   - The card is set to half duplex when STinG turns the port on. Some
     cards come from their EEPROM in full duplex, but the card sends only
@@ -113,8 +165,7 @@ STinG's settings with AERANEC
                                                      NETTEST 4 says the
                                                      ring holds 9 frames
     STinG Protocols CPX, TCP, Initial RTT and TTL:   leave as they are
-    DEFAULT.CFG, AERANEC_DUPLEX:                     leave it out (half
-                                                     duplex), unless the
+    The card's duplex (NECDUPLX.TTP):                half, unless the
                                                      switch port is set
                                                      to full by hand
   A Receive Window of 4380 brought a Falcon 213 KB/s in by TCP (191 with
