@@ -709,6 +709,10 @@ def run(work, case, spec):
             if case in ("https", "nginx"):
                 note += "; " + ", ".join(l for l in st.log if l.startswith("TLS"))
                 ok = ok and any(l.startswith("TLS ") for l in st.log)
+                # (TLS.OVL 1.19 asks for the DSP per record; with EPlay holding it for
+                # the MP3 it is refused and the 68030 does it: no DSP error either side)
+                ok = ok and "DSP stopped answering." not in text and \
+                    "The DSP is in use by another program." not in text
         elif case in ("cover", "gwcover"):
             from PIL import Image
             shot = sorted(os.listdir(shots))[-1]
