@@ -490,6 +490,10 @@ numbers) and `atari/xalloc.h` (`Mxalloc` where TOS has it, `Malloc` on a TOS tha
 ring). EPlay 1.70's code, the names `snd_*`, `feed_*`, `ym_*`; nothing of EPlay's own is in it (its
 DSP decoder, its playlist, the FDI).
 
+The external clock's measure (220 ms of the DMA counted at `snd_init`'s first `snd_take`) only
+while `snd_ext_use` is 1: a program that plays at the Falcon's own rates alone sets it to 0 before
+`snd_init`, and starts that much sooner (EVideo, 7 Dec 2026: 430 ms to 120 on a Falcon).
+
 What a program does with it (EVideo's ring: `snd_open_raw`):
 
 | Need | Calls |
