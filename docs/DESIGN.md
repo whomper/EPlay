@@ -1067,6 +1067,15 @@ rig has the case (`aiff24`, ten seconds). The log now says how the disk kept up 
 read, the time the reads took and the rate that makes, against what the music takes (24-bit
 stereo at 44.1 kHz 258 KB/s), and the queue's least lead.
 
+A station's log says how the network kept up (7 Dec 2026: a station's queue ran dry on a slow
+network, and the stop's line said only "0 ms of reads", the reads too short for the 200 Hz clock):
+every 20 s a line with the KB come in that time and since the start against what the music takes
+(in per cent, over the clock's time, not the reads'), the queue's lead and its least, its dry
+stretches, the underruns and the DSP's late granules; a line as the queue runs dry (a lead under
+200 ms) and one as it holds a second again; the stop's line the whole play's figures. Each has its
+NatFeats line (`EPLAY net`). The stream rig's `slow` case sends at 70 % of the music's rate and
+checks them.
+
 ### Phase 2's report (3 Nov 2026)
 
 **Set out to do:** MP3 three ways, chosen in the settings: through the FDI at the file's rate,

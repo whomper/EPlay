@@ -31,6 +31,10 @@ Cases:
             uneven pieces (pauses of up to 0.6 s, made up after), and a
             1.5 s stall 8 s in: 16 s of the tone with no gap (the tone 40 s
             long, so no loop of the rig's MP3 falls inside)
+  slow      (7 Dec 2026) a station that, after its 2 s burst, sends at
+            70% of the rate its music takes, as a slow network does: the
+            log's station lines (every 20 s) give about 70% of what the music
+            takes, and say when the queue ran dry
   chunked   the station answers HTTP/1.1 with Transfer-Encoding: chunked (as
             Swiss Radio's CDN does): the chunks taken out, the tone and its
             titles, no gap
@@ -93,7 +97,7 @@ import machines  # noqa: E402
 from natfeats import natfeats  # noqa: E402
 from play_test import cmd, wait_line, tone, REC_RATE  # noqa: E402
 
-CASES = ["live", "drop", "stall", "startfail", "pls", "rough", "chunked", "cover", "gwcover", "logo", "aac", "gateway", "https", "nginx", "url", "urledit",
+CASES = ["live", "drop", "stall", "startfail", "pls", "rough", "slow", "chunked", "cover", "gwcover", "logo", "aac", "gateway", "https", "nginx", "url", "urledit",
          "find", "findrefused", "m3u"]
 METAINT = 8192
 KBPS = 128
@@ -223,6 +227,8 @@ class Station(threading.Thread):
         """the MP3 again and again at its pace (a burst of 2 s first, as
         Icecast sends), a title every 4 s, the metadata every METAINT"""
         rate = KBPS * 1000 // 8
+        if self.case == "slow":
+            rate = rate * 70 // 100      # (the 2 s burst at it too: 1.4 s of music)
         sent, t0, upto, title_at = 0, time.time(), METAINT, 0
         burst = 15 if self.piece > 1024 else 2      # (laut.fm's: 15 s at once)
         pos = 0
@@ -661,7 +667,7 @@ def run(work, case, spec):
         if not played or not played.startswith("EPLAY playing"):
             return False, m.describe(), played or "nothing played"
         # (stall: 3 s more, the music's return after the restart recorded too)
-        time.sleep(17 if case == "stall" else 14 if case in ("drop", "startfail") else 18 if case == "rough" else 10)
+        time.sleep(17 if case == "stall" else 14 if case in ("drop", "startfail") else 18 if case == "rough" else 45 if case == "slow" else 10)
         if case == "logo":
             wait_line(log, lambda l: "album art:" in l or ("logo" in l and "after" in l), 120)
             time.sleep(1)
@@ -734,6 +740,13 @@ def run(work, case, spec):
                     ("late" in l or "lead" in l or "connect" in l or "Normal" in l or "miss" in l)]
             note += "; " + " | ".join(late[-6:])
             ok = ok and gaps == 0 and st.conns <= 2
+        elif case == "slow":
+            # (EPLAY net W% all A% lead L least M dry D, every 20 s)
+            per = [l.split() for l in text.split("\n") if l.startswith("EPLAY net ") and l.split()[2].endswith("%")]
+            dry = [l for l in text.split("\n") if l.startswith("EPLAY net dry")]
+            lines = [l[4:] for l in text.split("\n") if l.startswith("LOG the station")]
+            note += "; " + " | ".join(lines[-3:])
+            ok = len(per) >= 1 and all(60 <= int(w[2][:-1]) <= 80 for w in per) and bool(dry)
         elif case == "pls":
             ok = ok and gaps == 0 and any("/live" in l for l in st.log)
         elif case == "m3u":

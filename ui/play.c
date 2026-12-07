@@ -1438,6 +1438,12 @@ static int take_queue(int unit)
    the time the reads took (the 200 Hz clock's, summed), the queue's
    least lead once a second has played; -1 before */
 static long rd_bytes, rd_ms, rd_forced, q_least = -1;
+/* a station's watch, for the log and the rigs (net_watch): the clock at
+   its first byte and at the last line, the bytes then, the queue's least
+   lead since the last line, its dry stretches and when this one began
+   (0: not dry) */
+static unsigned long nw_t0, nw_last, nw_dry_t;
+static long nw_bytes, nw_least, nw_dry;
 static long disk_kbs;		/* DISKKBS=, the rigs': the file read at most this many KB a second (0: as it comes) */
 
 /* the file read into the queue, a piece at a time, for about ms */
@@ -2723,6 +2729,9 @@ made_ahead:
 	t_gap = 0;
 	t_gap_at = m_changed_at = -1;
 	rd_bytes = rd_ms = rd_forced = 0;
+	nw_t0 = nw_last = nw_dry_t = 0;
+	nw_bytes = nw_dry = 0;
+	nw_least = -1;
 	disk_kbs = settings_diskkbs();
 	fill_last = 0;
 	q_bps = kind && !cmp && !net ? (long)fmt.bytes * rate : 0;
@@ -3564,18 +3573,91 @@ const char *play_stream_note(void)
 	return b;
 }
 
-const char *play_disk_note(void)
+/* bytes a second the music takes, as it comes: an MP3 decoded on the CPU
+   is an MP3's bit rate, not the sound it makes (a FireBee's log, 6 Dec
+   2026) */
+static long need_bps(void)
 {
-	static char b[220];
-	/* (KB/s the music takes, as it comes: an MP3 decoded on the CPU is an
-	   MP3's bit rate, not the sound it makes; a FireBee's log, 6 Dec 2026) */
 	int coded = !kind || (cmp_mp3()
 #if defined(EPLAY_FB) || defined(SND_XB_ON)
 			      && !cmp_wav
 #endif
 			      );
-	long need = !coded ? (dsp ? rate : out_rate) * fmt.bytes / 1024 : bitrate * 125 / 1024;
+	return !coded ? (dsp ? rate : out_rate) * fmt.bytes : bitrate * 125;
+}
+
+/* got bytes in ms against what the music takes then, in per cent (-1:
+   not known); by 16 bytes and tenths of a second, so that an hour's WAV
+   doesn't pass 2^32 */
+static long nw_pct(unsigned long got, unsigned long ms)
+{
+	unsigned long e = (unsigned long)need_bps() / 16 * (ms / 100) / 10;
+	return e ? (long)(got / 16 * 100 / e) : -1;
+}
+
+/* a station's watch, each turn once a second has played (play_step):
+   every 20 s a line (what came in that time and since the start against
+   what the music takes, the queue's lead and its least, its dry
+   stretches, the underruns and the DSP's late granules), a line as the queue runs dry and
+   one as it holds music again; each with its NatFeats line for the rigs.
+   (Its log written once in 20 s: the disk's time is the queue's, which
+   holds seconds) */
+#define NW_EVERY 20000UL
+static void net_watch(long lead)
+{
+	unsigned long now = ms_now();
+	char l[100];
+	if (!nw_t0) {
+		if (!rd_bytes)
+			return;
+		nw_t0 = nw_last = now;
+		nw_bytes = rd_bytes;
+	}
+	if (nw_least < 0 || lead < nw_least)
+		nw_least = lead;
+	if (!nw_dry_t && lead < 200) {
+		nw_dry_t = now ? now : 1;
+		nw_dry++;
+		elog("the station's queue ran dry at %ld ms played: %ld KB come in %lu s, %ld%% of what the music "
+		     "takes", play_ms(), rd_bytes / 1024, (now - nw_t0) / 1000, nw_pct((unsigned long)rd_bytes, now - nw_t0));
+		snprintf(l, sizeof(l), "EPLAY net dry at %ld\n", play_ms());
+		nf_debug(l);
+	} else if (nw_dry_t && lead >= 1000) {
+		elog("the station's queue %ld ms ahead again, after %lu ms", lead, now - nw_dry_t);
+		snprintf(l, sizeof(l), "EPLAY net again after %lu\n", now - nw_dry_t);
+		nf_debug(l);
+		nw_dry_t = 0;
+	}
+	if (now - nw_last >= NW_EVERY) {
+		long w = nw_pct((unsigned long)(rd_bytes - nw_bytes), now - nw_last),
+		     a = nw_pct((unsigned long)rd_bytes, now - nw_t0), fr = 0, late = 0, wmin, wavg;
+		if (dsp)
+			dspmp3_stream_info(&fr, &late, &wmin, &wavg);
+		elog("the station, %lu s in: %ld KB in the last %lu s, %ld%% of what the music takes (%ld%% since it "
+		     "began); the queue %ld ms ahead, its least %ld ms; dry %ld times; %ld underruns, %ld granules late",
+		     (now - nw_t0) / 1000, (rd_bytes - nw_bytes) / 1024, (now - nw_last) / 1000, w, a, lead, nw_least,
+		     nw_dry, (long)snd_underruns, late);
+		snprintf(l, sizeof(l), "EPLAY net %ld%% all %ld%% lead %ld least %ld dry %ld\n", w, a, lead, nw_least, nw_dry);
+		nf_debug(l);
+		nw_last = now;
+		nw_bytes = rd_bytes;
+		nw_least = -1;
+	}
+}
+
+const char *play_disk_note(void)
+{
+	static char b[220];
+	long need = need_bps() / 1024;
 	char sp[24];
+	if (net && nw_t0) {
+		unsigned long t = ms_now() - nw_t0;
+		snprintf(b, sizeof(b), "%ld KB come in %lu s (%ld KB/s, %ld%% of the music's %ld KB/s); the queue's least "
+			 "lead %ld ms; dry %ld times", rd_bytes / 1024, t / 1000,
+			 t >= 1000 ? rd_bytes / 1024 * 10 / (long)(t / 100) : 0, nw_pct((unsigned long)rd_bytes, t), need,
+			 q_least, nw_dry);
+		return b;
+	}
 	if (rd_ms > 0)
 		snprintf(sp, sizeof(sp), "%ld KB/s", rd_bytes / rd_ms * 1000 / 1024);
 	else
@@ -4127,6 +4209,8 @@ int play_step(int ms)
 			      bitrate ? ahead / bitrate * 8 : 0;
 		if (q_least < 0 || lead < q_least)
 			q_least = lead;
+		if (net)
+			net_watch(lead);
 	}
 	if (dsp && t_end) {
 		long fr, late, wmin, wavg;
