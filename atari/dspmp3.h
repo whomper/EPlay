@@ -18,6 +18,7 @@ int dspmp3_open(void);
 int dspmp3_reset_step(void);
 int dspmp3_tick_reset(int after, int wait);	/* the same from the tick: 1 when done */
 int dspmp3_tick_load(void);
+void dspmp3_again(void);	/* locked still: its reset and load again */
 void dspmp3_close(void);	/* unlocked: another program may have it */
 void dspmp3_reset(void);	/* its overlap and filter state cleared (a new file) */
 

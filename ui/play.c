@@ -3863,6 +3863,36 @@ static long crash_vbl_on(void)
 }
 #pragma GCC diagnostic pop
 
+/* a station's DSP that stopped answering: its program loaded again, the
+   DSP kept locked, the connection and the queue kept, the stream taken
+   up from the queue's next frame (the frames the DSP held, a few hundred
+   ms, passed over). A reconnect was two TLS handshakes on Direct, 9.5 to
+   11.5 s of silence, a fault reported 7 Dec 2026. 1 when done */
+static int dsp_again(void)
+{
+	long at;
+	if (!dsp || xs || kind || cmp || gsd || state != PS_PLAYING || !net || net_url || net_lib)
+		return 0;
+	at = play_ms();
+	feed_off();		/* the tick and the DSP's interrupt stopped, as play_stop */
+	hostirq_off();
+	dspmp3_again();
+	base_ms = at;
+	t_end = t_dsp = t_failed = 0;
+	t_frames = 0;
+	s_started = s_end = 0;
+	s_spf = 1152;
+	fr_sent = 0;
+	fr_base = 0;
+	pk_n = 0;
+	t_t0 = t_last = 0;
+	t_gap = 0;
+	t_gap_at = -1;
+	state = PS_IDLE;
+	play_start();		/* (loading 2: the tick resets and loads the DSP) */
+	return 1;
+}
+
 int play_step(int ms)
 {
 	unsigned long t0 = ms_now();
@@ -4009,6 +4039,12 @@ int play_step(int ms)
 				elog("the DSP stalled: started again from %ld ms%s", at,
 				     s_ext ? ", the external clock measured again" : "");
 				t_failed = 0;
+				if (dsp_again()) {
+					elog("the DSP's program loaded again; the station's connection and queue kept");
+					elog_save();
+					play_note_new = 1;
+					return 1;
+				}
 				if (play_seek(at, err, sizeof(err))) {
 					elog_save();
 					play_note_new = 1;

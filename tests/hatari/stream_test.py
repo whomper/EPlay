@@ -380,8 +380,8 @@ def hatari():
 
 def resumed(rec):
     """the music's return after it stopped (0.2 s without sound, past its
-    start): the first 0.6 s of sound running, its tone 0.3 s in (None: none
-    recorded)"""
+    start): the first 0.6 s of sound running, its tone 0.3 s in, and the
+    silence's seconds (None: none recorded)"""
     with wave.open(rec) as w:
         rate, ch, n = w.getframerate(), w.getnchannels(), w.getnframes()
         raw = w.readframes(n)
@@ -404,7 +404,7 @@ def resumed(rec):
     fr, qr = tone([v / 32768 for v in right[c - 2400:c + 2400]], rate)
     return (abs(fl - 1000) < 8 and abs(fr - 1500) < 8 and ql > 0.9 and qr > 0.9,
             "back after %.1f s: left %d Hz (%.0f %%), right %d Hz (%.0f %%)" %
-            ((back - stop) / 50, fl, 100 * ql, fr, 100 * qr))
+            ((back - stop) / 50, fl, 100 * ql, fr, 100 * qr), (back - stop) / 50)
 
 
 def hatari_keeps_parity():
@@ -703,14 +703,22 @@ def run(work, case, spec):
         elif case == "startfail":
             again = [l[4:] for l in text.split("\n") if l.startswith("LOG the DSP stalled: started again")]
             note += "; " + (again[0] if again else "never started again")
-            ok = ok and bool(again) and st.conns >= 2 and "DSP stopped answering." not in text
+            # (since 1.73 the DSP's program loaded again and the connection kept)
+            kept = "the station's connection and queue kept" in text
+            note += "; " + ("connection kept" if kept else "connected again")
+            ok = ok and bool(again) and kept and st.conns == 1 and "DSP stopped answering." not in text
         elif case == "stall":
             again = [l[4:] for l in text.split("\n") if l.startswith("LOG the DSP stalled: started again")]
             note += "; " + (again[0] if again else "never started again")
             back = resumed(rec)
             note += "; " + (back[1] if back else "no sound after the stall")
-            ok = ok and bool(again) and st.conns >= 2 and "DSP stopped answering." not in text and \
-                bool(back) and back[0]
+            # (since 1.73: the DSP's program loaded again, the connection and
+            # the queue kept: one connection, the sound back within 2 s; a
+            # reconnect on Direct was two TLS handshakes, 10 s of silence)
+            kept = "the station's connection and queue kept" in text
+            note += "; " + ("connection kept" if kept else "connected again")
+            ok = ok and bool(again) and kept and st.conns == 1 and "DSP stopped answering." not in text and \
+                bool(back) and back[0] and back[2] < 2.0
         elif case == "find":
             found = [l for l in text.split("\n") if "Find station:" in l]
             note += "; " + " | ".join(l[4:] for l in found)

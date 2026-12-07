@@ -223,6 +223,20 @@ int dspmp3_tick_reset(int after, int wait)
 	}
 }
 
+/* the program loaded again with the DSP kept locked (no other program
+   can take it between): its next reset and load from the tick, as after
+   dspmp3_open (a station's stall: its connection and queue kept) */
+void dspmp3_again(void)
+{
+	failed = 0;
+	f_what = 0;
+	put_n = 0;
+	item = 0;
+	done_w = 0;
+	rst = 0;
+	t_rst = t_cnt = 0;
+}
+
 void dspmp3_close(void)
 {
 	if (locked) {

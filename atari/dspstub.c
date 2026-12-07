@@ -21,6 +21,7 @@ int dspmp3_open(void) { return DSPMP3_NONE; }
 int dspmp3_reset_step(void) { return 1; }
 int dspmp3_tick_reset(int after, int wait) { (void)after; (void)wait; return 1; }
 int dspmp3_tick_load(void) { return 1; }
+void dspmp3_again(void) { }
 void dspmp3_close(void) { }
 void dspmp3_reset(void) { }
 void dspmp3_tick_send(const unsigned long *pk, int n) { (void)pk; (void)n; }
