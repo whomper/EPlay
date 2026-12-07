@@ -30,7 +30,7 @@
 static const LW_DEF *def;
 static int nrows;		/* def's, no more than LW_MAX_ROWS */
 static short lw = -1;
-static GRECT work;
+static GRECT lw_work;
 static unsigned long next_at;	/* (200 Hz: the next look) */
 
 /* a meter's state as last drawn: lit segments, the held one (-1 none),
@@ -186,12 +186,12 @@ static void pat_fill(GRECT *r, int density)
 
 static short meter_y(int row)
 {
-	return (short)(work.y + row_y[row]);
+	return (short)(lw_work.y + row_y[row]);
 }
 
 static void seg_rect(int row, int k, GRECT *r)
 {
-	r->x = (short)(work.x + met_x[row] + k * seg_w + 1);
+	r->x = (short)(lw_work.x + met_x[row] + k * seg_w + 1);
 	r->y = (short)(meter_y(row) + 1);
 	r->w = (short)(seg_w - 2);
 	r->h = (short)(seg_h - 2);
@@ -219,7 +219,7 @@ static void draw_seg(int row, int k, int on)
 static void meter_box(int row)
 {
 	GRECT r;
-	r.x = (short)(work.x + met_x[row] - 1);
+	r.x = (short)(lw_work.x + met_x[row] - 1);
 	r.y = (short)(meter_y(row) - 1);
 	r.w = (short)(segs * seg_w + 2);
 	r.h = (short)(seg_h + 2);
@@ -233,7 +233,7 @@ static void meter_box(int row)
 
 static void scale(int row, int pc_marks)
 {
-	short y = (short)(meter_y(row) + seg_h + 1), x0 = (short)(work.x + met_x[row]), w = (short)(segs * seg_w);
+	short y = (short)(meter_y(row) + seg_h + 1), x0 = (short)(lw_work.x + met_x[row]), w = (short)(segs * seg_w);
 	int t;
 	for (t = 0; t <= 4; t++) {
 		short x = (short)(x0 + t * w / 4 - (t == 4));
@@ -251,7 +251,7 @@ static void figure(int row)
 	const METER *m = &met[row];
 	char b[16];
 	GRECT r;
-	r.x = (short)(work.x + fig_x[row]);
+	r.x = (short)(lw_work.x + fig_x[row]);
 	r.y = (short)(meter_y(row) - tdy);
 	r.w = (short)(fig_c[row] * cw);
 	r.h = ch;
@@ -273,7 +273,7 @@ static void label(int row)
 	const char *l = label_of(row);
 	int has_sub = def->rows[row].kind == LW_METER && def->rows[row].sub;
 	GRECT r;
-	r.x = (short)(work.x + lab_x[row]);
+	r.x = (short)(lw_work.x + lab_x[row]);
 	r.y = (short)(meter_y(row) - tdy);
 	r.w = (short)(line ? (short)strlen(l) * cw : lab_w - cw);
 	r.h = (short)(has_sub && !line ? 2 * ch : ch);
@@ -289,7 +289,7 @@ static void bar_draw(int row)
 	GRECT r;
 	short w = bar_w;
 	int px = b->max > 0 && b->value > 0 ? (int)((b->value > b->max ? b->max : b->value) * w / b->max) : 0;
-	r.x = (short)(work.x + met_x[row] - 1);
+	r.x = (short)(lw_work.x + met_x[row] - 1);
 	r.y = (short)(meter_y(row) - 1);
 	r.w = (short)(w + 2);
 	r.h = (short)(seg_h + 2);
@@ -312,7 +312,7 @@ static void bar_text(int row)
 {
 	const BAR *b = &bar[row];
 	GRECT r;
-	r.x = (short)(work.x + fig_x[row]);
+	r.x = (short)(lw_work.x + fig_x[row]);
 	r.y = (short)(meter_y(row) - tdy);
 	r.w = (short)(fig_c[row] * cw);
 	r.h = ch;
@@ -322,7 +322,7 @@ static void bar_text(int row)
 		text_at(r.x, r.y, f, (long)strlen(f), fig_c[row], TX_BOLD);
 	}
 	if (b->max > 0 && b->end[0] && !line) {
-		short y = (short)(meter_y(row) + seg_h + 4), x0 = (short)(work.x + met_x[row]);
+		short y = (short)(meter_y(row) + seg_h + 4), x0 = (short)(lw_work.x + met_x[row]);
 		GRECT s;
 		s.x = (short)(x0 + bar_w - 6 * 6);
 		s.y = y;
@@ -337,19 +337,19 @@ static void bar_text(int row)
 static void footer(void)
 {
 	GRECT r;
-	r.x = (short)(work.x + 1);
-	r.y = (short)(work.y + foot_y);
-	r.w = (short)(work.w - 2);
+	r.x = (short)(lw_work.x + 1);
+	r.y = (short)(lw_work.y + foot_y);
+	r.w = (short)(lw_work.w - 2);
 	r.h = ch;
 	fill(&r, C_WHITE);
-	grey_text((short)(work.x + mx), r.y, foot, (short)((work.w - 2 * mx) / cw));
+	grey_text((short)(lw_work.x + mx), r.y, foot, (short)((lw_work.w - 2 * mx) / cw));
 }
 
 /* everything, within the clip */
 static void draw_all(void)
 {
 	int row, k;
-	fill(&work, C_WHITE);
+	fill(&lw_work, C_WHITE);
 	for (row = 0; row < nrows; row++) {
 		if (!shown(row))
 			continue;
@@ -371,7 +371,7 @@ static void draw_all(void)
 	for (row = 0; row < nrows; row++)
 		if (def->rows[row].kind == LW_BAR)
 			scale(row, 0);
-	line_col((short)(work.x + 1), (short)(work.y + foot_y - 4), (short)(work.x + work.w - 2), (short)(work.y + foot_y - 4),
+	line_col((short)(lw_work.x + 1), (short)(lw_work.y + foot_y - 4), (short)(lw_work.x + lw_work.w - 2), (short)(lw_work.y + foot_y - 4),
 		 C_DGREY);
 	footer();
 }
@@ -402,7 +402,7 @@ static void each(const GRECT *area, void (*fn)(void *), void *arg)
 	wind_get(lw, WF_FIRSTXYWH, &r.x, &r.y, &r.w, &r.h);
 	while (r.w && r.h) {
 		GRECT c = r;
-		if (cut(area, &c) && cut(&work, &c)) {
+		if (cut(area, &c) && cut(&lw_work, &c)) {
 			clip_on(&c);
 			fn(arg);
 		}
@@ -485,9 +485,9 @@ void lw_meter(int row, int pc, const char *figure_text, const char *small_figure
 		c.hi = olit < lit ? lit : olit;
 		c.opk = opk;
 		c.npk = pk;
-		a.x = work.x;
+		a.x = lw_work.x;
 		a.y = (short)(meter_y(row) - tdy);
-		a.w = work.w;
+		a.w = lw_work.w;
 		a.h = (short)((ch > seg_h ? ch : seg_h) + tdy);	/* (the figure's line too: ch 16, seg_h 14) */
 		each(&a, seg_fn, &c);
 	}
@@ -515,9 +515,9 @@ void lw_bar(int row, long value, long max, const char *figure_text, const char *
 	b->max = max;
 	if (lw > 0 && shown(row) && changed) {
 		GRECT a;
-		a.x = work.x;
+		a.x = lw_work.x;
 		a.y = (short)(meter_y(row) - 1 - tdy);
-		a.w = work.w;
+		a.w = lw_work.w;
 		a.h = (short)(seg_h + 12 + tdy);	/* (the bar and its scale's figures; small view, its figure) */
 		each(&a, bar_fn, (void *)(long)row);
 	}
@@ -534,7 +534,7 @@ void lw_sub(int row, const char *text)
 		return;			/* (a row with no second line: nothing to draw) */
 	if (put(sub[row], sizeof(sub[row]), text) && lw > 0 && !line) {
 		GRECT a;
-		a.x = work.x;
+		a.x = lw_work.x;
 		a.y = meter_y(row);
 		a.w = lab_w;
 		a.h = (short)(2 * ch);
@@ -552,9 +552,9 @@ void lw_foot(const char *text)
 {
 	if (put(foot, sizeof(foot), text) && lw > 0 && !line) {
 		GRECT a;
-		a.x = work.x;
-		a.y = (short)(work.y + foot_y);
-		a.w = work.w;
+		a.x = lw_work.x;
+		a.y = (short)(lw_work.y + foot_y);
+		a.w = lw_work.w;
 		a.h = ch;
 		each(&a, foot_fn, 0);
 	}
@@ -577,7 +577,7 @@ long lw_scale_ms(long seen, long cap)
 	return s < cap ? s : cap;
 }
 
-static void layout(void)
+static void lw_layout(void)
 {
 	short y, r, h, x;
 	mx = cw;
@@ -664,7 +664,7 @@ int lw_open(const LW_DEF *d)
 	def = d;
 	nrows = d->nrows < 0 ? 0 : d->nrows > LW_MAX_ROWS ? LW_MAX_ROWS : d->nrows;
 	line = def->small_view ? def->small_view() : 0;
-	layout();
+	lw_layout();
 	wind_calc(0, LKIND, 0, 0, win_w, win_h, &x, &y, &bw, &bh);
 	x = (short)(desk_x + (desk_w - bw) / 2);
 	y = (short)(desk_y + desk_h - bh);
@@ -685,7 +685,7 @@ int lw_open(const LW_DEF *d)
 	wind_set_str(lw, WF_NAME, " Performance ");
 	x = wind_x8(LKIND, x, y, bw, bh);
 	wind_open(lw, x, y, bw, bh);
-	wind_get(lw, WF_WORKXYWH, &work.x, &work.y, &work.w, &work.h);
+	wind_get(lw, WF_WORKXYWH, &lw_work.x, &lw_work.y, &lw_work.w, &lw_work.h);
 	memset(met, 0, sizeof(met));
 	memset(bar, 0, sizeof(bar));
 	for (r = 0; r < LW_MAX_ROWS; r++) {
@@ -711,7 +711,7 @@ static void set_line(int l)
 	short x, y, w, h, bw, bh, d;
 	int r;
 	line = l;
-	layout();
+	lw_layout();
 	for (r = 0; r < nrows; r++)
 		meter_segs(&met[r]);
 	wind_get(lw, WF_CURRXYWH, &x, &y, &w, &h);
@@ -726,12 +726,12 @@ static void set_line(int l)
 		y = desk_y;
 	x = wind_x8(LKIND, x, y, bw, bh);
 	wind_set(lw, WF_CURRXYWH, x, y, bw, bh);
-	wind_get(lw, WF_WORKXYWH, &work.x, &work.y, &work.w, &work.h);
+	wind_get(lw, WF_WORKXYWH, &lw_work.x, &lw_work.y, &lw_work.w, &lw_work.h);
 	if (def->set_place)
 		def->set_place(x, y, 1);
 	if (def->set_small_view)
 		def->set_small_view(line);
-	each(&work, draw_all_fn, 0);
+	each(&lw_work, draw_all_fn, 0);
 	say_window(x, y, bw, bh);
 }
 
@@ -742,10 +742,10 @@ int lw_button(const AEVENT *ev, void (*idle)(void), void (*msg)(short *m))
 	GRECT r;
 	if (lw <= 0 || wind_find(ev->mx, ev->my) != lw)
 		return 0;
-	if (!(ev->mbutton & 1) || ev->mx < work.x || ev->my < work.y || ev->mx >= work.x + work.w ||
-	    ev->my >= work.y + work.h)
+	if (!(ev->mbutton & 1) || ev->mx < lw_work.x || ev->my < lw_work.y || ev->mx >= lw_work.x + lw_work.w ||
+	    ev->my >= lw_work.y + lw_work.h)
 		return 1;
-	r = work;
+	r = lw_work;
 	if (press_track(&r, ev->mx, ev->my, idle, msg, &dx, &dy) == PRESS_IN && lw > 0)
 		set_line(!line);
 	return 1;
@@ -804,7 +804,7 @@ int lw_message(short *msg)
 	case WM_MOVED:
 		msg[4] = wind_x8(LKIND, msg[4], msg[5], msg[6], msg[7]);
 		wind_set(lw, WF_CURRXYWH, msg[4], msg[5], msg[6], msg[7]);
-		wind_get(lw, WF_WORKXYWH, &work.x, &work.y, &work.w, &work.h);
+		wind_get(lw, WF_WORKXYWH, &lw_work.x, &lw_work.y, &lw_work.w, &lw_work.h);
 		break;
 	default:
 		return 0;
