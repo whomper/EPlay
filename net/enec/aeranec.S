@@ -139,6 +139,7 @@ G_SIZE	= 48
 
 T_KRMALLOC = 12			| TPL
 T_KRFREE = 16
+T_GETVSTR = 32
 X_CHECK_TTL = 16		| STX
 X_QUERY_CHAINS = 28
 X_IP_DISCARD = 44
@@ -185,6 +186,20 @@ _start:
 	addq.l	#4,%sp
 	move.l	%d0,tpl
 	beq	no_sting
+	move.l	%d0,%a0			| DEFAULT.CFG's AERANEC_DUPLEX = FULL: the
+	move.l	T_GETVSTR(%a0),%a0	| card in full duplex (a switch port set
+	pea	dup_name(%pc)		| to full); else half, as the switch's
+	jsr	(%a0)			| auto-negotiation takes a 10BASE-T card
+	addq.l	#4,%sp
+	tst.l	%d0
+	beq.s	1f
+	move.l	%d0,%a0
+	move.b	(%a0),%d0
+	and.b	#0xdf,%d0
+	cmp.b	#'F',%d0
+	bne.s	1f
+	st	want_full
+1:
 	pea	stx_name(%pc)
 	jsr	(%a3)
 	addq.l	#4,%sp
@@ -442,6 +457,7 @@ card_open:
 	bsr	cache_off
 	bsr	card_reset
 	putc	R_CR, CR_NODMA+CR_STOP
+	bsr	duplex_set
 	putc	R_DCR, 0x48
 	putc	R_RBCR0, 0
 	putc	R_RBCR1, 0
@@ -558,7 +574,20 @@ my_cntrl:
 7:	move.l	(%a0)+,(%a1)+
 	dbra	%d0,7b
 	bra	cn_ok
-9:	cmp.w	#0x4154,%d1		| 'AT' our own times (AERANEC only)
+9:	cmp.w	#0x4144,%d1		| 'AD' the duplex (AERANEC 01.04 on): three
+	bne.s	10f			| longs, CONFIG3 as found and as set, and
+	moveq	#0,%d0			| 1 where full duplex was asked for
+	move.b	ad_found,%d0
+	move.l	%d0,(%a1)+
+	move.b	ad_now,%d0
+	move.l	%d0,(%a1)+
+	moveq	#0,%d0
+	tst.b	want_full
+	beq.s	11f
+	moveq	#1,%d0
+11:	move.l	%d0,(%a1)
+	bra	cn_ok
+10:	cmp.w	#0x4154,%d1		| 'AT' our own times (AERANEC only)
 	bne	cn_fnavail
 	lea	at_block,%a0
 	moveq	#AT_LONGS-1,%d0
@@ -1600,6 +1629,37 @@ tx_quit:
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
 	rts
 
+| (supervisor, the card stopped, its registers in a2-a5) the duplex: an
+| RTL8019AS keeps it in CONFIG3's FUDUP (page 3, bit 6), loaded from the
+| card's EEPROM or jumpers. In full duplex the card sends whenever it has a
+| frame and never sees a collision; a switch port that auto-negotiates
+| hears only a 10BASE-T card's link pulses and falls back to half duplex,
+| so it takes a frame the card sends while its own is on the wire as a
+| collision and cuts its frame short: the card counts it a bad CRC, and the
+| TCP segment in it is lost (TCP in, with the card's ACKs going out, fell
+| to 8-19 KB/s at window 4380). So half duplex unless DEFAULT.CFG says
+| AERANEC_DUPLEX = FULL. CONFIG3 is written with 9346CR's EEM bits at 11
+| (the config registers' write enable), then 00 again; it takes effect at
+| once (the datasheet; no reset). A card or model without page 3 ignores
+| it, and CONFIG3 then reads what it reads ('AD' says so)
+duplex_set:
+	putc	R_CR, CR_NODMA+CR_STOP+0xc0	| page 3
+	moveq	#0,%d0
+	getr	0x06, %d0		| CONFIG3
+	move.b	%d0,ad_found
+	move.b	%d0,%d1
+	and.b	#0xbf,%d1		| FUDUP off
+	tst.b	want_full
+	beq.s	1f
+	or.b	#0x40,%d1		| or on
+1:	putc	0x01, 0xc0		| 9346CR: EEM 11, the config registers writable
+	putd	0x06, %d1
+	putc	0x01, 0x00		| 9346CR: EEM 00
+	getr	0x06, %d0
+	move.b	%d0,ad_now
+	putc	R_CR, CR_NODMA+CR_STOP	| page 0
+	rts
+
 | the card's own tallies (page 0, cleared when read): frames it threw away
 | with a bad CRC or alignment, and missed for want of room ('AC', 01.03)
 tallies:
@@ -1862,7 +1922,8 @@ msg_run:	.asciz	"AERANEC.STX: a STinG module, loaded by STinG.\r\n"
 msg_card:	.asciz	"AERANEC.STX: no EtherNEC or NetUSBee answers on the cartridge port.\r\n"
 msg_sting:	.asciz	"AERANEC.STX: STinG not found.\r\n"
 s_name:		.asciz	"EtherNet"
-s_version:	.asciz	"01.03"
+s_version:	.asciz	"01.04"
+dup_name:	.asciz	"AERANEC_DUPLEX"
 s_author:	.asciz	"AERA | Erez Yaary"
 s_none:		.asciz	"No selection"
 s_ne2000:	.asciz	"NE2000"
@@ -1983,5 +2044,8 @@ cpu_fast:	.space	1		| _CPU 20 or more
 ovw_on:		.space	1		| an overrun's recovery under way (loopback)
 ovw_resend:	.space	1		| the frame the stop cut off, to send again
 ri_short:	.space	1		| rx_ip: memory refused
+ad_found:	.space	1		| CONFIG3 as the card had it ('AD', 01.04)
+ad_now:		.space	1		| and as duplex_set left it
+want_full:	.space	1		| DEFAULT.CFG's AERANEC_DUPLEX = FULL
 	.even
 rxq:		.space	RXQ_SIZE	| the queue

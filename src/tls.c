@@ -59,6 +59,18 @@ static void turn_after(unsigned long ms)
 #ifndef TLS_AHEAD
 #define TLS_AHEAD 16384L
 #endif
+/* the read-ahead's looks at the socket: each one a STinG call (EPlay's
+   https station, 1.19: a look after each of the app's small reads and at
+   each turn of a record, on a link with nothing to overlap, cost it a
+   seventh of its rate). A look that finds nothing doubles the time to the
+   next, counted from its end, up to TLS_AHEAD_SLOW; one that finds bytes
+   brings it back to TLS_AHEAD_GAP */
+#ifndef TLS_AHEAD_GAP
+#define TLS_AHEAD_GAP 10UL
+#endif
+#ifndef TLS_AHEAD_SLOW
+#define TLS_AHEAD_SLOW 320UL
+#endif
 
 /* the connection whose record is being decrypted (pump), for its turns */
 static TLS *ahead_t;
@@ -259,6 +271,7 @@ struct TLS {
 	unsigned char *ahead;
 	long acap, aoff, alen;
 	int aeof;			/* the socket closed while reading ahead */
+	unsigned long apoll, again;	/* its last look's end; the time to the next */
 	unsigned char iobuf[BR_SSL_BUFSIZE_MONO];
 };
 
@@ -1599,7 +1612,11 @@ static const br_x509_class xt_vtable = {
 static void ahead_fill(TLS *t)
 {
 	long room, r;
+	unsigned long now;
 	if (!t->ahead || t->aeof)
+		return;
+	now = pf_ms();
+	if (now - t->apoll < t->again)
 		return;
 	if (!t->alen)
 		t->aoff = 0;
@@ -1611,10 +1628,16 @@ static void ahead_fill(TLS *t)
 	if (room <= 0)
 		return;
 	r = net_read(t->sock, t->ahead + t->aoff + t->alen, room);
+	t->apoll = pf_ms();
 	if (r < 0)
 		t->aeof = 1;
-	else
+	else if (r == 0)
+		t->again = t->again ? (t->again < TLS_AHEAD_SLOW / 2 ? t->again * 2 : TLS_AHEAD_SLOW)
+				    : TLS_AHEAD_GAP;
+	else {
 		t->alen += r;
+		t->again = TLS_AHEAD_GAP;
+	}
 }
 
 /* the socket for BearSSL: what was read ahead first */

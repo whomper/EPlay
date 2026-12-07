@@ -38,6 +38,13 @@ static uint8_t cr = 0x21, isr, pstart = 0x46, pstop = 0x60, bnry = 0x46, tpsr, r
 	curr = 0x47, par[6], mar[8], tsr, rsr;
 static uint16_t tbcr, rsar, rbcr;
 static double tx_until;
+/* page 3: CONFIG3 (FUDUP, bit 6) and 9346CR (EEM, bits 7-6: 11 lets CONFIG3 be
+   written). HATARI_ENEC_FUDUP=1 starts the card in full duplex, as an EEPROM
+   may set it; HATARI_ENEC_HALFSW=1 puts it on a half-duplex switch port, which
+   aborts a frame it is sending when the card sends at once: a card in full
+   duplex takes the cut frame in as a bad CRC (CNTR1) and counts no collision */
+static uint8_t config3 = 0xff, cr9346;
+static unsigned long n_crc, n_mismatch;
 static int sock = -1;
 static struct sockaddr_in them;
 static const uint8_t mac[6] = { 0x00, 0x00, 0xe8, 0x12, 0x34, 0x56 };
@@ -143,6 +150,11 @@ static void take(void)
 					f[0], f[1], f[2], f[3], f[4], f[5], par[0], par[1], par[2], par[3], par[4], par[5], rcr);
 			continue;
 		}
+		if (getenv("HATARI_ENEC_HALFSW") && (config3 & 0x40) && (cr & 0x04) && now() < tx_until) {
+			n_crc++;	/* the switch's frame cut by its collision: CNTR1 */
+			n_mismatch++;
+			continue;
+		}
 		need = (len + 8 + 255) / 256;	/* the header, the frame, its CRC */
 		if (getenv("HATARI_ENEC_DEBUG") && f[12] == 0x08 && f[13] == 0x06)
 			fprintf(stderr, "enec: %.3f ARP %s in for %d.%d.%d.%d, ring free %d of %d%s\n", now(),
@@ -224,7 +236,17 @@ static uint8_t rd(int reg)
 		case 0x0a: return 0x50;
 		case 0x0b: return 0x70;
 		case 0x0c: return rsr;
+		case 0x0e: { uint8_t c = n_crc > 255 ? 255 : (uint8_t)n_crc; n_crc = 0; return c; }
 		}
+		return 0;
+	}
+	if (page == 3) {
+		if (config3 == 0xff)
+			config3 = getenv("HATARI_ENEC_FUDUP") ? 0x40 : 0x00;
+		if (reg == 1)
+			return cr9346;
+		if (reg == 6)
+			return config3;
 		return 0;
 	}
 	if (page == 1) {
@@ -331,6 +353,13 @@ static void wr(int reg, uint8_t v)
 			curr = v;
 		else if (reg >= 8)
 			mar[reg - 8] = v;
+	} else if (page == 3) {
+		if (config3 == 0xff)
+			config3 = getenv("HATARI_ENEC_FUDUP") ? 0x40 : 0x00;
+		if (reg == 1)
+			cr9346 = v & 0xc0;
+		else if (reg == 6 && (cr9346 & 0xc0) == 0xc0)
+			config3 = (uint8_t)((config3 & ~0x46) | (v & 0x46));	/* FUDUP, PWRDN, SLEEP */
 	}
 }
 
@@ -422,6 +451,7 @@ addrbank enec_bank = {
 void enec_report(void)
 {
 	if (sock >= 0)
-		fprintf(stderr, "enec: %lu frames sent, %lu taken in, %lu lost to a full ring, %lu while in loopback\n",
-			n_tx, n_rx, n_over, n_loop);
+		fprintf(stderr, "enec: %lu frames sent, %lu taken in, %lu lost to a full ring, %lu while in loopback,"
+			" %lu cut by a duplex mismatch (CONFIG3 %02x)\n",
+			n_tx, n_rx, n_over, n_loop, n_mismatch, config3 == 0xff ? 0 : config3);
 }

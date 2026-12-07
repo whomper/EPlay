@@ -1275,6 +1275,15 @@ int main(void)
 			say(line);
 		}
 	}
+	{	/* AERANEC 01.04 on: the card's duplex, CONFIG3 as found and as set ('AD') */
+		u32 ad[3] = { 0, 0, 0 };
+		if (cntrl(PORT_NAME, (u32)ad, ('A' << 8) | 'D') == 0) {
+			snprintf(line, sizeof(line), "   AERANEC: the card in %s duplex%s (CONFIG3 $%02lx, was $%02lx)\r\n",
+				 (ad[1] & 0x40) ? "full" : "half", ad[2] ? ", as DEFAULT.CFG asks" : "",
+				 (unsigned long)(ad[1] & 0xff), (unsigned long)(ad[0] & 0xff));
+			say(line);
+		}
+	}
 	log_flush();
 	part_ping();
 	log_flush();
