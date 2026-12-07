@@ -246,6 +246,20 @@ static void scale(int row, int pc_marks)
 	}
 }
 
+/* a figure's white ground: its columns and 4 pixels either side, as an
+   app's text_at may put the text on a byte (x + 3 rounded down: up to 4
+   to the left, 3 to the right); the VDI's text drawn transparent, the
+   last figure's edge stayed beside the new one where the ground didn't
+   reach (the one-line view, 7 Dec 2026: its figures 2 pixels off a byte).
+   The gaps beside a figure are wider: 5 to the meter, 2 cells after */
+static void fig_ground(const GRECT *t)
+{
+	GRECT r = *t;
+	r.x = (short)(r.x - 4);
+	r.w = (short)(r.w + 8);
+	fill(&r, C_WHITE);
+}
+
 static void figure(int row)
 {
 	const METER *m = &met[row];
@@ -255,7 +269,7 @@ static void figure(int row)
 	r.y = (short)(meter_y(row) - tdy);
 	r.w = (short)(fig_c[row] * cw);
 	r.h = ch;
-	fill(&r, C_WHITE);
+	fig_ground(&r);
 	if (m->pc < 0) {
 		text_at(r.x, r.y, "  -", 3, 3, TX_BOLD);
 		return;
@@ -316,7 +330,7 @@ static void bar_text(int row)
 	r.y = (short)(meter_y(row) - tdy);
 	r.w = (short)(fig_c[row] * cw);
 	r.h = ch;
-	fill(&r, C_WHITE);
+	fig_ground(&r);
 	{
 		const char *f = b->value < 0 ? "  -" : b->fig[line];
 		text_at(r.x, r.y, f, (long)strlen(f), fig_c[row], TX_BOLD);
