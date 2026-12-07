@@ -41,6 +41,11 @@ void conn_log(const char *who, const char *dir, const char *text, long n);
 
 static int loaded;		/* ec.a56 configured for Poly1305 when last let go */
 static int checked, trusted;
+static int refused;			/* Dsp_Lock refused at refused_at */
+static unsigned long refused_at;
+#ifndef DSP_REFUSED_MS
+#define DSP_REFUSED_MS 1000UL
+#endif
 unsigned long dsppoly_records, dsppoly_loads;	/* for the log */
 
 int dsppoly_present(void)
@@ -218,9 +223,18 @@ int dsppoly_accel(const void *key, const void *iv, void *data, unsigned long len
 	int lock, ok, reloaded = 0;
 	if ((checked && !trusted) || len < DSP_MIN)
 		return 0;
+	/* refused a moment ago: the 68030 does the records meanwhile, with no
+	   Dsp_Lock each (EPlay holding the DSP for its MP3: TLS.OVL 1.19 asked
+	   for every record) */
+	if (refused && pf_ms() - refused_at < DSP_REFUSED_MS)
+		return 0;
 	lock = (short)trap14_w(104);		/* Dsp_Lock: its word, -1 refused */
-	if (lock == -1)
+	if (lock == -1) {
+		refused = 1;
+		refused_at = pf_ms();
 		return 0;			/* another program has it */
+	}
+	refused = 0;
 	polydsp_failed = 0;
 	run_turn = 0;
 	sup_enter();

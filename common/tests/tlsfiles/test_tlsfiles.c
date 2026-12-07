@@ -150,6 +150,12 @@ void pf_entropy(unsigned char *buf, int n)
    goes out and then nothing comes, or an alert, or (h >= 0) a real
    server until our second flight, after its certificates */
 enum { NET_REFUSE, NET_QUIET, NET_ALERT, NET_SOCKET, NET_STING };
+static long sting_calls, sting_empty;	/* ahead: STinG's reads, and those that found nothing */
+/* ahead, from the environment (none in make test): STING_US a call's cost,
+   STING_PACE the link's bytes a second, to see the read-ahead's looks */
+static long sting_cost_us, sting_pace, sting_had;
+static unsigned long sting_t0;
+static long app_us;
 static int net_mode, net_writes, net_drop = 2;	/* hung up at that write */
 static long net_at;
 
@@ -174,9 +180,22 @@ long net_read(int h, void *buf, long max)
 		return r;
 	}
 	if (net_mode == NET_STING) {	/* STinG's: what has come, a segment at most */
-		r = (long)recv(h, buf, (size_t)(max > 1460 ? 1460 : max), MSG_DONTWAIT);
+		long seg = max > 1460 ? 1460 : max;
+		sting_calls++;
+		if (sting_cost_us)	/* FAKESTNG's call over the serial line */
+			usleep((useconds_t)sting_cost_us);
+		if (sting_pace) {	/* a link of sting_pace bytes a second */
+			long come = (long)((pf_ms() - sting_t0) * sting_pace / 1000) + 2920 - sting_had;
+			if (come <= 0)
+				return sting_empty++, 0;
+			if (seg > come)
+				seg = come;
+		}
+		r = (long)recv(h, buf, (size_t)seg, MSG_DONTWAIT);
+		if (r > 0)
+			sting_had += r;
 		if (r < 0)
-			return 0;
+			return sting_empty++, 0;
 		return r > 0 ? r : -1;
 	}
 	if (net_mode != NET_SOCKET || (net_drop && net_writes >= net_drop))
@@ -477,6 +496,7 @@ static int ahead_test(const char *dir)
 {
 	char key[300], crt[300], ca[300], cmd[1200], port[16], err[200], *got;
 	static unsigned char want[400 * 1024];
+	long want_n = getenv("AHEAD_KB") ? atol(getenv("AHEAD_KB")) * 1024 : (long)sizeof(want);
 	TLS *t;
 	pid_t srv;
 	long n = 0, r, body = -1, i;
@@ -495,11 +515,11 @@ static int ahead_test(const char *dir)
 		 "-days 2 -sha256 -extfile ext.cnf -out crt.pem >/dev/null 2>&1", dir);
 	if (system(cmd) != 0)
 		return check(0, "openssl makes a certificate"), 0;
-	for (i = 0; i < (long)sizeof(want); i++)
+	for (i = 0; i < want_n; i++)
 		want[i] = (unsigned char)(i * 7 + (i >> 9));
 	snprintf(cmd, sizeof(cmd), "%s/big.bin", dir);
 	f = fopen(cmd, "wb");
-	if (!f || fwrite(want, 1, sizeof(want), f) != sizeof(want))
+	if (!f || fwrite(want, 1, (size_t)want_n, f) != (size_t)want_n)
 		return check(0, "the file to serve"), 0;
 	fclose(f);
 	snprintf(port, sizeof(port), "%d", 20000 + (int)((getpid() + 7919) % 20000));
@@ -524,7 +544,11 @@ static int ahead_test(const char *dir)
 	real_now = 1;
 	tls_forget_sessions();
 	net_mode = NET_STING, net_writes = 0, net_drop = 0;
+	sting_calls = sting_empty = 0;
 	sting_clock = 1;
+	sting_cost_us = getenv("STING_US") ? atol(getenv("STING_US")) : 0;
+	sting_pace = getenv("STING_PACE") ? atol(getenv("STING_PACE")) : 0;
+	app_us = getenv("APP_US") ? atol(getenv("APP_US")) : 0;
 	logged[0] = 0;
 	tls_log = log_line;
 	t = tls_start(s, "localhost", 0, 0, err, sizeof(err));
@@ -535,11 +559,15 @@ static int ahead_test(const char *dir)
 	got = malloc(sizeof(want) + 4096);
 	if (t && got) {
 		static const char req[] = "GET /big.bin HTTP/1.0\r\n\r\n";
+		unsigned long t1;
 		check(tls_write(t, req, (long)strlen(req)) == (long)strlen(req), "the request sent");
-		for (tries = 0; tries < 2000000 && n < (long)sizeof(want) + 4096; tries++) {
+		sting_t0 = t1 = pf_ms(), sting_had = 0, sting_calls = sting_empty = 0;
+		for (tries = 0; tries < 2000000 && n < want_n + 4096; tries++) {
 			r = tls_read(t, got + n, 1000);	/* an app's small reads */
 			if (r < 0)
 				break;
+			if (!r && app_us)	/* the app's turn of the event loop */
+				usleep((useconds_t)app_us);
 			n += r;
 		}
 		for (i = 0; i + 3 < n; i++)
@@ -547,11 +575,13 @@ static int ahead_test(const char *dir)
 				body = i + 4;
 				break;
 			}
-		check(body > 0 && n - body == (long)sizeof(want), "the whole file came");
-		check(body > 0 && n - body == (long)sizeof(want) && !memcmp(got + body, want, sizeof(want)),
+		check(body > 0 && n - body == want_n, "the whole file came");
+		check(body > 0 && n - body == want_n && !memcmp(got + body, want, (size_t)want_n),
 		      "byte for byte");
-		if (body < 0 || n - body != (long)sizeof(want))
+		if (body < 0 || n - body != want_n)
 			printf("  (%ld bytes, the body at %ld: %s)\n", n, body, err);
+		printf("  STinG's reads for %ld KB: %ld, %ld of them empty, in %lu ms\n", n >> 10, sting_calls,
+		       sting_empty, pf_ms() - t1);
 	}
 	free(got);
 	if (t)

@@ -11,6 +11,8 @@
  *           there is one: its sum must be chapol's
  *   locked  the same with the DSP held by another program: the 68030's
  *           own run, chapol's sum again
+ *   lock1k  the same in records of 1 KB, 16 times as many
+ *   cpu1k   those records with no DSP asked for: what lock1k's asking costs
  *   ctr     AES-128 in counter mode (br_aes_big_ctr, tls.c's)
  *   ghash   GHASH over the record (br_ghash_ctmul, tls.c's)
  * and a sum of the bytes and the tag, which must not change with the
@@ -116,6 +118,20 @@ int main(void)
 		for (i = 0; i < REPS; i++)
 			chapol_run(key, iv, buf, REC, aad, sizeof(aad), tag, cc, 0);
 		report("locked", pf_ms() - t, sum(buf, REC) ^ sum(tag, 16));
+		/* records of 1 KB, 16 times as many: what each one costs beside
+		   its bytes (TLS.OVL 1.19 asked for the DSP at every record) */
+		fill();
+		t = pf_ms();
+		for (i = 0; i < REPS * 16; i++)
+			chapol_run(key, iv, buf + (i & 15) * 1024, 1024, aad, sizeof(aad), tag, cc, 0);
+		report("lock1k", pf_ms() - t, sum(buf, REC) ^ sum(tag, 16));
+		/* and with no DSP asked for at all (TLS.OVL 1.18's way when held) */
+		tls_chapol_accel = 0;
+		fill();
+		t = pf_ms();
+		for (i = 0; i < REPS * 16; i++)
+			chapol_run(key, iv, buf + (i & 15) * 1024, 1024, aad, sizeof(aad), tag, cc, 0);
+		report("cpu1k", pf_ms() - t, sum(buf, REC) ^ sum(tag, 16));
 		(void)trap14_w(105);		/* Dsp_Unlock */
 		snprintf(line, sizeof(line), "TLB note locked: %lu of %d records on the DSP", dsppoly_records - REPS,
 			 REPS);

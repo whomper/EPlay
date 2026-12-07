@@ -17,6 +17,32 @@ Ports dialog, the same ARP. What it does faster:
     own on the card, so they are written while a big frame goes out;
   - on a 68030 the data cache is off only while the card is touched.
 
+What aeranec-5 (driver 01.04) changes
+  - The card is set to half duplex when STinG turns the port on. Some
+    cards come from their EEPROM in full duplex, but the card sends only
+    10BASE-T's link pulses, so a switch's auto-negotiation takes it as
+    half duplex. Then, while TCP data comes in, every acknowledgement
+    the Atari sends at the same moment is a collision to the switch: it
+    cuts the frame it is sending, the card (in full duplex it ignores
+    collisions) takes the cut frame in as a bad CRC, and TCP waits a
+    quarter of a second or more for each. In half duplex the card hears
+    the collision too and both ends send again at once: the card's
+    collisions count goes up a little, bad CRCs stay at 0.
+  - NETTEST 4 says which duplex the card is in, and how the card had it
+    before: "the card in half duplex (CONFIG3 $00, was $40)". Where the
+    number after "was" has its $40 bit ($40, $50, $C0...), the card had
+    been in full duplex.
+  - A switch port set by hand to 10 Mbit/s full duplex needs the card in
+    full duplex too. For that, add this line to STinG's DEFAULT.CFG (in
+    the STING folder) and reboot:
+        AERANEC_DUPLEX = FULL
+    Without the line, or with any other value, the card is half duplex.
+  - On an emulated stock Falcon with the card started in full duplex
+    and a half-duplex switch (Receive Window 4380), TCP from the other
+    machine at full duplex had 2 to 8 bad CRCs a run, frames sent again
+    and waits of 280 to 740 ms (167 KB/s at best); in half duplex none
+    of them, waits of 60 ms (204 KB/s).
+
 What aeranec-4 (driver 01.03) changes
   - The card's memory is measured when STinG turns the port on. Most
     drivers use 8 KB of it, a receive ring of four full frames; where
@@ -87,6 +113,10 @@ STinG's settings with AERANEC
                                                      NETTEST 4 says the
                                                      ring holds 9 frames
     STinG Protocols CPX, TCP, Initial RTT and TTL:   leave as they are
+    DEFAULT.CFG, AERANEC_DUPLEX:                     leave it out (half
+                                                     duplex), unless the
+                                                     switch port is set
+                                                     to full by hand
   A Receive Window of 4380 brought a Falcon 213 KB/s in by TCP (191 with
   5840, 142 with 2920) and an ST 71 (69); 8760 and more had frames sent
   again. 5840 is four full segments, as many as a ring of four frames

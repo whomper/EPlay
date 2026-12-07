@@ -11,7 +11,10 @@ What NETTEST 4 adds to NETTEST 3
   - After each part, what the driver counted in that part alone: frames in
     and out, the card's overruns, frames dropped, AERANEC's timer's frames;
     with AERANEC 01.03 (aeranec-4) also the card's own counts (bad CRC,
-    misaligned, missed, the collisions when sending) and its ring's size.
+    misaligned, missed, the collisions when sending) and its ring's size;
+    with AERANEC 01.04 (aeranec-5) the card's duplex at the start, as the
+    driver set it and as the card had it ("the card in half duplex
+    (CONFIG3 $00, was $40)").
   - TCP from the Pi runs five times, not twice, each with its longest
     wait, the driver's counts in it, and what the Pi's Linux saw: how
     many segments it sent again, and its longest wait (netbench 4).
