@@ -57,6 +57,11 @@ Cases:
             one (a 302, as many do): a Direct connection through TLS.OVL,
             the rig's own root certificate as CACERT.PEM beside EPlay; the
             tone, no gap, its titles
+  gcm       (7 Dec 2026: an https station on Direct came at 74-86 % of its
+            music's rate, its AES-128-GCM decrypted by the 68030) as https,
+            the station's server on ECDHE-RSA-AES128-GCM-SHA256 alone,
+            played for 2 minutes: every 20 s line of the log at 95 % or more
+            of what the music takes, the queue never dry, no DSP stall
   urledit   as url, then inside the typed address: Left four times, "Z",
             Right twice, "Y" (common's field.c, an arrow one step: hub
             d5786b7): EPLAY.INF's URLTYPED ends ".../ZliYve"
@@ -98,7 +103,7 @@ from natfeats import natfeats  # noqa: E402
 from play_test import cmd, wait_line, tone, REC_RATE  # noqa: E402
 
 CASES = ["live", "drop", "stall", "startfail", "pls", "rough", "slow", "chunked", "cover", "gwcover", "logo", "aac", "gateway", "https", "nginx", "url", "urledit",
-         "find", "findrefused", "m3u"]
+         "gcm", "find", "findrefused", "m3u"]
 METAINT = 8192
 KBPS = 128
 
@@ -161,7 +166,7 @@ class Station(threading.Thread):
             line = req.split(b"\r\n")[0].decode(errors="replace")
             self.log.append(line)
             path = line.split()[1] if len(line.split()) > 1 else "/"
-            if self.case in ("https", "nginx") and not secure:
+            if self.case in ("https", "nginx", "gcm") and not secure:
                 c.sendall(("HTTP/1.1 302 Found\r\nLocation: https://radio.test:%d/live\r\n"
                            "Content-Length: 0\r\n\r\n" % self.tls[0].getsockname()[1]).encode())
                 return
@@ -494,8 +499,11 @@ def run(work, case, spec):
         st.cover = open(os.environ.get("COVER_FILE") or jpg, "rb").read()   # (COVER_FILE: a real one, times only)
     if case == "nginx" and not shutil.which("nginx"):
         return True, "-", "SKIPPED (no nginx here)"
-    if case in ("https", "nginx"):
+    if case in ("https", "nginx", "gcm"):
         ca, ctx = make_certs(w)
+        if case == "gcm":
+            ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+            ctx.set_ciphers("ECDHE-RSA-AES128-GCM-SHA256")
         shutil.copy(ca, os.path.join(hd, "CACERT.PEM"))
         shutil.copy(os.path.join(TOP, "common", "tlsovl", "tls.ovl"), os.path.join(hd, "TLS.OVL"))
         ts = socket.socket()
@@ -679,7 +687,7 @@ def run(work, case, spec):
         if not played or not played.startswith("EPLAY playing"):
             return False, m.describe(), played or "nothing played"
         # (stall: 3 s more, the music's return after the restart recorded too)
-        time.sleep(17 if case == "stall" else 14 if case in ("drop", "startfail") else 18 if case == "rough" else 45 if case == "slow" else 10)
+        time.sleep(17 if case == "stall" else 14 if case in ("drop", "startfail") else 18 if case == "rough" else 45 if case == "slow" else 120 if case == "gcm" else 10)
         if case == "logo":
             wait_line(log, lambda l: "album art:" in l or ("logo" in l and "after" in l), 120)
             time.sleep(1)
@@ -724,6 +732,13 @@ def run(work, case, spec):
             note += "; " + " | ".join(l[4:] for l in found)
             ok = ok and gaps == 0 and any("2 stations" in l for l in found) and \
                 any(l.startswith("search asked") for l in st.log)
+        elif case == "gcm":
+            per = [l.split() for l in text.split("\n") if l.startswith("EPLAY net ") and l.split()[2].endswith("%")]
+            lines = [l[4:] for l in text.split("\n") if l.startswith("LOG the station") or "stopped answering" in l]
+            note += "; " + ", ".join(l for l in st.log if l.startswith("TLS")) + "; " + " | ".join(lines[-4:])
+            ok = ok and gaps == 0 and len(per) >= 5 and all(int(w[2][:-1]) >= 95 for w in per) and \
+                all(w[-1] == "0" for w in per) and "stopped answering" not in text and \
+                any("AES128-GCM" in l for l in st.log)
         elif case in ("gateway", "https", "nginx"):
             ok = ok and gaps == 0 and len(titles) >= (1 if case == "nginx" else 2)
             if case in ("https", "nginx"):
