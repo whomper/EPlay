@@ -8,11 +8,27 @@ same to STinG: the same port, "EtherNet", the same settings in STinG's
 Ports dialog, the same ARP. What it does faster:
   - it sends everything STinG has queued at each poll (ENEC.STX sends one
     datagram a poll), while the poll has had less than 10 ms;
-  - it empties the card's whole receive ring at each poll, reading four
-    bytes an instruction straight into STinG's datagrams;
+  - on a TT or Falcon it takes frames off the card 200 times a second,
+    between STinG's polls too, into a queue of 16 KB, so the card's ring
+    (four full frames) doesn't overflow while STinG waits; on an ST each
+    poll empties the ring straight into STinG's datagrams; reading four
+    bytes an instruction;
   - small frames (acknowledgements, ARP) have a transmit buffer of their
     own on the card, so they are written while a big frame goes out;
   - on a 68030 the data cache is off only while the card is touched.
+
+What aeranec-3 (driver 01.02) changes
+  - The card's receive ring holds four full frames. At 300 KB/s and more
+    it filled between two of STinG's polls (Delay 10: 10 ms apart), and
+    the frames that didn't fit were lost; TCP from the other machine,
+    with three segments or more in flight, slowed to a crawl. The driver
+    now also takes frames off the card from the 200 Hz system timer, every
+    5 ms, into a queue in memory, and STinG's poll hands them on. The
+    timer's work runs with the keyboard's and MIDI's interrupts let
+    through, and never calls STinG. On a TT or Falcon (a 68020 or better)
+    only, where it takes 16 KB more memory: on an 8 MHz ST the extra copy
+    cost more than it saved, so an ST works as with aeranec-2.
+  - NETTEST 3 shows how many frames the timer took ("AERANEC's timer").
 
 What aeranec-2 (driver 01.01) fixes
   - When more came in than the machine could take, the card's receive ring

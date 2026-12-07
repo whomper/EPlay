@@ -553,6 +553,14 @@ static void port_counts(const char *when)
 			 (unsigned long)at.frames_in, (unsigned long)at.frames_out, (unsigned long)at.lost, (unsigned long)at.rdc_late);
 		say(line);
 	}
+	{	/* AERANEC 01.02 on: frames its timer took off the card between polls ('AQ') */
+		u32 aq[2] = { 0, 0 };
+		if (cntrl(PORT_NAME, (u32)aq, ('A' << 8) | 'Q') == 0) {
+			snprintf(line, sizeof(line), "   (AERANEC's timer %s: %lu frames taken between polls, the queue full %lu times)\r\n", when,
+				 (unsigned long)aq[0], (unsigned long)aq[1]);
+			say(line);
+		}
+	}
 }
 
 /* ---- 1 ping, through STinG's ICMP */

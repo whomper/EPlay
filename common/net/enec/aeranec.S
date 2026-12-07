@@ -12,8 +12,12 @@
 |    the rest goes at the next poll. Small frames (ACKs, ARP) have a
 |    transmit buffer of their own, so they are written while a big frame
 |    is on the wire;
-|  - receive: the whole ring is emptied each poll, each IP datagram built
-|    straight from the card (movep.l: four bytes an instruction);
+|  - receive (a 68020 or better): the 200 Hz timer takes frames off the
+|    card between STinG's polls too, into a queue of 16 KB (the card holds
+|    four full frames, which fill between two polls at 300 KB/s), and each
+|    poll empties the card and the queue; on a 68000 the poll empties the
+|    card straight into STinG's datagrams (movep.l: four bytes an
+|    instruction);
 |  - the 68030's data cache is off only while the card is touched, and only
 |    where _CPU says 68030.
 | ARP as ENEC does it: a cache of 32, requests and answers. No checksum is
@@ -210,10 +214,17 @@ _start:
 	move.l	D_NEXT(%a0),%d0
 	bne.s	5b
 	move.l	%a2,D_NEXT(%a0)
-7:	move.l	basepage,%a0		| stay: up to the end of the BSS
+7:	pea	tc_install(%pc)		| the timer's hook
+	move.w	#38,-(%sp)		| Supexec
+	trap	#14
+	addq.l	#6,%sp
+	move.l	basepage,%a0		| stay: up to the end of the BSS
 	move.l	24(%a0),%d0
 	add.l	28(%a0),%d0
-	sub.l	%a0,%d0
+	tst.b	cpu_fast		| a 68000: without the queue (the BSS's
+	bne.s	8f			| last 16 KB), which it doesn't use
+	move.l	#rxq,%d0
+8:	sub.l	%a0,%d0
 	clr.w	-(%sp)
 	move.l	%d0,-(%sp)
 	move.w	#0x31,-(%sp)		| Ptermres
@@ -422,6 +433,10 @@ discard:
 | (supervisor) the card on: the ring, our address, broadcasts taken
 card_open:
 	movem.l	%d2-%d7/%a2-%a6,-(%sp)
+1:	tas	card_busy		| (the timer can't hold it here: it ends
+	bne.s	1b			| before anything else runs)
+	clr.w	q_put			| the queue empty
+	clr.w	q_get
 	bsr	card_regs
 	bsr	cache_off
 	bsr	card_reset
@@ -471,16 +486,20 @@ card_open:
 	clr.b	arp_due
 	st	card_up
 	bsr	cache_on
+	sf	card_busy
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
 	rts
 
 card_close:
 	movem.l	%d2-%d7/%a2-%a6,-(%sp)
+1:	tas	card_busy
+	bne.s	1b
 	bsr	card_regs
 	bsr	cache_off
 	putc	R_CR, CR_NODMA+CR_STOP
 	sf	card_up
 	bsr	cache_on
+	sf	card_busy
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
 	rts
 
@@ -523,7 +542,12 @@ my_cntrl:
 	bne.s	6f
 	move.l	#arp_n,(%a1)
 	bra.s	cn_ok
-6:	cmp.w	#0x4154,%d1		| 'AT' our own times (AERANEC only)
+6:	cmp.w	#0x4151,%d1		| 'AQ' the queue: frames the timer took,
+	bne.s	8f			| times it was full (AERANEC 01.02 on)
+	move.l	aq_timer,(%a1)+
+	move.l	aq_full,(%a1)
+	bra.s	cn_ok
+8:	cmp.w	#0x4154,%d1		| 'AT' our own times (AERANEC only)
 	bne	cn_fnavail
 	lea	at_block,%a0
 	moveq	#AT_LONGS-1,%d0
@@ -539,40 +563,63 @@ cn_fnavail:
 	moveq	#-32,%d0		| E_FNAVAIL
 	rts
 
-| ---- receive(PORT *port): the ring emptied ---------------------------------
-my_receive:
-	movem.l	%d2-%d7/%a2-%a6,-(%sp)
-	lea	my_port,%a6
-	cmp.l	48(%sp),%a6
-	bne	rx_quit
-	tst.w	P_ACTIVE(%a6)
-	beq	rx_quit
-	tst.b	card_up
-	beq	rx_quit
-	addq.l	#1,at_rx_calls
-	tst.b	cpu_fast		| the times (NETTEST's 'AT') on a 68020 or
-	beq.s	1f			| better: on an ST the poll's time is the
-	bsr	now			| program's, every bit of it
-	move.l	%d0,t_enter
-1:
-	bsr	card_regs
-	bsr	cache_off
-	move.l	HZ200,d_start
+| ---- the queue: frames taken off the card, kept in memory ------------------
+| The card's ring holds four full frames, which at 300 KB/s and more fill
+| between two of STinG's polls (Delay 10): the rest were lost, and TCP
+| from the other end, with three segments or more in flight, collapsed.
+| So the 200 Hz timer (tc_hook) takes frames off the card between the
+| polls too, into this queue, without calling STinG; the poll (my_receive)
+| takes what is left on the card, then hands the queue's datagrams to
+| STinG. A record: the length of the bytes after the Ethernet header, the
+| type, then the bytes, to an even length; a length of 0 says the queue
+| goes on at its start. q_put is written by whoever holds the card's lock
+| (card_busy), after its record; q_get by the poll alone, after the record
+| is used: the queue needs no lock of its own.
+RXQ_SIZE = 16384
+TC_FAST	= 4			| frames a timer tick takes (a 68020 or better)
 
-	getr	R_ISR, %d0
-	btst	#4,%d0			| overrun?
-	beq.s	rx_next
-	bsr	overrun
-rx_next:
-	move.l	HZ200,%d0
-	sub.l	d_start,%d0
-	cmp.l	#RECV_TICKS,%d0
-	bcc	rx_done
+| (d3 the record's size, even) d0 1 with a0 the record's place and q_new
+| the queue's end after it, else d0 0; d1, d2 changed
+q_alloc:
+	moveq	#0,%d0
+	move.w	q_put,%d0
+	moveq	#0,%d1
+	move.w	q_get,%d1
+	cmp.l	%d1,%d0
+	bcs.s	3f			| the end before the start: room between
+	move.l	#RXQ_SIZE,%d2
+	sub.l	%d0,%d2			| room to the buffer's end
+	cmp.l	%d3,%d2
+	bls.s	2f
+1:	lea	rxq,%a0
+	add.l	%d0,%a0
+	add.w	%d3,%d0
+	move.w	%d0,q_new
+	moveq	#1,%d0
+	rts
+2:	cmp.l	%d3,%d1			| on at the start: room before q_get?
+	bls.s	9f
+	lea	rxq,%a0
+	clr.w	(%a0,%d0.l)		| the mark: on at the start
+	moveq	#0,%d0
+	bra.s	1b
+3:	sub.l	%d0,%d1
+	cmp.l	%d3,%d1
+	bhi.s	1b
+9:	moveq	#0,%d0
+	rts
+
+| (supervisor, the card's lock held, its registers in a2-a5, the cache off)
+| frames off the card into the queue: at most drain_left, while the queue
+| has room; frames neither IP nor ARP are passed over
+drain:
+	tst.w	drain_left
+	beq	dr_done
 	putc	R_CR, CR_NODMA+CR_PAGE1+CR_START
 	getr	R_CURR, %d0
 	putc	R_CR, CR_NODMA+CR_START
 	cmp.b	next_pkt,%d0
-	beq	rx_done
+	beq	dr_done
 	| the 8390's header: status, next page, count (with the CRC)
 	putc	R_RBCR0, 4
 	putc	R_RBCR1, 0
@@ -590,18 +637,25 @@ rx_next:
 	lsr.w	#8,%d0			| (a multicast and the deferral aside)
 	and.b	#0x5f,%d0
 	cmp.b	#0x01,%d0
-	bne	rx_bad
+	bne	dr_bad
 	cmp.b	#RX_START,%d4
-	bcs	rx_bad
+	bcs	dr_bad
 	cmp.b	#RX_STOP,%d4
-	bcc	rx_bad
+	bcc	dr_bad
 	cmp.w	#64,%d5
-	bcs	rx_bad
+	bcs	dr_bad
 	cmp.w	#1518,%d5
-	bhi	rx_bad
-	| the frame, after the header: dest, source, type, then the rest
+	bhi	dr_bad
 	move.w	%d5,%d6
 	sub.w	#4+14,%d6		| d6 = the bytes after the Ethernet header
+	moveq	#0,%d3			| its record's size
+	move.w	%d6,%d3
+	addq.w	#1+4,%d3
+	and.w	#0xfffe,%d3
+	bsr	q_alloc
+	tst.w	%d0
+	beq	dr_full			| no room: it stays on the card
+	subq.w	#1,drain_left
 	move.w	%d5,%d1
 	subq.w	#4,%d1			| (no CRC)
 	putd	R_RBCR0, %d1
@@ -616,16 +670,19 @@ rx_next:
 	movep.l	0(%a2),%d0
 	movep.w	0(%a2),%d0		| the type
 	cmp.w	#0x0800,%d0
-	bne.s	1f
-	bsr	rx_ip
-	bra.s	2f
-1:	cmp.w	#0x0806,%d0
+	beq.s	1f
+	cmp.w	#0x0806,%d0
 	bne.s	2f
-	bsr	rx_arp
+1:	move.w	%d6,(%a0)+
+	move.w	%d0,(%a0)+
+	move.w	%d6,%d3
+	bsr	card_in
+	move.w	q_new,q_put		| the record is in the queue
 2:	putc	R_CR, CR_NODMA+CR_START
 	putc	R_ISR, ISR_RDC
 	addq.w	#1,st_rx_packets
 	addq.l	#1,at_frames_in
+	addq.w	#1,dr_taken
 	move.b	%d4,next_pkt		| the ring past it
 	move.b	%d4,%d1
 	subq.b	#1,%d1
@@ -634,13 +691,18 @@ rx_next:
 	moveq	#RX_STOP-1,%d1
 3:	putd	R_BNRY, %d1
 	tst.b	ovw_on			| an overrun's recovery: on a 68020 or better
-	beq	rx_next			| one frame taken is enough (the datasheet's
+	beq	drain			| one frame taken is enough (the datasheet's
 	tst.b	cpu_fast		| step 6), and the card takes frames again
-	beq	rx_next			| while the rest are read; a 68000 reads the
+	beq	drain			| while the rest are read; a 68000 reads the
 	bsr	ovw_end			| ring empty first (it would only fill again)
-	bra	rx_next
+	bra	drain
 
-rx_bad:					| the ring's pointers lost: start it again
+dr_full:
+	addq.l	#1,aq_full
+dr_done:
+	rts
+
+dr_bad:					| the ring's pointers lost: start it again
 	addq.w	#1,st_rx_errors
 	addq.w	#1,st_rx_frame_errors
 	putc	R_CR, CR_NODMA+CR_PAGE1+CR_START
@@ -652,6 +714,92 @@ rx_bad:					| the ring's pointers lost: start it again
 	bcc.s	1f
 	moveq	#RX_STOP-1,%d1
 1:	putd	R_BNRY, %d1
+	rts
+
+| ---- the 200 Hz timer (MFP timer C): frames off the card between polls ----
+| Only when the card's lock is free (else the poll or the send has the card),
+| the port is up and no overrun's recovery is under way (that is the
+| poll's: it waits 2 ms by the clock this interrupt keeps). The work is done
+| at IPL 5, so the MFP's other interrupts (the keyboard's and MIDI's ACIA)
+| come meanwhile; timer C's own waits, its in-service bit set, until TOS's
+| handler, called after, has cleared it.
+	.long	0x58425241		| 'XBRA'
+	.long	0x41454e43		| 'AENC'
+old_tc:	.long	0
+tc_hook:
+	tas	card_busy
+	bne.s	9f
+	tst.b	card_up
+	beq.s	8f
+	tst.b	ovw_on
+	bne.s	8f
+	tst.w	my_port+P_ACTIVE
+	beq.s	8f
+	move.w	%sr,-(%sp)
+	move.w	#0x2500,%sr
+	movem.l	%d0-%d7/%a0-%a6,-(%sp)
+	bsr	card_regs
+	bsr	cache_off
+	getr	R_ISR, %d0
+	btst	#4,%d0			| an overrun: the poll's
+	bne.s	1f
+	move.w	#TC_FAST,drain_left
+	clr.w	dr_taken
+	bsr	drain
+	moveq	#0,%d0
+	move.w	dr_taken,%d0
+	add.l	%d0,aq_timer
+1:	bsr	cache_on
+	movem.l	(%sp)+,%d0-%d7/%a0-%a6
+	move.w	(%sp)+,%sr
+8:	sf	card_busy
+9:	move.l	old_tc(%pc),-(%sp)
+	rts
+
+| (supervisor) the hook in, at the load
+tc_install:
+	tst.b	cpu_fast		| (a 68000: none)
+	beq.s	1f
+	move.l	0x114,old_tc
+	move.l	#tc_hook,0x114
+1:	rts
+
+| ---- receive(PORT *port): the queue, the card, the queue again ------------
+my_receive:
+	tst.b	cpu_fast		| a 68000: as 01.01
+	beq	my_receive68
+	movem.l	%d2-%d7/%a2-%a6,-(%sp)
+	lea	my_port,%a6
+	cmp.l	48(%sp),%a6
+	bne	rx_quit
+	tst.w	P_ACTIVE(%a6)
+	beq	rx_quit
+	tst.b	card_up
+	beq	rx_quit
+	addq.l	#1,at_rx_calls
+	tst.b	cpu_fast		| the times (NETTEST's 'AT') on a 68020 or
+	beq.s	1f			| better: on an ST the poll's time is the
+	bsr	now			| program's, every bit of it
+	move.l	%d0,t_enter
+1:	bsr	rx_queue		| what the timer took: older than the card's
+	tas	card_busy		| the timer has the card: the queue alone
+	bne	rx_after
+	bsr	card_regs
+	bsr	cache_off
+	move.l	HZ200,d_start
+	getr	R_ISR, %d0
+	btst	#4,%d0			| overrun?
+	beq.s	rx_next
+	bsr	overrun
+rx_next:
+	move.l	HZ200,%d0
+	sub.l	d_start,%d0
+	cmp.l	#RECV_TICKS,%d0
+	bcc.s	rx_done
+	move.w	#1,drain_left
+	bsr	drain
+	tst.w	drain_left		| one taken: on
+	beq.s	rx_next
 rx_done:
 	tst.b	ovw_on
 	beq.s	9f
@@ -661,6 +809,9 @@ rx_done:
 	beq.s	1f
 	putd	R_ISR, %d0
 1:	bsr	cache_on
+	sf	card_busy
+	bsr	rx_queue
+rx_after:
 	tst.b	cpu_fast
 	beq.s	rx_quit
 	bsr	now
@@ -669,6 +820,34 @@ rx_done:
 rx_quit:
 	movem.l	(%sp)+,%d2-%d7/%a2-%a6
 	rts
+
+| the queue's records to STinG: IP datagrams onto the port's receive queue,
+| ARP to its table
+rx_queue:
+	moveq	#0,%d0
+	move.w	q_get,%d0
+	cmp.w	q_put,%d0
+	beq.s	9f
+	lea	rxq,%a5
+	add.l	%d0,%a5
+	move.w	(%a5)+,%d6		| d6 the bytes after the Ethernet header
+	bne.s	1f
+	clr.w	q_get			| the mark: on at the start
+	bra.s	rx_queue
+1:	move.w	(%a5)+,%d1		| the type
+	move.w	%d6,%d2
+	addq.w	#1+4,%d2
+	and.w	#0xfffe,%d2
+	add.w	%d2,%d0
+	move.w	%d0,rq_after
+	cmp.w	#0x0800,%d1
+	bne.s	2f
+	bsr	rx_ip
+	bra.s	3f
+2:	bsr	rx_arp
+3:	move.w	rq_after,q_get
+	bra.s	rx_queue
+9:	rts
 
 | an overrun: the DP8390's way out (National's datasheet and AN-874): stop,
 | RBCR cleared, 2 ms, loopback, start; then the ring is read as always
@@ -712,8 +891,8 @@ ovw_end:
 	putc	R_CR, CR_NODMA+CR_TXP+CR_START
 1:	rts
 
-| an IP datagram, d6 bytes of it on the card: into an IP_DGRAM on the
-| receive queue (ENEC's checks)
+| an IP datagram, d6 bytes of it in the queue at a5: into an IP_DGRAM on
+| the port's receive queue (ENEC's checks)
 rx_ip:
 	cmp.w	#20,%d6
 	bcs	ri_quit
@@ -723,16 +902,11 @@ rx_ip:
 	beq	ri_nomem
 	move.l	%d0,%a6			| a6 the datagram
 	move.l	%d0,%a0
-	movep.l	0(%a2),%d0		| the header, 20 bytes
-	move.l	%d0,(%a0)+
-	movep.l	0(%a2),%d0
-	move.l	%d0,(%a0)+
-	movep.l	0(%a2),%d0
-	move.l	%d0,(%a0)+
-	movep.l	0(%a2),%d0
-	move.l	%d0,(%a0)+
-	movep.l	0(%a2),%d0
-	move.l	%d0,(%a0)+
+	move.l	(%a5)+,(%a0)+		| the header, 20 bytes
+	move.l	(%a5)+,(%a0)+
+	move.l	(%a5)+,(%a0)+
+	move.l	(%a5)+,(%a0)+
+	move.l	(%a5)+,(%a0)+
 	clr.l	G_OPTIONS(%a6)
 	clr.l	G_DATA(%a6)
 	clr.l	G_NEXT(%a6)
@@ -763,8 +937,7 @@ rx_ip:
 	move.w	G_OPTLEN(%a6),%d1
 	lsr.w	#2,%d1
 	subq.w	#1,%d1
-1:	movep.l	0(%a2),%d0
-	move.l	%d0,(%a0)+
+1:	move.l	(%a5)+,(%a0)+
 	dbra	%d1,1b
 2:	move.w	G_LENGTH(%a6),%d3
 	moveq	#0,%d0
@@ -786,7 +959,7 @@ rx_ip:
 	beq	ri_free
 	move.l	%d0,G_DATA(%a6)
 	move.l	%d0,%a0
-	bsr	card_in			| d3 bytes to a0
+	bsr	mem_in			| d3 bytes to a0
 	move.l	a6_port,%a1
 	move.l	%a1,G_RECVD(%a6)
 	lea	P_RECEIVE(%a1),%a0	| on the end of the receive queue
@@ -867,13 +1040,30 @@ card_in:
 4:	dbra	%d1,3b
 	rts
 
-| an ARP frame: the 28 bytes read, then ENEC's rules
+| d3 bytes from a5 (even) to a0 (even): sixteen at a time
+mem_in:
+	move.w	%d3,%d1
+	lsr.w	#4,%d1
+	bra.s	2f
+1:	move.l	(%a5)+,(%a0)+
+	move.l	(%a5)+,(%a0)+
+	move.l	(%a5)+,(%a0)+
+	move.l	(%a5)+,(%a0)+
+2:	dbra	%d1,1b
+	move.w	%d3,%d1
+	and.w	#15,%d1
+	bra.s	4f
+3:	move.b	(%a5)+,(%a0)+
+4:	dbra	%d1,3b
+	rts
+
+| an ARP frame (a5, d6 bytes): the 28 bytes taken, then ENEC's rules
 rx_arp:
 	cmp.w	#28,%d6
 	bcs	ra_quit
 	lea	arp_in,%a0
 	moveq	#28,%d3
-	bsr	card_in
+	bsr	mem_in
 	lea	arp_in,%a0
 	cmp.l	#0x00010800,(%a0)	| Ethernet, IP
 	bne	ra_quit
@@ -915,6 +1105,301 @@ rx_arp:
 	st	arp_due
 ra_quit:
 	rts
+
+| ---- receive on a 68000: as 01.01, straight from the card ------------------
+| An 8 MHz 68000 has no time to spare: the queue's extra copy and the timer's
+| work cost it more than the frames they save (on an emulated ST, TCP in 72
+| -> 66 KB/s and UDP in without loss 200 -> 149 KB/s), so there the poll
+| empties the card into STinG's datagrams itself, as aeranec-2 did, and the
+| timer's hook isn't put in.
+my_receive68:
+	movem.l	%d2-%d7/%a2-%a6,-(%sp)
+	lea	my_port,%a6
+	cmp.l	48(%sp),%a6
+	bne	rx_quit68
+	tst.w	P_ACTIVE(%a6)
+	beq	rx_quit68
+	tst.b	card_up
+	beq	rx_quit68
+	addq.l	#1,at_rx_calls
+	tst.b	cpu_fast		| the times (NETTEST's 'AT') on a 68020 or
+	beq.s	1f			| better: on an ST the poll's time is the
+	bsr	now			| program's, every bit of it
+	move.l	%d0,t_enter
+1:
+	bsr	card_regs
+	bsr	cache_off
+	move.l	HZ200,d_start
+
+	getr	R_ISR, %d0
+	btst	#4,%d0			| overrun?
+	beq.s	rx_next68
+	bsr	overrun
+rx_next68:
+	move.l	HZ200,%d0
+	sub.l	d_start,%d0
+	cmp.l	#RECV_TICKS,%d0
+	bcc	rx_done68
+	putc	R_CR, CR_NODMA+CR_PAGE1+CR_START
+	getr	R_CURR, %d0
+	putc	R_CR, CR_NODMA+CR_START
+	cmp.b	next_pkt,%d0
+	beq	rx_done68
+	| the 8390's header: status, next page, count (with the CRC)
+	putc	R_RBCR0, 4
+	putc	R_RBCR1, 0
+	putc	R_RSAR0, 0
+	move.b	next_pkt,%d1
+	putd	R_RSAR1, %d1
+	putc	R_CR, CR_RREAD+CR_START
+	movep.l	0(%a2),%d4		| status.next.countlo.counthi
+	move.w	%d4,%d5
+	rol.w	#8,%d5			| d5 = the count
+	swap	%d4			| d4.b = next, d4 hi = status
+	putc	R_CR, CR_NODMA+CR_START
+	putc	R_ISR, ISR_RDC
+	move.w	%d4,%d0			| the status: received whole, nothing else
+	lsr.w	#8,%d0			| (a multicast and the deferral aside)
+	and.b	#0x5f,%d0
+	cmp.b	#0x01,%d0
+	bne	rx_bad68
+	cmp.b	#RX_START,%d4
+	bcs	rx_bad68
+	cmp.b	#RX_STOP,%d4
+	bcc	rx_bad68
+	cmp.w	#64,%d5
+	bcs	rx_bad68
+	cmp.w	#1518,%d5
+	bhi	rx_bad68
+	| the frame, after the header: dest, source, type, then the rest
+	move.w	%d5,%d6
+	sub.w	#4+14,%d6		| d6 = the bytes after the Ethernet header
+	move.w	%d5,%d1
+	subq.w	#4,%d1			| (no CRC)
+	putd	R_RBCR0, %d1
+	lsr.w	#8,%d1
+	putd	R_RBCR1, %d1
+	putc	R_RSAR0, 4
+	move.b	next_pkt,%d1
+	putd	R_RSAR1, %d1
+	putc	R_CR, CR_RREAD+CR_START
+	movep.l	0(%a2),%d0		| the two addresses: not wanted
+	movep.l	0(%a2),%d0
+	movep.l	0(%a2),%d0
+	movep.w	0(%a2),%d0		| the type
+	cmp.w	#0x0800,%d0
+	bne.s	1f
+	bsr	rx_ip68
+	bra.s	2f
+1:	cmp.w	#0x0806,%d0
+	bne.s	2f
+	bsr	rx_arp68
+2:	putc	R_CR, CR_NODMA+CR_START
+	putc	R_ISR, ISR_RDC
+	addq.w	#1,st_rx_packets
+	addq.l	#1,at_frames_in
+	move.b	%d4,next_pkt		| the ring past it
+	move.b	%d4,%d1
+	subq.b	#1,%d1
+	cmp.b	#RX_START,%d1
+	bcc.s	3f
+	moveq	#RX_STOP-1,%d1
+3:	putd	R_BNRY, %d1
+	tst.b	ovw_on			| an overrun's recovery: on a 68020 or better
+	beq	rx_next68			| one frame taken is enough (the datasheet's
+	tst.b	cpu_fast		| step 6), and the card takes frames again
+	beq	rx_next68			| while the rest are read; a 68000 reads the
+	bsr	ovw_end			| ring empty first (it would only fill again)
+	bra	rx_next68
+
+rx_bad68:					| the ring's pointers lost: start it again
+	addq.w	#1,st_rx_errors
+	addq.w	#1,st_rx_frame_errors
+	putc	R_CR, CR_NODMA+CR_PAGE1+CR_START
+	getr	R_CURR, %d1
+	putc	R_CR, CR_NODMA+CR_START
+	move.b	%d1,next_pkt
+	subq.b	#1,%d1
+	cmp.b	#RX_START,%d1
+	bcc.s	1f
+	moveq	#RX_STOP-1,%d1
+1:	putd	R_BNRY, %d1
+rx_done68:
+	tst.b	ovw_on
+	beq.s	9f
+	bsr	ovw_end
+9:	getr	R_ISR, %d0		| the receive bits acknowledged
+	and.b	#ISR_PRX+ISR_RXE,%d0
+	beq.s	1f
+	putd	R_ISR, %d0
+1:	bsr	cache_on
+	tst.b	cpu_fast
+	beq.s	rx_quit68
+	bsr	now
+	sub.l	t_enter,%d0
+	add.l	%d0,at_rx_time
+rx_quit68:
+	movem.l	(%sp)+,%d2-%d7/%a2-%a6
+	rts
+
+rx_ip68:
+	cmp.w	#20,%d6
+	bcs	ri_quit68
+	pea	G_SIZE
+	bsr	krmalloc
+	tst.l	%d0
+	beq	ri_nomem68
+	move.l	%d0,%a6			| a6 the datagram
+	move.l	%d0,%a0
+	movep.l	0(%a2),%d0		| the header, 20 bytes
+	move.l	%d0,(%a0)+
+	movep.l	0(%a2),%d0
+	move.l	%d0,(%a0)+
+	movep.l	0(%a2),%d0
+	move.l	%d0,(%a0)+
+	movep.l	0(%a2),%d0
+	move.l	%d0,(%a0)+
+	movep.l	0(%a2),%d0
+	move.l	%d0,(%a0)+
+	clr.l	G_OPTIONS(%a6)
+	clr.l	G_DATA(%a6)
+	clr.l	G_NEXT(%a6)
+	sf	ri_short
+	move.w	G_LENGTH(%a6),%d0
+	cmp.w	%d6,%d0
+	bhi	ri_free68			| longer than the frame
+	moveq	#0,%d3
+	move.b	G_VHL(%a6),%d3
+	and.w	#15,%d3
+	lsl.w	#2,%d3			| d3 the header's length
+	cmp.w	#20,%d3
+	bcs	ri_free68
+	cmp.w	%d0,%d3
+	bhi	ri_free68
+	move.w	%d3,%d1
+	sub.w	#20,%d1
+	move.w	%d1,G_OPTLEN(%a6)
+	beq.s	2f
+	ext.l	%d1
+	move.l	%d1,-(%sp)
+	bsr	krmalloc
+	tst.l	%d0
+	seq	ri_short
+	beq	ri_free68
+	move.l	%d0,G_OPTIONS(%a6)
+	move.l	%d0,%a0
+	move.w	G_OPTLEN(%a6),%d1
+	lsr.w	#2,%d1
+	subq.w	#1,%d1
+1:	movep.l	0(%a2),%d0
+	move.l	%d0,(%a0)+
+	dbra	%d1,1b
+2:	move.w	G_LENGTH(%a6),%d3
+	moveq	#0,%d0
+	move.b	G_VHL(%a6),%d0
+	and.w	#15,%d0
+	lsl.w	#2,%d0
+	sub.w	%d0,%d3			| d3 the data's length
+	move.w	%d3,G_DATALEN(%a6)
+	moveq	#0,%d0
+	move.w	%d3,%d0
+	addq.w	#1,%d0
+	and.w	#0xfffe,%d0
+	bne.s	3f
+	moveq	#2,%d0
+3:	move.l	%d0,-(%sp)
+	bsr	krmalloc
+	tst.l	%d0
+	seq	ri_short
+	beq	ri_free68
+	move.l	%d0,G_DATA(%a6)
+	move.l	%d0,%a0
+	bsr	card_in			| d3 bytes to a0
+	move.l	a6_port,%a1
+	move.l	%a1,G_RECVD(%a6)
+	lea	P_RECEIVE(%a1),%a0	| on the end of the receive queue
+4:	move.l	(%a0),%d0
+	beq.s	5f
+	move.l	%d0,%a0
+	lea	G_NEXT(%a0),%a0
+	bra.s	4b
+5:	move.l	%a6,(%a0)
+	moveq	#0,%d0
+	move.w	G_LENGTH(%a6),%d0
+	add.l	%d0,P_RCVDATA(%a1)
+ri_quit68:
+	lea	my_port,%a6
+	rts
+ri_free68:
+	move.l	%a6,%a0			| what was taken given back
+	move.l	G_OPTIONS(%a0),%d0
+	beq.s	1f
+	move.l	%d0,-(%sp)
+	bsr	krfree
+1:	move.l	G_DATA(%a6),%d0
+	beq.s	2f
+	move.l	%d0,-(%sp)
+	bsr	krfree
+2:	move.l	%a6,-(%sp)
+	bsr	krfree
+	tst.b	ri_short		| no memory for its parts: a drop, not a length
+	bne.s	ri_nomem68
+	addq.w	#1,st_rx_length_errors
+ri_nomem68:
+	lea	my_port,%a6
+	addq.w	#1,P_DROPPED(%a6)
+	addq.w	#1,st_rx_dropped
+	rts
+
+| an ARP frame: the 28 bytes read, then ENEC's rules
+rx_arp68:
+	cmp.w	#28,%d6
+	bcs	ra_quit68
+	lea	arp_in,%a0
+	moveq	#28,%d3
+	bsr	card_in
+	lea	arp_in,%a0
+	cmp.l	#0x00010800,(%a0)	| Ethernet, IP
+	bne	ra_quit68
+	cmp.w	#0x0604,4(%a0)
+	bne	ra_quit68
+	moveq	#28,%d0
+	add.l	%d0,my_port+P_RCVDATA
+	move.l	14(%a0),%d0		| the sender's IP
+	bsr	arp_find
+	move.l	%a1,%d2			| was it there?
+	beq.s	1f
+	lea	arp_in+8,%a0		| its address brought up to date
+	move.l	(%a0)+,4(%a1)
+	move.w	(%a0)+,8(%a1)
+1:	lea	arp_in,%a0
+	move.l	24(%a0),%d0		| for us?
+	cmp.l	my_port+P_IP,%d0
+	bne.s	ra_quit68
+	tst.l	%d2
+	bne.s	2f
+	move.l	14(%a0),%d0
+	lea	8(%a0),%a1
+	bsr	arp_enter
+2:	lea	arp_in,%a0
+	cmp.w	#2,6(%a0)		| an answer: we are done waiting
+	bne.s	3f
+	clr.w	wait_arp
+	bra.s	ra_quit68
+3:	cmp.w	#1,6(%a0)		| a question: answer it at the send
+	bne.s	ra_quit68
+	lea	arp_out,%a1
+	move.l	8(%a0),(%a1)		| to the asker
+	move.w	12(%a0),4(%a1)
+	move.w	#2,20(%a1)		| an answer
+	move.l	my_port+P_IP,28(%a1)
+	move.l	8(%a0),32(%a1)
+	move.w	12(%a0),36(%a1)
+	move.l	14(%a0),38(%a1)
+	st	arp_due
+ra_quit68:
+	rts
+
 
 | ---- the ARP cache: ENEC's table (count, filler, recent, 32 entries) ------
 ARP_NUM = 32
@@ -980,7 +1465,9 @@ my_send:
 	bne.s	1f			| the poll's every cycle is the program's,
 	tst.l	P_SEND(%a6)		| whose answer may make this very poll)
 	beq	tx_quit
-1:	tst.b	cpu_fast
+1:	tas	card_busy		| the timer has the card: the next poll
+	bne	tx_quit
+	tst.b	cpu_fast
 	beq.s	2f
 	bsr	now
 	move.l	%d0,t_enter
@@ -1081,6 +1568,7 @@ tx_done:
 	bls.s	1f
 	move.w	%d0,at_most+2
 1:	bsr	cache_on
+	sf	card_busy
 	tst.b	cpu_fast
 	beq.s	tx_quit
 	bsr	now
@@ -1253,7 +1741,7 @@ msg_run:	.asciz	"AERANEC.STX: a STinG module, loaded by STinG.\r\n"
 msg_card:	.asciz	"AERANEC.STX: no EtherNEC or NetUSBee answers on the cartridge port.\r\n"
 msg_sting:	.asciz	"AERANEC.STX: STinG not found.\r\n"
 s_name:		.asciz	"EtherNet"
-s_version:	.asciz	"01.01"
+s_version:	.asciz	"01.02"
 s_author:	.asciz	"AERA | Erez Yaary"
 s_none:		.asciz	"No selection"
 s_ne2000:	.asciz	"NE2000"
@@ -1275,7 +1763,7 @@ my_port:
 my_driver:
 	.long	my_set_state, my_cntrl, my_send, my_receive
 	.long	s_name, s_version
-	.word	((2026-1980)<<9)|(12<<5)|6
+	.word	((2026-1980)<<9)|(12<<5)|7
 	.long	s_author
 	.long	0, 0			| next, basepage
 supp_hw:
@@ -1345,6 +1833,15 @@ at_lost:	.space	4
 at_rdc_late:	.space	4		| remote writes the card never finished
 at_tx_spins:	.space	4		| turns spent waiting for the transmitter
 AT_LONGS = 10
+aq_timer:	.space	4		| frames the timer took off the card
+aq_full:	.space	4		| times the queue had no room
+q_put:		.space	2
+q_get:		.space	2
+q_new:		.space	2
+rq_after:	.space	2
+drain_left:	.space	2
+dr_taken:	.space	2
+card_busy:	.space	1		| the card's lock (tas)
 next_pkt:	.space	1
 tx_busy:	.space	1
 tx_page:	.space	1
@@ -1356,3 +1853,4 @@ ovw_on:		.space	1		| an overrun's recovery under way (loopback)
 ovw_resend:	.space	1		| the frame the stop cut off, to send again
 ri_short:	.space	1		| rx_ip: memory refused
 	.even
+rxq:		.space	RXQ_SIZE	| the queue
