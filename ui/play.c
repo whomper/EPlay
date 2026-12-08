@@ -871,10 +871,12 @@ static int t_split;
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Warray-bounds"	/* (fixed hardware addresses) */
 #define IPRB (*(volatile unsigned char *)0xfffffa0dL)
+static unsigned long fn_last;	/* fine_now's last time */
+
 TICK_CODE("14fine_now")
 static unsigned long fine_now(void)
 {
-	unsigned long h, h2;
+	unsigned long h, h2, v;
 	unsigned c, c2, p;
 #if defined(EPLAY_FB)
 	return HZ200 * 192;	/* (no MFP read: the 200 Hz clock alone) */
@@ -891,7 +893,20 @@ static unsigned long fine_now(void)
 	} while (h != h2 || c2 > c);
 	if (p)
 		h++;
-	return h * 192 + (192 - (c ? c : 192));
+	v = h * 192 + (192 - (c ? c : 192));
+	/* Timer C reloaded, its interrupt taken but in service, HZ200 not yet
+	   counted (the hub, 1.73: interrupts held off around it): no pending
+	   bit to see, and the time a step early. A time that went backwards by
+	   a step or less is that step, still to be counted; never earlier than
+	   the last */
+	if ((long)(v - fn_last) < 0) {
+		if ((long)(fn_last - v) <= 192)
+			v += 192;
+		if ((long)(v - fn_last) < 0)
+			v = fn_last;
+	}
+	fn_last = v;
+	return v;
 }
 #pragma GCC diagnostic pop
 
