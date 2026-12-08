@@ -688,7 +688,7 @@ def run(work, case, spec):
         if not played or not played.startswith("EPLAY playing"):
             return False, m.describe(), played or "nothing played"
         # (stall: 3 s more, the music's return after the restart recorded too)
-        time.sleep(17 if case == "stall" else 14 if case in ("drop", "startfail") else 18 if case == "rough" else 45 if case == "slow" else 120 if case == "gcm" else 10)
+        time.sleep(17 if case == "stall" else 14 if case in ("drop", "startfail", "https", "nginx") else 18 if case == "rough" else 45 if case == "slow" else 120 if case == "gcm" else 10)
         if case == "logo":
             wait_line(log, lambda l: "album art:" in l or ("logo" in l and "after" in l), 120)
             time.sleep(1)
