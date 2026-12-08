@@ -510,6 +510,8 @@ def run(work, case, spec):
             ctx.set_ciphers(os.environ.get("HTTPS_CIPHERS") or "ECDHE-RSA-AES128-GCM-SHA256")
         shutil.copy(ca, os.path.join(hd, "CACERT.PEM"))
         shutil.copy(os.path.join(TOP, "common", "tlsovl", "tls.ovl"), os.path.join(hd, "TLS.OVL"))
+        # (as the standard package has it: TLS.OVL's 68060 build, taken on a CT60 or CT63 alone)
+        shutil.copy(os.path.join(TOP, "common", "tlsovl", "tls060.ovl"), os.path.join(hd, "TLS060.OVL"))
         ts = socket.socket()
         ts.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         ts.bind(("127.0.0.1", 0))
