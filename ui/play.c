@@ -862,6 +862,11 @@ static void tick_pcm(void)
 #define TCDR (*(volatile unsigned char *)0xfffffa23L)
 #define HZ200 (*(volatile unsigned long *)0x4baL)
 static volatile unsigned long t_busy, t_parse, t_push, t_t0, t_last;	/* (the tick's: GEM can't read the clocks) */
+/* the frames' making and sending timed apart (t_parse, t_push) only for
+   EPLAY.LOG, the one place they are told: each costs two reads of the
+   clock, and the tick runs a thousand times a second (the hub's profile,
+   7 Dec 2026: fine_now ~2,700 calls a second on Falcon-4:16) */
+static int t_split;
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Warray-bounds"	/* (fixed hardware addresses) */
@@ -920,6 +925,12 @@ static int pk_n;		/* the packet made, waiting to go; 0 for none */
 static long pk_samples;
 static int src_out;		/* no frame left in the queue, nor to come */
 
+/* a frame whose header was read and whose rest hasn't come (a station's
+   queue nearly dry): its header kept, not read again each tick (the hub's
+   profile: mp3_header 4.6% of the CPU on Falcon-4:16) */
+static MP3HDR hd;
+static long hd_r = -1;
+
 TICK_CODE("18next_packet")
 static void next_packet(void)
 {
@@ -942,20 +953,26 @@ static void next_packet(void)
 				src_out = 1;
 			return;
 		}
-		if (!mp3_header(bytes_at(4), &h)) {
+		if (q_r == hd_r)
+			h = hd;		/* (its header read already, the rest of it awaited) */
+		else if (!mp3_header(bytes_at(4), &h)) {
 			adv(1);
 			continue;
 		}
 		if (have < h.length) {
+			hd = h;
+			hd_r = q_r;
 			if (src_done)
 				src_out = 1;	/* (a frame cut short at the file's end) */
 			return;
 		}
-		{
+		if (t_split) {
 			unsigned long a = fine_now();
 			np = mp3_packet(&parse, &h, bytes_at(h.length), pk);
 			t_parse += fine_now() - a;
-		}
+		} else
+			np = mp3_packet(&parse, &h, bytes_at(h.length), pk);
+		hd_r = -1;
 		{
 			long at = q_base + q_r;	/* (the frame's place, before it is passed) */
 			adv(h.length);
@@ -1062,9 +1079,12 @@ TICK_CODE("17make_packet")
 static void make_packet(void)
 {
 	if (kind) {
-		unsigned long a = fine_now();
-		next_pcm_packet();
-		t_parse += fine_now() - a;
+		if (t_split) {
+			unsigned long a = fine_now();
+			next_pcm_packet();
+			t_parse += fine_now() - a;
+		} else
+			next_pcm_packet();
 	} else
 		next_packet();
 }
@@ -1081,11 +1101,12 @@ TICK_CODE("15tick_mp3")
 static void tick_mp3(void)
 {
 	dspmp3_tick_status();
-	{
+	if (t_split) {
 		unsigned long a = fine_now();
 		dspmp3_tick_push();
 		t_push += fine_now() - a;
-	}
+	} else
+		dspmp3_tick_push();
 	if (dspmp3_tick_asks() && s_end < 3) {
 		if (!pk_n)
 			make_packet();
@@ -1105,11 +1126,12 @@ static void tick_mp3(void)
 			dspmp3_tick_offer(s_mute, s_end < 2 ? 1 : 0);
 			s_end++;
 		}
-		{
+		if (t_split) {
 			unsigned long a = fine_now();
 			dspmp3_tick_push();
 			t_push += fine_now() - a;
-		}
+		} else
+			dspmp3_tick_push();
 	}
 	if (s_end == 3 && !dspmp3_tick_pushing())
 		t_end = 1;			/* (the count 0 gone: the DSP's last silence plays) */
@@ -1429,6 +1451,7 @@ static int take_queue(int unit)
 	}
 	q_size = n;
 	q_w = q_r = q_woff = q_roff = 0;
+	hd_r = -1;
 	src_done = 0;
 	bshift = unit == 1 ? 0 : unit == 2 ? 1 : unit == 4 ? 2 : unit == 8 ? 3 : -1;
 	return 1;
@@ -2747,6 +2770,8 @@ made_ahead:
 	xs_end_at = -1;
 	s_spf = 1152;
 	t_busy = t_parse = t_push = 0;
+	t_split = elog_on();
+	hd_r = -1;
 	t_t0 = t_last = 0;
 	t_gap = 0;
 	t_gap_at = m_changed_at = -1;
