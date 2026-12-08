@@ -65,7 +65,7 @@ OWN     := main bar art sart draw about play cmp3 prefs libhost perfwin snd sndd
 # Direct connection through TLS.OVL, beside the program with CACERT.PEM)
 CSRC    := bidi charset pic png inflate jpegdc dirlist util futil conn ovl scrfmt http medialib
 CTP     := tjpgd
-CATARI  := libc tos gem crash dspjpeg net_tos sting tls_ovl
+CATARI  := libc tos gem crash dspjpeg net_tos sting tls_ovl dirread
 CUI     := mbar iconify fsel fontsel aboutbox aboutline alert dialog av cpucheck text offdraw click dd popup help filepick badge transport busy field clip settings dlgbuild tooltip libgem picpens loadwin
 ifeq ($(CPU),68000)
 # the STE: no DSP, so its programs and their tables not carried (dspstub.c
