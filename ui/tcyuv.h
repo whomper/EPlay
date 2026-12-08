@@ -8,7 +8,10 @@
  * between (EVideo's Direct, decided 8 Dec 2026). Fifteen and sixteen bits
  * are dithered (an ordered 4x4, the family's: a picture's gradients don't
  * band); 24 and 32 bits take each colour's 8. tcpix.c's code is EWeb's as
- * it was: this is a file of its own beside it (tests/tcyuv).
+ * it was: this is a file of its own beside it (tests/tcyuv). On a 68020 or
+ * better and the ColdFire, the screens of 2 and 4 bytes a pixel in
+ * Motorola's order are made by tcyuv_s.S, the same bytes (tests/tcyuv); a
+ * program built with TC_NO_ASM has the C alone.
  */
 #ifndef TCYUV_H
 #define TCYUV_H
@@ -28,6 +31,7 @@ typedef struct {
 	   screen's places (its top bits; past 255 as 255) */
 	uint32_t r[288], g[288], b[288];
 	uint8_t dr[16], dg[16], db[16];	/* the dither's add, by (row & 3) * 4 + (column & 3) */
+	short run;		/* tcyuv_s.S's for this form: 2 or 4 (its bytes a pixel), 0 the C alone */
 } TC_YUV;
 
 /* the tables for the screen f (tc_form's, kept by the caller as long as t is) */
