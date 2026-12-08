@@ -109,13 +109,21 @@ from play_test import cmd, wait_line, REC_RATE  # noqa: E402
 from stream_test import analyse, said  # noqa: E402
 
 def key(fifo, code):
-    """a key pressed and let go (LIBKEY=split: down, 0.1 s, up)"""
-    if os.environ.get("LIBKEY") == "split":
+    """a key pressed and let go: down, 0.1 s, up (LIBKEY=press: Hatari's
+    keypress, the two at once). The two at once lost the key-up now and
+    then while FAKESTNG streamed: Hatari hands the serial port the bridge's
+    bytes back to back (an interrupt every ~200 cycles, hundreds in a
+    row), the MFP's receive interrupt outranks the keyboard's ACIA, and
+    the key-up came in over the key-down not yet read (an overrun); TOS
+    then repeated the key as held (one Right, three seeks: 8 Dec 2026,
+    Hatari's ikbd_acia and mfp_exception traces). A real serial line
+    brings a byte each 0.5 ms at most; one byte alone waits out a burst"""
+    if os.environ.get("LIBKEY") == "press":
+        cmd(fifo, "hatari-event", "keypress", code)
+    else:
         cmd(fifo, "hatari-event", "keydown", code)
         time.sleep(0.1)
         cmd(fifo, "hatari-event", "keyup", code)
-    else:
-        cmd(fifo, "hatari-event", "keypress", code)
 
 
 PASSWORD = "rigpass"        # (letters alone: xdotool's "-" came out another key through Hatari)
