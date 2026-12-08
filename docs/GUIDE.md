@@ -14,6 +14,7 @@ Both packages hold the same names; the FireBee's are built for its ColdFire.
 | `eplayst.prg` | the program for an STE or Mega STE (the standard package only) |
 | `eplay.hyp`, `eplay.ref` | this guide, for EHypView or ST-Guide |
 | `tls.ovl`, `cacert.pem` | the family's secure connections and the root certificates, for https stations, Jellyfin and podcasts |
+| `tls060.ovl` | the secure connections built for a 68060 (a CT60 or CT63), used there instead of `tls.ovl` (the standard package only) |
 | `midi.ovl` | MIDI files, loaded only when one plays |
 | `synth.ovl`, `synth.dat` | EPlay's own General MIDI synth and its sounds (the Sonivox set) |
 | `library.ovl` | the library window, loaded only when it opens |
@@ -27,7 +28,8 @@ Each package's `eplay.prg` names the other package on the wrong machine.
 - **Install:** copy `eplay.prg` into a folder of its own, such as `C:\EPLAY\`. It keeps its
   settings (`EPLAY.INF`), its log (`EPLAY.LOG`, with Options > Write a log ticked), the album art it has unpacked (`cache\`) and any
   `CRASH.LOG` beside itself. Copy `tls.ovl` and `CACERT.PEM` beside it too, for stations at
-  https addresses (the FireBee's package has its own `tls.ovl`).
+  https addresses (the FireBee's package has its own `tls.ovl`); on a CT60 or CT63, `tls060.ovl` as
+  well.
 - **This guide:** copy `eplay.hyp` and `eplay.ref` into `C:\GUIDES\`, or beside `eplay.prg`.
   **Help** in EPlay opens it in EHypView or ST-Guide.
 - **Play something:** start EPlay and choose **File > Open...** (^O), or drop MP3, WAV or AIFF

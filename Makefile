@@ -667,12 +667,14 @@ $(B)/synthovl/%fb.o: src/%.c src/gmsynth.h src/gmset.h
 # else (the guidelines 7.4, decided 22 Nov 2026: no loose files, one zip
 # for each platform), every name in
 # lowercase (6.6), the icons in icons/:
-# - dist/eplay-x.y.zip, the standard package (Falcon, TT, STE);
+# - dist/eplay-x.y.zip, the standard package (Falcon, TT, STE), with
+#   TLS.OVL's 68060 build as tls060.ovl beside tls.ovl (the guidelines 7.4,
+#   decided 8 Dec 2026: tls_ovl.c loads it on a CT60/CT63);
 # - dist/eplay-x.y-firebee.zip, the FireBee's: the same names built for its
 #   ColdFire (binary/eplayfb.prg as eplay.prg; its MP3 is in the program, so
 #   no mp3*.ovl), and fbprobe.prg for its testers.
 DIST    := binary/eplay.prg binary/eplayst.prg binary/eplay.hyp binary/eplay.ref \
-           common/tlsovl/tls.ovl binary/mp3fpu.ovl binary/mp3int.ovl binary/midi.ovl binary/library.ovl binary/synth.ovl binary/synth.dat
+           common/tlsovl/tls.ovl common/tlsovl/tls060.ovl binary/mp3fpu.ovl binary/mp3int.ovl binary/midi.ovl binary/library.ovl binary/synth.ovl binary/synth.dat
 DISTFB  := binary/fbprobe.prg binary/eplay.hyp binary/eplay.ref binary/synth.dat
 ICONS   := icons/eplay.rsc icons/eplaynv.rsc icons/eplay.icn icons/eplaymk.icn
 dist: all fbprobe help
@@ -693,6 +695,12 @@ dist: all fbprobe help
 	cd dist/zip && zip -q -9 -r ../eplay-$(VERSION_STR).zip .
 	cd dist/zipfb && zip -q -9 -r ../eplay-$(VERSION_STR)-firebee.zip .
 	rm -rf dist/zip dist/zipfb
+	@# (each package's TLS.OVLs: the standard one tls.ovl and tls060.ovl, the
+	@# FireBee's its ColdFire tls.ovl alone)
+	@python3 -c 'import sys,zipfile as z; s=set(z.ZipFile(sys.argv[1]).namelist()); f=set(z.ZipFile(sys.argv[2]).namelist()); \
+	  ok={"tls.ovl","tls060.ovl"}<=s and "tls.ovl" in f and "tls060.ovl" not in f; \
+	  print("ok   the packages: tls.ovl and tls060.ovl in the standard, tls.ovl alone in the FireBee'"'"'s" if ok else "FAIL the packages'"'"' TLS.OVLs: %s / %s" % (sorted(n for n in s if "tls" in n), sorted(n for n in f if "tls" in n))); sys.exit(not ok)' \
+	  dist/eplay-$(VERSION_STR).zip dist/eplay-$(VERSION_STR)-firebee.zip
 
 rig: all prof
 	$(MAKE) -C tests/hatari
