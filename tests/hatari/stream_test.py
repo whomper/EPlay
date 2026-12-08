@@ -12,7 +12,8 @@ tone sent at its own pace. EPlay alone, nothing else of the family
 
 Cases:
   live      a 128 kbit/s station: the tone heard, no gap once it plays, the
-            titles the station sends shown (EPLAY title)
+            titles the station sends shown (EPLAY title); played 45 s, each
+            20 s line of the rate at 95 % or more, the queue never dry
   drop      the station closes the connection after 6 s: EPlay connects
             again and the music goes on
   stall     (14 Nov 2026) the DSP taken as stalled at 4 s (eplay.inf's
@@ -59,8 +60,8 @@ Cases:
             tone, no gap, its titles
   gcm       (7 Dec 2026: an https station on Direct came at 74-86 % of its
             music's rate, its AES-128-GCM decrypted by the 68030) as https,
-            the station's server on ECDHE-RSA-AES128-GCM-SHA256 alone,
-            played for 2 minutes: every 20 s line of the log at 95 % or more
+            the station's server on ECDHE-RSA-AES128-GCM-SHA256 alone, its
+            records ~1.6 KB (STATION_TICK 0.1 s), played for 2 minutes: every 20 s line of the log at 95 % or more
             of what the music takes, the queue never dry, no DSP stall
   urledit   as url, then inside the typed address: Left four times, "Z",
             Right twice, "Y" (common's field.c, an arrow one step: hub
@@ -255,7 +256,9 @@ class Station(threading.Thread):
                     hold_until = now + 0.2 + (rnd >> 8) % 400 / 1000.0
             due = rate * burst + int((time.time() - t0) * rate)
             if sent >= due:
-                time.sleep(float(os.environ.get("STATION_TICK", "0.02")))
+                # (gcm: 0.1 s, so ~1.6 KB records, as real servers send larger
+                # ones than the 20 ms steps' ~160 bytes: the hub, 7 Dec 2026)
+                time.sleep(float(os.environ.get("STATION_TICK", "0.1" if self.case == "gcm" else "0.02")))
                 continue
             k = min(self.piece, due - sent)
             out = b""
@@ -693,7 +696,7 @@ def run(work, case, spec):
         if os.environ.get("STREAM_LONG"):
             time.sleep(int(os.environ["STREAM_LONG"]))
         else:
-            time.sleep(17 if case == "stall" else 14 if case in ("drop", "startfail", "https", "nginx") else 18 if case == "rough" else 45 if case == "slow" else 120 if case == "gcm" else 10)
+            time.sleep(17 if case == "stall" else 14 if case in ("drop", "startfail", "https", "nginx") else 18 if case == "rough" else 45 if case == "slow" else 120 if case == "gcm" else 45 if case == "live" else 10)
         if case == "logo":
             wait_line(log, lambda l: "album art:" in l or ("logo" in l and "after" in l), 120)
             time.sleep(1)
@@ -711,7 +714,13 @@ def run(work, case, spec):
         ok, what, gaps = analyse(rec, 0, 16 if case == "rough" else 8, 2.0 if case == "stall" else None)
         note = "%s; titles %s; %d connections" % (what, titles, st.conns)
         if case == "live":
-            ok = ok and gaps == 0 and len(titles) >= 2
+            # (45 s, two of the log's 20 s lines: a rate the station keeps up,
+            # not its 2 s burst alone; the hub found it at 67 % on Falcon-4:16
+            # with the old FAKESTNG, hidden by 8 s)
+            per = [l.split() for l in text.split("\n") if l.startswith("EPLAY net ") and l.split()[2].endswith("%")]
+            note += "; the rate " + ", ".join(w[2] for w in per)
+            ok = ok and gaps == 0 and len(titles) >= 2 and len(per) >= 2 and \
+                all(int(w[2][:-1]) >= 95 and w[-1] == "0" for w in per)
         elif case == "drop":
             ok = ok and st.conns >= 2 and gaps <= 25   # (a reconnect may cost up to 0.5 s)
         elif case == "startfail":
