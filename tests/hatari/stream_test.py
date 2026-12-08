@@ -255,7 +255,7 @@ class Station(threading.Thread):
                     hold_until = now + 0.2 + (rnd >> 8) % 400 / 1000.0
             due = rate * burst + int((time.time() - t0) * rate)
             if sent >= due:
-                time.sleep(0.02)
+                time.sleep(float(os.environ.get("STATION_TICK", "0.02")))
                 continue
             k = min(self.piece, due - sent)
             out = b""
@@ -587,6 +587,8 @@ def run(work, case, spec):
     args = ["hatari"] + margs + net + ["--sound", str(REC_RATE), "--fast-boot", "yes", "--natfeats", "yes",
                                           "--cmd-fifo", fifo, "--screenshot-dir", shots, "--log-level", "warn",
                                           "--statusbar", "no", "--auto", "C:\\LAUNCH.PRG"]
+    if os.environ.get("STREAM_PARSE"):
+        args[1:1] = ["--parse", os.environ["STREAM_PARSE"]]
     env = m.env()
     x = None
     if case in ("url", "urledit", "find", "findrefused"):
@@ -688,7 +690,10 @@ def run(work, case, spec):
         if not played or not played.startswith("EPLAY playing"):
             return False, m.describe(), played or "nothing played"
         # (stall: 3 s more, the music's return after the restart recorded too)
-        time.sleep(17 if case == "stall" else 14 if case in ("drop", "startfail", "https", "nginx") else 18 if case == "rough" else 45 if case == "slow" else 120 if case == "gcm" else 10)
+        if os.environ.get("STREAM_LONG"):
+            time.sleep(int(os.environ["STREAM_LONG"]))
+        else:
+            time.sleep(17 if case == "stall" else 14 if case in ("drop", "startfail", "https", "nginx") else 18 if case == "rough" else 45 if case == "slow" else 120 if case == "gcm" else 10)
         if case == "logo":
             wait_line(log, lambda l: "album art:" in l or ("logo" in l and "after" in l), 120)
             time.sleep(1)
