@@ -122,7 +122,7 @@ int tls_ovl_load(char *err, int errlen)
 	}
 	ovl_flush();		/* its code was written as data */
 	o = image;
-	if (o->magic != TLSOVL_MAGIC || o->size < (short)sizeof(TLS_OVL)) {
+	if (o->magic != TLSOVL_MAGIC || o->size < TLSOVL_SIZE_1) {	/* (an older one: its own entries) */
 		ovl_free(image);
 		image = 0;
 		str_copy(err, "TLS.OVL is damaged: copy it again from the release", errlen);
@@ -259,4 +259,13 @@ void tls_close(TLS *t)
 const char *tls_describe(TLS *t)
 {
 	return ov && t ? ov->describe(t) : "";
+}
+
+/* TLS.OVL 1.24's (tls.h); -1 from an older one, which hasn't it: the
+   program then has the stack's count alone (conn_waiting) */
+long tls_waiting(TLS *t)
+{
+	if (!ov || !t || !TLSOVL_HAS(ov, waiting))
+		return -1;
+	return ov->waiting(t);
 }
