@@ -31,6 +31,7 @@ int ns_range_refused(void);	/* a range asked, the whole sent (a 200) */
    yet (wait 1: until some come, or the connection's time runs out); -1
    the connection ended (closed, timed out, stopped) */
 long ns_read(void *buf, long max, int wait);
+long ns_waiting(void);	/* the bytes come and not yet read */
 
 /* the same station again after the connection ended: 1 when its audio
    follows (it starts where the station is now, not where it stopped) */

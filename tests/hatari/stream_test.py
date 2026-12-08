@@ -800,6 +800,24 @@ def run(work, case, spec):
             kept = ("URL1=" + want) in inf and (case == "url" or ("URLTYPED=" + want) in inf)
             note += "; EPLAY.INF %s it" % ("keeps" if kept else "doesn't keep")
             ok = ok and gaps == 0 and kept
+        # (since 1.74: why the queue ran dry, on the info line, once a station:
+        # the computer's message where the fills left a backlog (gcm on a
+        # stock Falcon), the station's where they read all there was (slow).
+        # The rig's link on Falcon-4:16 carries some 85% of 128 kbit/s, so an
+        # http case may run dry and say the station's, never the computer's;
+        # https and nginx may say either there, and are only noted)
+        cpu_said = "EPLAY status: This computer can't keep up" in text
+        slow_said = "EPLAY status: The station is sending too slowly." in text
+        if cpu_said or slow_said:
+            note += "; said: " + ("the computer" if cpu_said else "") + \
+                (" and " if cpu_said and slow_said else "") + ("the station" if slow_said else "")
+        if case == "slow":
+            ok = ok and slow_said and not cpu_said
+        elif case == "gcm":
+            dried = any(l.startswith("EPLAY net dry") for l in text.split("\n"))
+            ok = ok and (cpu_said if dried else not cpu_said) and not slow_said
+        elif case not in ("aac", "findrefused", "https", "nginx"):
+            ok = ok and not cpu_said
         return ok, m.describe(), note
     finally:
         cmd(fifo, "hatari-shortcut", "quit")

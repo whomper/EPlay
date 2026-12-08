@@ -1444,6 +1444,21 @@ static long rd_bytes, rd_ms, rd_forced, q_least = -1;
    (0: not dry) */
 static unsigned long nw_t0, nw_last, nw_dry_t;
 static long nw_bytes, nw_least, nw_dry;
+/* why a station's queue runs dry, told on the info line (the words Erez's,
+   7 Dec 2026: the short form, the Gateway's way in the help): the fills
+   since it last held music, and those that read all there was (the
+   station or the network the slower); few such and still dry, the
+   computer is too slow for what comes (TLS's records, the decoding).
+   nw_said: told once a station */
+static long nw_fills, nw_empty;
+static int nw_said;
+/* a backlog: a quarter of a second of the music left unread as a fill
+   ends (a slow link trickles in less between two fills; a computer behind
+   leaves whole TLS records, 16 KB, waiting; bitrate in kbit/s) */
+static long nw_backlog(void)
+{
+	return bitrate > 0 ? bitrate * 32 : 4096;
+}
 static long disk_kbs;		/* DISKKBS=, the rigs': the file read at most this many KB a second (0: as it comes) */
 
 /* the file read into the queue, a piece at a time, for about ms */
@@ -1752,6 +1767,9 @@ static void fill_cmp_(unsigned long t0, int ms, int low)
 					net_pend_n -= r;
 				} else {
 					r = ns_read(cmp_in + cmp_n, want, 0);
+					nw_fills++;
+					if (r >= 0 && ns_waiting() < nw_backlog())
+						nw_empty++;	/* (all read: the station the slower) */
 					if (r < 0) {
 						play_net_lost = 1;	/* (play_step connects again) */
 						r = 0;
@@ -1883,6 +1901,8 @@ static void fill_one(unsigned long t0, int ms, int low)
 			owe = 3 * PIECE;
 	}
 	fill_last = now;
+	if (net && !src_done)
+		nw_fills++;		/* (with nw_empty: why the queue runs dry) */
 	while (!src_done && (must || got < owe || ms_now() - t0 < (unsigned long)ms)) {
 		long free = q_size - (q_w - q_r), at = q_woff, n = q_size - at, r;
 #ifdef EPLAY_ST
@@ -1954,6 +1974,8 @@ static void fill_one(unsigned long t0, int ms, int low)
 		if (data_left <= 0)
 			src_done = 1;
 	}
+	if (net && !src_done && ns_waiting() < nw_backlog())
+		nw_empty++;		/* (all read: the station the slower) */
 }
 
 static int out_set;		/* Settings' Output at this Play */
@@ -2732,6 +2754,8 @@ made_ahead:
 	nw_t0 = nw_last = nw_dry_t = 0;
 	nw_bytes = nw_dry = 0;
 	nw_least = -1;
+	nw_fills = nw_empty = 0;
+	nw_said = 0;
 	disk_kbs = settings_diskkbs();
 	fill_last = 0;
 	q_bps = kind && !cmp && !net ? (long)fmt.bytes * rate : 0;
@@ -3603,6 +3627,29 @@ static long nw_pct(unsigned long got, unsigned long ms)
    (Its log written once in 20 s: the disk's time is the queue's, which
    holds seconds) */
 #define NW_EVERY 20000UL
+
+/* the queue dry: the computer or the station, on the info line (alone, as
+   the FDI's "no signal"), once a station; the Gateway suggested only when
+   it isn't the way already */
+static void net_why(void)
+{
+	int cpu;
+	if (nw_said || nw_fills < 8)
+		return;
+	cpu = nw_empty * 4 < nw_fills;	/* (fewer than a quarter of the fills read all there was) */
+	elog("the station's queue dry: %ld of %ld fills read all there was: %s", nw_empty, nw_fills,
+	     cpu ? "the computer doesn't keep up" : "the station sends too slowly");
+	if (cpu)
+		snprintf(play_out, sizeof(play_out), "%s", settings_gateway() ?
+			 "This computer can't keep up with this station." :
+			 "This computer can't keep up: try the Gateway.");
+	else
+		snprintf(play_out, sizeof(play_out), "The station is sending too slowly.");
+	play_nosig = 1;
+	play_note_new = 1;
+	nw_said = 1;
+}
+
 static void net_watch(long lead)
 {
 	unsigned long now = ms_now();
@@ -3622,11 +3669,13 @@ static void net_watch(long lead)
 		     "takes", play_ms(), rd_bytes / 1024, (now - nw_t0) / 1000, nw_pct((unsigned long)rd_bytes, now - nw_t0));
 		snprintf(l, sizeof(l), "EPLAY net dry at %ld\n", play_ms());
 		nf_debug(l);
+		net_why();
 	} else if (nw_dry_t && lead >= 1000) {
 		elog("the station's queue %ld ms ahead again, after %lu ms", lead, now - nw_dry_t);
 		snprintf(l, sizeof(l), "EPLAY net again after %lu\n", now - nw_dry_t);
 		nf_debug(l);
 		nw_dry_t = 0;
+		nw_fills = nw_empty = 0;
 	}
 	if (now - nw_last >= NW_EVERY) {
 		long w = nw_pct((unsigned long)(rd_bytes - nw_bytes), now - nw_last),

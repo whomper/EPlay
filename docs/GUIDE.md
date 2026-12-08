@@ -389,6 +389,12 @@ at the nearest rate instead.
   stations directly; choose **Options > Through the Gateway** for these.
 - **"A secure station needs TLS.OVL and CACERT.PEM beside EPlay."** The station's address is
   https (or it sends EPlay there): copy both from EPlay's release beside `eplay.prg`.
+- **"This computer can't keep up: try the Gateway."** The station sends more than this computer
+  can decode in time (an https station's encryption takes most of the work). Choose **Options >
+  Through the Gateway**: the Gateway receives the station and passes it on as plain MP3, which
+  takes far less of the computer.
+- **"The station is sending too slowly."** The station or the network gives less than the music
+  needs, so the sound breaks up. Try again later, or the station's lower bit rate if it has one.
 - **"There's no network: EPlay needs STinG or MiNTnet."** Web radio needs a TCP/IP stack and a
   network card.
 - **A station stops now and then.** The network fell behind for longer than the three seconds

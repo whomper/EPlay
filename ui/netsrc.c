@@ -438,6 +438,19 @@ int ns_reopen(char *err, int n)
 	return open_url(url_given, err, n);
 }
 
+/* the bytes come and not yet read, as far as one look sees (net_why: the
+   computer behind or the station): the connection's buffer, else one
+   read of the stack's (TLS's: a whole record, decrypted now rather than
+   at the next read) */
+long ns_waiting(void)
+{
+	if (held_n > 0)
+		return held_n;
+	if (!c || !conn_pending(c))
+		return 0;
+	return c->len - c->pos;
+}
+
 long ns_read(void *buf, long max, int wait)
 {
 	long r;
