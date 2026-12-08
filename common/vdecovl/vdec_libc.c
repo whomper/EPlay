@@ -176,27 +176,6 @@ float __floatdisf(long long v)
 	return (float)__floatdidf(v);
 }
 
-#ifdef __mcoldfire__
-/* FFmpeg's atomics (its once-only table setups): the ColdFire has no CAS,
-   and VDEC runs on one thread, between the program's calls */
-unsigned int __sync_fetch_and_add_4(volatile void *p, unsigned int v)
-{
-	unsigned int o = *(volatile unsigned int *)p;
-	*(volatile unsigned int *)p = o + v;
-	return o;
-}
-unsigned int __sync_fetch_and_or_4(volatile void *p, unsigned int v)
-{
-	unsigned int o = *(volatile unsigned int *)p;
-	*(volatile unsigned int *)p = o | v;
-	return o;
-}
-unsigned int __sync_sub_and_fetch_4(volatile void *p, unsigned int v)
-{
-	return *(volatile unsigned int *)p -= v;
-}
-#endif
-
 #if defined(__mc68040__)
 /* a long double made an int (musl's argument reduction): libgcc's is a
    call the 68040's build makes and the 68060's doesn't */

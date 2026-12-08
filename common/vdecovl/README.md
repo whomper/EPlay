@@ -53,11 +53,17 @@ them.
   as swresample does it: times 32768, to the nearest, clipped).
 - **`vdec_libc.c`**: what FFmpeg takes of a C library beyond common's
   libc and libm: numbers read (`strtod`, `strtoll`), `bsearch`, `llabs`,
-  `sqrt` as the FPU's instruction, the 64-bit float conversions and (on the
-  ColdFire) atomics that libgcc's 68020 code can't give, and stand-ins for
-  what FFmpeg reaches only in paths VDEC never takes (its log, a file's
-  dates, the environment). common's `atari/ll64.c` gives the 64-bit
-  multiply and divide.
+  `sqrt` as the FPU's instruction, the 64-bit float conversions that
+  libgcc's 68020 code can't give, and stand-ins for what FFmpeg reaches
+  only in paths VDEC never takes (its log, a file's dates, the
+  environment). common's `atari/ll64.c` gives the 64-bit multiply and
+  divide.
+- **`include/stdatomic.h`**: C11's atomics as plain reads and writes (VDEC
+  runs on one thread), before the compiler's: its CAS on FFmpeg's counts,
+  ints 2 bytes from a long's place in their structs, is an instruction a
+  68060 traps (vector 61: the first run on the 68060 stand-in in Hatari, 8
+  Dec 2026; QEMU's 68060 runs it), and the ColdFire has none. `no060.py`
+  stops the build on any CAS.
 - **`head.c`**: `VDEC_OVL`, first in the text (`ovl.ld`: tlsovl's, each
   part's end at 32 bytes, as FFmpeg's tables are `DECLARE_ALIGNED(32)`).
 - Linked at 0 with its calls to the program left undefined, and made an
