@@ -554,15 +554,17 @@ int art_ready(void)
 	return st == A_READY;
 }
 
-/* (pic.c's, every few rows: GEM's turn after a slice) */
+/* (pic.c's, after each block of 16 x 16 since common 96d7c831: GEM's turn
+   after a slice. The clock read once: each read is a Supexec, and with a
+   poll per block four of them cost the STE's 68000 some 10 ms a cover) */
 static int poll(void)
 {
-	unsigned long g = now_ms() - t_slice;
+	unsigned long t = now_ms(), g = t - t_slice;
 	if (g > t_gapmax)
 		t_gapmax = g;
 	if (!t_feed1)
-		t_feed1 = now_ms();
-	if (now_ms() - t_slice < SLICE)
+		t_feed1 = t;
+	if (g < SLICE)
 		return 1;
 	if (!turn_fn || !turn_fn())
 		abandon = 1;
