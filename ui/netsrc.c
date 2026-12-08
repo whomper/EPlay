@@ -438,17 +438,17 @@ int ns_reopen(char *err, int n)
 	return open_url(url_given, err, n);
 }
 
-/* the bytes come and not yet read, as far as one look sees (net_why: the
-   computer behind or the station): the connection's buffer, else one
-   read of the stack's (TLS's: a whole record, decrypted now rather than
-   at the next read) */
+/* the bytes come and not yet read (net_why: the computer behind or the
+   station), none read to count them: what the probe held, the
+   connection's buffer, TLS's read-ahead and text decrypted (TLS.OVL 1.24)
+   and the stack's (common's conn_waiting) */
 long ns_waiting(void)
 {
-	if (held_n > 0)
+	long w;
+	if (!c)
 		return held_n;
-	if (!c || !conn_pending(c))
-		return 0;
-	return c->len - c->pos;
+	w = conn_waiting(c);
+	return held_n + (w > 0 ? w : 0);
 }
 
 long ns_read(void *buf, long max, int wait)

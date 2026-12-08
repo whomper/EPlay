@@ -786,7 +786,9 @@ def run(work, case, spec):
             dry = [l for l in text.split("\n") if l.startswith("EPLAY net dry")]
             lines = [l[4:] for l in text.split("\n") if l.startswith("LOG the station")]
             note += "; " + " | ".join(lines[-3:])
-            ok = len(per) >= 1 and all(60 <= int(w[2][:-1]) <= 80 for w in per) and bool(dry)
+            # (60 to 90: the station's 70 %, and its 2 s burst in the first 20 s,
+            # which the link carries since common's FAKESTNG of 7 Dec 2026: 82 %)
+            ok = len(per) >= 1 and all(60 <= int(w[2][:-1]) <= 90 for w in per) and bool(dry)
         elif case == "pls":
             ok = ok and gaps == 0 and any("/live" in l for l in st.log)
         elif case == "m3u":
