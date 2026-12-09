@@ -94,6 +94,7 @@ void settings_set_mini(int on);
 /* the Add files dialog's folder and its last folders (ADDDIR=, FOLDER1=
    to FOLDER10= in the INF), saved by settings_flush once changed */
 #include "filepick.h"
+#include "urlhist.h"
 char *settings_add_dir(void);
 char (*settings_recent(void))[FP_PATH];
 void settings_recent_changed(void);
@@ -107,7 +108,7 @@ int settings_gateway(void);
 void settings_set_gateway(int on);
 const char *settings_gate(void);
 long settings_gateport(void);
-char (*settings_urls(void))[URL_MAX];
+const URLHIST *settings_urlhist(void);	/* Open URL's last stations, the newest first */
 void settings_url_used(const char *url);
 const char *settings_url_typed(void);
 void settings_set_url_typed(const char *t);

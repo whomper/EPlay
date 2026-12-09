@@ -4,7 +4,8 @@
  * urldlg.c - File > Open URL... (urldlg.h; Erez, 8 Nov 2026): one field for
  * a station's address (common's long field: it holds 255 characters and
  * shows 50, the guidelines' 5.4), and the last ten stations opened, each a
- * line to choose: chosen, it opens at once. Built in code, as Settings.
+ * line to choose: chosen, it opens at once (common's urlhist.c and
+ * urlrows.c, shared with EVideo). Built in code, as Settings.
  */
 #include <string.h>
 #include <stdio.h>
@@ -14,6 +15,7 @@
 #include "prefs.h"
 #include "stream.h"
 #include "urldlg.h"
+#include "urlrows.h"
 
 #define NOBJ 20
 #define SHOW 50			/* the field's and the lines' width */
@@ -49,10 +51,11 @@ int url_dialog(char *out, int omax)
 	static TEDINFO t;
 	static char text[URL_MAX], tmpl[SHOW + 1], valid[SHOW + 1], lines[URL_RECENT][SHOW + 1];
 	static LFIELD lf;
-	char (*urls)[URL_MAX] = settings_urls();
+	static UH_ROWS rows;
+	const URLHIST *rec = settings_urlhist();
 	static TEDINFO t_band;
-	short field, open, cancel, row[URL_RECENT], r, band;
-	int i, nurl = 0, h;
+	short field, open, cancel, r, band;
+	int i, nurl, h;
 	memset(tree, 0, sizeof(tree));
 	nobj = 1;
 	tree[0].ob_next = -1;
@@ -61,11 +64,9 @@ int url_dialog(char *out, int omax)
 	tree[0].ob_state = OUTLINED;
 	tree[0].ob_spec = 0x00021100L;
 	tree[0].ob_width = SHOW + 13;
-	for (i = 0; i < URL_RECENT; i++)
-		nurl += urls[i][0] != 0;
+	nurl = uh_count(rec);
 	h = 9 + (nurl ? nurl : 1);	/* (as tall as the stations it has) */
 	tree[0].ob_height = (short)h;
-	nurl = 0;
 	/* the title band (D22): hidden in a dialog window, whose title names it */
 	memset(&t_band, 0, sizeof(t_band));
 	t_band.te_ptext = (char *)"Open URL";
@@ -92,18 +93,7 @@ int url_dialog(char *out, int omax)
 	t.te_tmplen = SHOW + 1;
 	field = add(0, G_FBOXTEXT, EDITABLE, 0, (long)&t, 11, 2, SHOW, 1);
 	add(0, G_STRING, 0, 0, (long)lword, 2, 4, (short)strlen(lword), 1);
-	for (i = 0; i < URL_RECENT; i++) {
-		row[i] = -1;
-		if (!urls[i][0])
-			continue;
-		snprintf(lines[i], sizeof(lines[i]), "%s", urls[i]);
-		if (strlen(urls[i]) > SHOW)
-			memcpy(lines[i] + SHOW - 3, "...", 3);	/* (cut: the whole address is kept) */
-		row[i] = add(0, G_STRING, SELECTABLE | EXIT, 0, (long)lines[i], 4, (short)(5 + nurl), SHOW + 4, 1);
-		nurl++;
-	}
-	if (!nurl)
-		add(0, G_STRING, 0, DISABLED, (long)none, 4, 5, (short)strlen(none), 1);
+	uh_rows(&rows, rec, add, 4, 5, SHOW, &lines[0][0], none);
 	/* Cancel then Open, 10 wide (C1, D26) */
 	cancel = add(0, G_BUTTON, SELECTABLE | EXIT, 0, (long)"Cancel", (short)(SHOW + 13 - 23), (short)(h - 2), 10, 1);
 	open = add(0, G_BUTTON, SELECTABLE | EXIT | DEFAULT, 0, (long)"Open", (short)(SHOW + 13 - 12), (short)(h - 2), 10, 1);
@@ -114,11 +104,10 @@ int url_dialog(char *out, int omax)
 	dlg_band(band);
 	r = dlg_modal(tree, field, cancel);
 	lf_forget(tree);
-	for (i = 0; i < URL_RECENT; i++)
-		if (row[i] >= 0 && r == row[i]) {
-			snprintf(out, (size_t)omax, "%s", urls[i]);
-			return 1;
-		}
+	if ((i = uh_chosen(&rows, r)) >= 0) {
+		snprintf(out, (size_t)omax, "%s", uh_get(rec, i));
+		return 1;
+	}
 	if (r != open)
 		return 0;
 	{

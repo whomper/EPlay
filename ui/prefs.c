@@ -82,6 +82,7 @@ static const char *const mid_labels[NMIDI] = { "Synth", "MIDI port" };
 static char gate[64];
 static long gateport = 8580;	/* (the radio service's port: Erez, 8 Nov 2026) */
 static char urls[URL_RECENT][URL_MAX];
+static URLHIST urlhist = { &urls[0][0], URL_RECENT, URL_MAX };	/* (common's urlhist: urls[] its entries) */
 static char url_typed[URL_MAX];	/* Open URL's field as last typed (URLTYPED=) */
 static char find[96];			/* Find station's last search (FIND=) */
 static int urls_dirty, gate_dirty;
@@ -1132,9 +1133,9 @@ long settings_gateport(void)
 	return gateport;
 }
 
-char (*settings_urls(void))[URL_MAX]
+const URLHIST *settings_urlhist(void)
 {
-	return urls;
+	return &urlhist;
 }
 
 /* Find station's last search: "genre,country,language,sort,words" */
@@ -1168,19 +1169,8 @@ void settings_set_url_typed(const char *t)
 /* url to the top of the last stations (once: moved up if it was there) */
 void settings_url_used(const char *url)
 {
-	int i, at = URL_RECENT - 1;
-	if (strlen(url) >= URL_MAX)
-		return;
-	for (i = 0; i < URL_RECENT; i++)
-		if (!strcmp(urls[i], url)) {
-			at = i;
-			break;
-		}
-	if (at == 0 && !strcmp(urls[0], url))
-		return;
-	memmove(urls[1], urls[0], (size_t)at * URL_MAX);
-	snprintf(urls[0], URL_MAX, "%s", url);
-	urls_dirty = 1;
+	if (uh_used(&urlhist, url))
+		urls_dirty = 1;
 }
 
 /* the library's platform (0 none) and account: settings_lib_changed once

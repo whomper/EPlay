@@ -63,10 +63,10 @@ OWN     := main bar art sart draw about play cmp3 prefs libhost perfwin snd sndd
            stream plat_tos
 # (util, conn, net_tos, sting: phase 7's streams; ovl and tls_ovl: https on a
 # Direct connection through TLS.OVL, beside the program with CACERT.PEM)
-CSRC    := bidi charset pic png inflate jpegdc dirlist util futil conn ovl scrfmt http medialib
+CSRC    := bidi charset pic png inflate jpegdc dirlist util futil conn ovl scrfmt http medialib urlhist
 CTP     := tjpgd
 CATARI  := libc tos gem crash dspjpeg net_tos sting tls_ovl dirread
-CUI     := mbar iconify fsel fontsel aboutbox aboutline alert dialog av cpucheck text offdraw click dd popup help filepick badge transport busy field clip settings dlgbuild tooltip libgem picpens loadwin
+CUI     := mbar iconify fsel fontsel aboutbox aboutline alert dialog av cpucheck text offdraw click dd popup help filepick badge transport busy field clip settings dlgbuild tooltip libgem picpens loadwin urlrows
 ifeq ($(CPU),68000)
 # the STE: no DSP, so its programs and their tables not carried (dspstub.c
 # answers for them, as on a Falcon whose DSP is missing)
