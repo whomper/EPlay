@@ -3497,7 +3497,7 @@ and 7, some 650 writes a second, nearly every write between two short waits):
 
 Spotify lines through the Gateway (go-librespot behind a "Spotify Streamer", EPlay's list, Expand,
 the sign-in in Settings) were built and passed the rigs against a stand-in player; on the owner's
-Pi with his Premium account Spotify refused the player every track's key ("aes key code 1"). The
+AERA Gateway with his Premium account Spotify refused the player every track's key ("aes key code 1"). The
 upstream reports (go-librespot #279, closed as Spotify's side; librespot #1649) and a statement
 attributed to Spotify say such players are being phased out: only accounts that played on one within
 the last year keep working, new ones can't be enabled. The owner's decision (28 Nov 2026): Spotify
