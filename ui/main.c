@@ -2801,7 +2801,9 @@ const char cpu_alert[] = "[3][EPlay can't run here.][ Quit ]";
 const char cpu_cf_alert[] = "[3][EPLAYST.PRG is for the STE.|On the FireBee, install|EPlay's FireBee package.][ Quit ]";
 #else
 const long cpu_need = 30;
-const char cpu_alert[] = "[3][This EPlay is for the Falcon and|the TT. On an STE: EPLAYST.PRG.][ Quit ]";
+/* (a form_alert's line holds 30 characters on TOS 1.x: "Falcon and" lost
+   its "d" on an STE, 10 Dec 2026; tests/alertlen.py) */
+const char cpu_alert[] = "[3][This EPlay is for the Falcon|and the TT. On an STE:|EPLAYST.PRG.][ Quit ]";
 const char cpu_cf_alert[] = "[3][EPLAY.PRG is for the Falcon|and the TT. On the FireBee,|install EPlay's FireBee|package.][ Quit ]";
 #endif
 int app_main(void);

@@ -419,6 +419,7 @@ test: $(B)/test_mp3 $(B)/mp3files/.made $(B)/test_mp3int $(B)/test_pcm $(B)/test
 	./$(B)/test_route
 	$(MAKE) basereg
 	python3 common/tests/snd/route.py --plays 2 common/atari/snd.c atari/snddsp.c
+	python3 tests/alertlen.py ui/main.c
 	mkdir -p $(B)/vgmfiles && ./$(B)/test_vgm $(B)/vgmfiles
 	./$(B)/test_stream
 	./$(B)/test_stsearch
