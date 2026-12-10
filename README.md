@@ -19,7 +19,7 @@ FireBee or the V4SA. The music plays on steadily while you carry on working.
 - **MIDI files with a synth built in.** General MIDI from EPlay's own synth on an accelerated Falcon, a CT60 or CT63, or the FireBee, or sent to the synth on your MIDI port.
 - **Studio-clean through a SoundPool FDI.** Each file goes out bit for bit at its own 44.1 or 48 kHz, as Cubase Audio does.
 
-![EPlay's Settings on a Falcon in 256 colours (Hatari): the Playing page, with the Output, ReplayGain and MIDI files as buttons](docs/settings.png)
+![EPlay's library on a Falcon in 256 colours: twelve artists from a Jellyfin server as a gallery, each with its cover](docs/gallery.png)
 
 ## Getting started
 

@@ -18,9 +18,13 @@ reference configuration (Falcon-4:256, TOS 4.04, NVDI), the whole 640 x 480
 screen kept as a palette PNG of its exact colours, the window filling most of
 it, the pointer in the corner, an album of twelve tracks playing with its
 cover; all made here (docs/SHOWCASE.md says what is in it). It goes to
-docs/showcase.png with --update.
+docs/showcase.png with --update. With it, docs/gallery.png: the library's
+artists as a gallery of covers, from lib_test.py's stand-in Jellyfin with
+twelve made-up artists, each with a cover drawn here.
 """
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -247,6 +251,158 @@ def palette_png(path, out):
     p.save(out, optimize=True)
 
 
+# the gallery's artists: names made up for the picture, each with its cover's colours
+GALLERY = [("Lumen Drift", (230, 120, 60), (40, 30, 90)), ("Harbour Lights", (60, 170, 220), (20, 40, 70)),
+           ("The Quiet Orbit", (240, 200, 80), (90, 30, 60)), ("Copper Fields", (200, 110, 50), (30, 60, 40)),
+           ("Night Ferry", (90, 90, 230), (10, 10, 40)), ("Salt & Static", (230, 230, 220), (70, 70, 80)),
+           ("Polar Line", (150, 220, 240), (30, 60, 110)), ("Glass Coast", (90, 210, 170), (20, 50, 60)),
+           ("Far Relay", (240, 90, 120), (40, 20, 50)), ("Slow Signal", (170, 120, 230), (30, 20, 60)),
+           ("Lantern Bay", (250, 170, 60), (60, 30, 20)), ("Tidal Clock", (80, 200, 120), (20, 40, 30))]
+
+
+def gallery_cover(k, fg, bg, px=300):
+    """artist k's cover, drawn here at 300 x 300: a gradient and a few shapes
+    of its own, seeded by k; sent at px x px and quality 85, as a Jellyfin
+    server scales a picture to the maxWidth and quality EPlay asks for"""
+    from PIL import Image, ImageDraw
+    import io
+    import random
+    rnd = random.Random(100 + k)
+    im = Image.new("RGB", (300, 300))
+    d = ImageDraw.Draw(im)
+    for y in range(300):
+        t = y / 299
+        d.line([(0, y), (299, y)], fill=tuple(int(bg[i] + (fg[i] - bg[i]) * t * 0.6) for i in range(3)))
+    style = k % 4
+    if style == 0:		# rings
+        for r in range(130, 10, -24):
+            d.ellipse([150 - r, 150 - r, 150 + r, 150 + r], outline=fg, width=8)
+    elif style == 1:	# a sun over water
+        d.ellipse([90, 60, 210, 180], fill=fg)
+        for y in range(190, 300, 12):
+            d.line([(0, y), (299, y)], fill=bg, width=5)
+    elif style == 2:	# stripes
+        for x in range(-300, 300, 36):
+            d.polygon([(x, 300), (x + 18, 300), (x + 318, 0), (x + 300, 0)], fill=fg)
+    else:			# squares
+        for _ in range(9):
+            a, b, z = rnd.randrange(0, 220), rnd.randrange(0, 220), rnd.randrange(40, 110)
+            d.rectangle([a, b, a + z, b + z], outline=fg, width=6)
+    if px < 300:
+        im = im.resize((px, px), Image.LANCZOS)
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
+def gallery(work):
+    """docs/gallery.png: the library's artists as a gallery of covers, on the
+    reference configuration, the library's window filling most of the screen"""
+    import socket
+    import lib_test
+    covers = {"ac%030d" % k if k else lib_test.ARTIST: (k, fg, bg)
+              for k, (_, fg, bg) in enumerate(GALLERY)}
+
+    class Stand(lib_test.Jellyfin):
+        """lib_test's stand-in with the made-up artists and a cover each"""
+        def answer(self, path, head):
+            if path.startswith("/Artists/AlbumArtists") and ('Token="%s"' % lib_test.KEY) in head:
+                items = [self.item("MusicArtist", lib_test.ARTIST if k == 0 else "ac%030d" % k, name)
+                         for k, (name, _, _) in enumerate(GALLERY)]
+                return 200, "application/json", json.dumps({"Items": items, "TotalRecordCount": len(items),
+                                                            "StartIndex": 0}).encode()
+            return super().answer(path, head)
+
+        def serve(self, c):
+            head = c.recv(4096, socket.MSG_PEEK).decode(errors="replace")
+            m = re.search(r"/Items/([0-9a-f]+)/Images/Primary", head.split("\r\n")[0])
+            if m and m.group(1) in covers:
+                while b"\r\n\r\n" not in c.recv(4096):
+                    pass
+                self.log.append(head.split("\r\n")[0])
+                px = re.search(r"maxWidth=(\d+)", head.split("\r\n")[0])
+                body = gallery_cover(*covers[m.group(1)], px=int(px.group(1)) if px else 300)
+                c.sendall(b"HTTP/1.0 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n"
+                          b"Connection: close\r\n\r\n" % len(body) + body)
+                c.close()
+                return
+            super().serve(c)
+
+    w = os.path.join(work, "gallery")
+    shutil.rmtree(w, ignore_errors=True)
+    hd = os.path.join(w, "hd")
+    os.makedirs(hd)
+    shutil.copy(os.path.join(TOP, "binary", "eplay.prg"), hd)
+    shutil.copy(os.path.join(TOP, "binary", "library.ovl"), hd)
+    shutil.copy(os.path.join(HERE, "build", "LAUNCH.PRG"), hd)
+    jf = Stand(b"")
+    jf.pictures = True
+    jf.jpeg = b"x"		# (pictures on; each answered by serve above)
+    jf.start()
+    with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
+        fh.write("LIBRARY=1\r\nLIBSERVER=http://127.0.0.1:%d\r\nLIBUSER=listener\r\nLIBUID=%s\r\nLIBKEY=%s\r\n"
+                 "LIBDEVICE=atari-rig\r\nLIBKBPS=192\r\nWINDOW=120,80,400,300\r\nLIBVIEW=1\r\n"
+                 "LIBWINDOW=%s,0\r\n\r\n" % (jf.port, lib_test.UID, lib_test.KEY,
+                                              os.environ.get("GALLERY_WINDOW", "8,40,624,372")))
+    with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
+        fh.write("\r\n")
+    natfeats(hd)
+    m = machines.Machine(machines.ERZ_MACHINE, hd)
+    print(m.describe())
+    net = m.network(40000)
+    disp = ":%d" % (60 + (os.getpid() + 7) % 30)
+    x = machines.xvfb(disp)
+    env = m.env(dict(os.environ, DISPLAY=disp, SDL_VIDEODRIVER="x11"))
+    fifo, shots, log = os.path.join(w, "cmd.fifo"), os.path.join(w, "shots"), os.path.join(w, "hatari.log")
+    os.makedirs(shots)
+    args = ["hatari"] + m.args() + net + ["--sound", "48000", "--fast-boot", "yes", "--natfeats", "yes",
+                                          "--cmd-fifo", fifo, "--screenshot-dir", shots, "--log-level", "warn",
+                                          "--statusbar", "no", "--zoom", "1", "--auto", "C:\\LAUNCH.PRG"]
+    p = subprocess.Popen(args, env=env, stdout=open(log, "w"), stderr=subprocess.STDOUT)
+
+    def xdo(*a):
+        return subprocess.run(["xdotool", *a], env=env, capture_output=True, text=True).stdout
+    try:
+        if not wait_line(log, lambda l: l.startswith("EPLAY window"), 180):
+            raise RuntimeError("EPlay's window never came: see " + log)
+        time.sleep(4)
+        win = ""
+        for _ in range(50):
+            win = (xdo("search", "--name", "Hatari") or xdo("search", "--class", "hatari")).split()
+            if win:
+                break
+            time.sleep(0.2)
+        if not win:
+            raise RuntimeError("no Hatari window on " + disp)
+        xdo("windowfocus", win[0])		# File > Library... by its keys, as lib_test's gallery
+        xdo("keydown", "shift")
+        xdo("keydown", "ctrl")
+        time.sleep(0.3)
+        xdo("key", "--delay", "120", "l")
+        time.sleep(0.3)
+        xdo("keyup", "ctrl")
+        xdo("keyup", "shift")
+        for _ in range(240):	# (the tiles' pictures, one a turn)
+            if len([r for r in jf.log if "/Images/Primary" in r]) >= len(GALLERY):
+                break
+            time.sleep(0.5)
+        g = dict(l.split("=") for l in xdo("getwindowgeometry", "--shell", win[0]).split())
+        for f in (0.5, 0.7, 0.85, 0.95, 1.0, 1.0):	# (Hatari follows the pointer in steps)
+            xdo("mousemove", str(int(g["X"]) + int((int(g["WIDTH"]) - 2) * f)),
+                str(int(g["Y"]) + int((int(g["HEIGHT"]) - 2) * f)))
+            time.sleep(0.4)
+        time.sleep(8)
+        raw = shot(fifo, shots, 0)
+    finally:
+        p.kill()
+        p.wait()
+        machines.xvfb_stop(x)
+        jf.stop()
+    out = os.path.join(work, "gallery.png")
+    palette_png(raw, out)
+    return out
+
+
 def showcase(work):
     """the README's picture (guidelines 1.5): the reference configuration,
     an album playing with its cover, the window filling most of the screen"""
@@ -308,10 +464,13 @@ def main():
         sys.exit(__doc__)
     work = os.path.abspath(sys.argv[1])
     if "--showcase" in sys.argv:
-        out = showcase(work)
-        print("showcase.png: %s" % out)
-        if "--update" in sys.argv:
-            shutil.copy(out, os.path.join(TOP, "docs", "showcase.png"))
+        for name, take in (("showcase.png", showcase), ("gallery.png", gallery)):
+            if "--only" in sys.argv and name not in sys.argv:
+                continue
+            out = take(work)
+            print("%s: %s" % (name, out))
+            if "--update" in sys.argv:
+                shutil.copy(out, os.path.join(TOP, "docs", name))
         return
     got = {}
     got.update(run(work, False))
