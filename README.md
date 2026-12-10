@@ -6,7 +6,7 @@ Your Atari as today's music player: your MP3s, internet radio, your own music se
 in a GEM window, on a Falcon (stock, or accelerated: a DFB1, a CT60 or CT63), a TT, an STE, the
 FireBee or the V4SA. The music plays on steadily while you carry on working.
 
-![EPlay on a Falcon in 256 colours (Hatari): an album of five tracks in the list, the first playing, with its cover, title and artist in the bar](docs/player.png)
+![EPlay on a Falcon in 256 colours: an album of twelve tracks in the list, the first playing, with its cover, title and artist in the bar](docs/showcase.png)
 
 ## Highlights
 

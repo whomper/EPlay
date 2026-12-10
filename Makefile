@@ -714,3 +714,11 @@ rig: all prof
 icons:
 	python3 common/tools/appicon.py EPLAY --rsc icons/eplay.rsc --rscnv icons/eplaynv.rsc \
 		--icn icons/eplay.icn --mask icons/eplaymk.icn --headers ui --docs docs
+
+# the README's showcase picture (guidelines 1.5): the reference configuration (Falcon-4:256, TOS 4.04,
+# NVDI), an album playing with its cover, the whole screen as a palette PNG; docs/SHOWCASE.md says
+# what is in it. Needs Erez's TOS images and NVDI on this computer, and make first.
+.PHONY: shots
+shots: all
+	$(MAKE) -C tests/hatari
+	python3 tests/hatari/docs_shots.py build/shots --showcase --update
