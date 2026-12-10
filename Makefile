@@ -721,3 +721,11 @@ icons:
 .PHONY: corpus
 corpus:
 	python3 tools/fetch-corpus.py build/corpus
+
+# the README's showcase picture (guidelines 1.5): the reference configuration (Falcon-4:256, TOS 4.04,
+# NVDI), an album playing with its cover, the whole screen as a palette PNG; docs/SHOWCASE.md says
+# what is in it. Needs Erez's TOS images and NVDI on this computer, and make first.
+.PHONY: shots
+shots: all
+	$(MAKE) -C tests/hatari
+	python3 tests/hatari/docs_shots.py build/shots --showcase --update
