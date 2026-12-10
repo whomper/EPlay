@@ -51,7 +51,7 @@ through FireTOS's sound at 49.2 kHz, the ColdFire decoding and resampling them a
 chips (a YM2149's music too: the FireBee has none); MIDI files on the synth or the MIDI port; the
 library. A Falcon with a 68060 plays as any Falcon; where there's no DSP free (a Milan, a Vampire,
 a CT60 whose DSP another program holds), a 68060 or a 68080 decodes MP3 and web radio itself, with
-`mp3fpu.ovl` or `mp3int.ovl` (so far tested in Hatari, not yet on a real 68060 or 68080). A Falcon with TT RAM (a DFB1 and the like) has room for very long
+`mp3fpu.ovl` or `mp3int.ovl` (so far tested in emulation, not yet on a real 68060 or 68080). A Falcon with TT RAM (a DFB1 and the like) has room for very long
 lists; a stock Falcon plays as well.
 
 **What it plays:** MP3 (MPEG-1, 2 and 2.5 layer III, every bit rate, constant or variable); WAV

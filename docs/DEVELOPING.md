@@ -42,6 +42,10 @@ docs/       the guide, the design, this file, the pictures
 
 ## Tests
 
+EPlay is tested on a real Falcon (TOS 4.04, NVDI, an accelerated 68030) before and after each
+release, and is in daily use there. The rigs below add the machines and configurations nobody here
+owns: the STE, the TT, a 68060, the FireBee and MiNT, in Hatari, ARAnyM and qemu.
+
 - `make test`: the decoder's C model against minimp3 on 20 files made with sox and lame (MPEG-1,
   2 and 2.5), within ISO 11172-4's limits for full accuracy; WAV and AIFF against sox, sample for
   sample; tags and ReplayGain; web radio's parsing under AddressSanitizer, its fuzz corpus

@@ -56,8 +56,9 @@ layout is in [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
 ## Tests
 
-`make test` and `make dsptest`, with the Hatari rigs in `tests/hatari/`: see
-[docs/DEVELOPING.md](docs/DEVELOPING.md).
+EPlay is tested on a real Falcon and in daily use there, and on the family's emulated machines: the
+STE, the TT, a 68060, the FireBee and MiNT, in Hatari, ARAnyM and qemu. `make test` and `make dsptest`
+run on the build machine, the rigs in `tests/hatari/`: see [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
 ## Licence
 
