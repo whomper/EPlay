@@ -58,7 +58,7 @@ long dspmp3_stream_resyncs(void);	/* packets found broken (a word lost or double
 long dspmp3_stream_aligns(void);	/* left and right put back in step by the DSP (-1: not told yet) */
 void dspmp3_load_counts(long *waits, long *frames, unsigned long *at);	/* (the Load window's) */
 long dspmp3_stream_misses(void);	/* frames in which the SSI missed a slot (an underrun) */
-int dspmp3_stream_stalled(unsigned long hz);
+int dspmp3_stream_stalled(unsigned long hz, int dry);	/* dry: a station's queue without a frame */
 void dspmp3_start_fail_test(void);	/* (the rigs': failed as the stream starts) */
 void dspmp3_stall_test(void);	/* (the rigs': the next check finds it stalled) */	/* GEM: no frame for 2 s (hz: the 200 Hz clock) */
 void dspmp3_stall_note(char *b, int n);	/* what both sides were doing then, for the log */

@@ -29,7 +29,7 @@ int main(int argc, char **argv)
 		int vbr = 0, has, toc_ok = -1, lame = -1;
 		MP3LAME lt;
 		unsigned char toc[100];
-		MP3HDR h, h0;
+		MP3HDR h, h0 = {0};
 		if (!f) {
 			perror(argv[a]);
 			return 1;

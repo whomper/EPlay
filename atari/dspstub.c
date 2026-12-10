@@ -43,7 +43,7 @@ long dspmp3_stream_resyncs(void) { return 0; }
 long dspmp3_stream_misses(void) { return 0; }
 void dspmp3_load_counts(long *waits, long *frames, unsigned long *at) { *waits = *frames = 0; *at = 0; }
 long dspmp3_stream_aligns(void) { return -1; }
-int dspmp3_stream_stalled(unsigned long hz) { (void)hz; return 0; }
+int dspmp3_stream_stalled(unsigned long hz, int dry) { (void)hz; (void)dry; return 0; }
 void dspmp3_stall_test(void) { }
 void dspmp3_start_fail_test(void) { }
 void dspmp3_stall_note(char *b, int n) { if (n > 0) b[0] = 0; }

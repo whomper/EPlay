@@ -4089,7 +4089,9 @@ int play_step(int ms)
 			dspmp3_stall_test();
 		}
 	}
-	if (dsp && s_started && dspmp3_stream_stalled(tos_hz200()))
+	/* (a station's queue under 2 KB, less than an MP3's largest frame: the
+	   DSP may be waiting for EPlay, not stopped) */
+	if (dsp && s_started && dspmp3_stream_stalled(tos_hz200(), net && !src_done && q_w - q_r < 2048))
 		t_failed = 1;
 	if (settings_crashat() > 0 && play_ms() >= settings_crashat())
 		__asm__ volatile("illegal");	/* (the rigs': a crash while playing, the locks given back by term.c) */

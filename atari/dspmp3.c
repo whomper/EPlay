@@ -531,7 +531,18 @@ void dspmp3_start_fail_test(void)
 	f_hisr = 0;
 }
 
-int dspmp3_stream_stalled(unsigned long hz)
+/* GEM's, each turn while it plays (hz: the 200 Hz clock now; dry: a
+   station's queue without a frame for the DSP). A dry queue sends no
+   packet, so no frame comes: the 2 s without one count from the last turn
+   it was dry, not as a DSP that stopped (10 Dec 2026: a station at 70 % of
+   the music's rate, its queue dry for over 2 s, was taken for a stall, the
+   DSP's program loaded again, and a second within 20 s ended the play:
+   "The DSP stopped answering."). GEM's, not the tick's: the tick's code
+   as 1.74's, its places in the 68030's cache with it (marked in the tick,
+   a Falcon's start with a WAV through the DSP came out 10 ms slower) */
+static unsigned long s_dry;
+
+int dspmp3_stream_stalled(unsigned long hz, int dry)
 {
 	/* (f_what: 0 while nothing failed, and set with failed by every
 	   failure, so f_what > 0 is failed; -1 the rigs' stall. f_of isn't
@@ -539,7 +550,15 @@ int dspmp3_stream_stalled(unsigned long hz)
 	   it where it was) */
 	if (f_what > 0)
 		return 1;
-	if (f_what < 0 || hz - s_last > 400) {
+	if (dry)
+		s_dry = hz;
+	/* (signed: hz is read before this, and the tick may set s_last or
+	   s_dry from a 200 Hz count one later in between: unsigned, hz -
+	   s_last was then 4,294,967,295, "no frame for 2 s" with the DSP
+	   decoding as ever, the DSP's program loaded again for nothing. That
+	   was the stall seen in Hatari since 1.71, host status $06, every
+	   packet taken: caught 10 Dec 2026 with s_last at 20145, hz 20144) */
+	if (f_what < 0 || ((long)(hz - s_last) > 400 && (long)(hz - s_dry) > 400)) {
 		Supexec(stall_snap);
 		failed = 1;
 		f_what = 4;

@@ -488,8 +488,8 @@ The owner's first try, an 8-minute MP3 with the FDI on:
    3) and measured again to be sure. The FDI's driver is asked too (`Sndstatus($DD02)`, `$4711`,
    from `FDI_INIT.PRG` V 1.02). With the Falcon's own clock going to the FDI, whose S/PDIF runs on
    its own clock, the sound can't be right.
-3. **"The DSP stopped answering" after 3 seconds.** Not seen in Hatari then (it has been since: "A DSP
-   that stalls while it plays"), nor in the DSP's test on
+3. **"The DSP stopped answering" after 3 seconds.** Not seen in Hatari then (it has been since, and its
+   cause found, a race in the 2 s test: "A DSP that stalls while it plays"), nor in the DSP's test on
    the same kinds of file (VBR with a header frame, CRC, a big ID3v2 tag with a picture, mono,
    MPEG-2). The log now says where it stopped: sending or reading, which word of how many, the
    host port's status, the frame.
@@ -2532,10 +2532,27 @@ before. `STALLAT=ms` (the rigs') takes it as stalled there: the play rig's `stal
 
 **Seen in Hatari since (10 Dec 2026):** the same stall, with no FDI and on the Falcon's own clock: the
 DSP had taken every packet and asked for none (host status $06, HF2 0), once in 1.75's gate (lib_test's
-`vbrhead`, at frame 34, where the file's frames go from 64 to 256 kbit/s; the restart came, the rig's
-seconds of sound ended first) and in runs of 1.71, 1.72 and 1.73 (https, a whole file). Eight more runs
-of `vbrhead` and the gate's second didn't show it. So the output's clock pausing isn't its cause; the
-DSP's program or the host port's handshake is where to look, with a Hatari run that shows it.
+`vbrhead`, at frame 34) and in runs of 1.71, 1.72 and 1.73 (https, a whole file), and in stream_test's
+`slow` on Falcon-4:16 in two runs of three.
+
+**Its cause, found (10 Dec 2026): no stall at all.** GEM reads the 200 Hz clock (`tos_hz200`), then
+`dspmp3_stream_stalled` takes the time since the last frame, `hz - s_last`. If the tick read a frame's
+word between the two, after the clock had gone on one count, `s_last` was `hz + 1` and the unsigned
+difference 4,294,967,295: "no frame for 2 s" while the DSP decoded as ever. Its state then is the one
+the logs showed: a frame being made, its packet taken, nothing asked yet (HF2 0). A build that logged
+the three numbers caught it in stream_test's `slow`: `s_last` 20145, `hz` 20144. Since 1.75 both
+differences are signed. The restart it brought (14 Nov, above) stays, for a DSP that does stop; the
+owner's two stalls in 5 minutes on the FDI fit this race too (a 200 Hz count and a frame's word
+between GEM's two reads), so the FDI's clock pausing is not needed to explain them.
+
+**A station's queue dry for over 2 s, taken for a stall (10 Dec 2026):** with nothing to send, no frame
+comes, and the 2 s ran out with the DSP waiting for EPlay (host status $0E, HF2 1); the DSP's program
+was loaded again, still nothing came, and a second "stall" within 20 s ended the play ("The DSP stopped
+answering."), on 1.74 too. Since 1.75 GEM, at each stall check, marks the time when the station's queue
+holds less than an MP3's largest frame (2 KB), and the 2 s count from the later of that and the last
+frame. The mark is GEM's, not the tick's: the tick's code stays as it was, as a change in it cost a
+real WAV's start 10 ms on Falcon-4 (the code moved within the tick's section). stream_test's
+`pause` (the station silent for 6 s, 8 s in) fails 1.74's program and passes 1.75's.
 
 Its Direct connection (https, TLS.OVL) to the same station: the handshake whole, the request sent,
 the connection closed 30 ms later with no answer, twice; the same request from a computer gets the
