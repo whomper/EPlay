@@ -104,7 +104,7 @@ from natfeats import natfeats  # noqa: E402
 from play_test import cmd, wait_line, tone, REC_RATE  # noqa: E402
 
 CASES = ["live", "drop", "stall", "startfail", "pls", "rough", "slow", "chunked", "cover", "gwcover", "logo", "aac", "gateway", "https", "nginx", "url", "urledit",
-         "gcm", "find", "findrefused", "m3u"]
+         "gcm", "find", "findrefused", "m3u", "pause"]
 METAINT = 8192
 KBPS = 128
 
@@ -241,9 +241,23 @@ class Station(threading.Thread):
         burst = 15 if self.piece > 1024 else 2      # (laut.fm's: 15 s at once)
         pos = 0
         rnd, hold_until = 12345, 0.0
+        paused = False
         while True:
             if self.case == "drop" and n == 1 and time.time() - t0 > 6:
                 return                  # (the first connection ends)
+            if self.case == "pause":
+                # (6 s of nothing from 8 s in, then on at its rate, no burst to
+                # make it up: the queue dry for over 2 s, as a station that
+                # stops for a while; 10 Dec 2026, 1.74 took it for the DSP
+                # stopped, loaded its program again and, a second time
+                # within 20 s, ended the play)
+                now = time.time() - t0
+                if 8 <= now < 14:
+                    time.sleep(0.02)
+                    continue
+                if now >= 14 and not paused:
+                    paused = True
+                    t0 += 6
             if self.case == "rough":
                 # (uneven: now and then nothing for up to 0.6 s, made up
                 # after; 8 s in, 1.5 s of nothing)
@@ -698,7 +712,7 @@ def run(work, case, spec):
         if os.environ.get("STREAM_LONG"):
             time.sleep(int(os.environ["STREAM_LONG"]))
         else:
-            time.sleep(17 if case == "stall" else 14 if case in ("drop", "startfail", "https", "nginx") else 18 if case == "rough" else 45 if case == "slow" else 120 if case == "gcm" else 45 if case == "live" else 10)
+            time.sleep(17 if case == "stall" else 14 if case in ("drop", "startfail", "https", "nginx") else 18 if case == "rough" else 45 if case == "slow" else 120 if case == "gcm" else 45 if case == "live" else 30 if case == "pause" else 10)
         if case == "logo":
             wait_line(log, lambda l: "album art:" in l or ("logo" in l and "after" in l), 120)
             time.sleep(1)
@@ -791,6 +805,13 @@ def run(work, case, spec):
             ok = ok and gaps == 0 and greens > 1500 and "logo fetched" in st.log and not spoke
         elif case == "chunked":
             ok = ok and gaps == 0 and len(titles) >= 2
+        elif case == "pause":
+            # (the queue dry over 2.5 s, then the music again: no stall said,
+            # no restart, the titles going on after it)
+            again = [int(l.split()[-1]) for l in text.split("\n") if l.startswith("EPLAY net again after ")]
+            stalled = "stopped answering" in text or "program loaded again" in text
+            note += "; dry for %s ms; %s" % (again[0] if again else "?", "taken for a stall" if stalled else "no stall")
+            ok = ok and bool(again) and again[0] >= 2500 and not stalled and len(titles) >= 5
         elif case == "rough":
             late = [l[4:] for l in text.split("\n") if l.startswith("LOG ") and
                     ("late" in l or "lead" in l or "connect" in l or "Normal" in l or "miss" in l)]

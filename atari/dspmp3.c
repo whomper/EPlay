@@ -393,6 +393,20 @@ int dspmp3_tick_asks(void)
 	return !s_have && (HISR & HF2);
 }
 
+/* the tick's: the DSP asks and EPlay has nothing to give (a station's
+   queue dry). No frame comes then, as none was sent: the 2 s without one
+   counts from the last of these, not as a DSP that stopped (10 Dec 2026:
+   a station at 70 % of the music's rate, its queue dry for over 2 s, was
+   taken for a stall, the DSP's program loaded again, and a second within
+   20 s ended the play: "The DSP stopped answering.") */
+static unsigned long s_dry;
+
+TICK_CODE("46dspmp3_tick_dry")
+void dspmp3_tick_dry(void)
+{
+	s_dry = HZ200;
+}
+
 TICK_CODE("42dspmp3_tick_offer")
 void dspmp3_tick_offer(const unsigned long *pk, int n)
 {
@@ -539,7 +553,13 @@ int dspmp3_stream_stalled(unsigned long hz)
 	   it where it was) */
 	if (f_what > 0)
 		return 1;
-	if (f_what < 0 || hz - s_last > 400) {
+	/* (signed: hz is read before this, and the tick may set s_last or
+	   s_dry from a 200 Hz count one later in between: unsigned, hz -
+	   s_last was then 4,294,967,295, "no frame for 2 s" with the DSP
+	   decoding as ever, the DSP's program loaded again for nothing. That
+	   was the stall seen in Hatari since 1.71, host status $06, every
+	   packet taken: caught 10 Dec 2026 with s_last at 20145, hz 20144) */
+	if (f_what < 0 || ((long)(hz - s_last) > 400 && (long)(hz - s_dry) > 400)) {
 		Supexec(stall_snap);
 		failed = 1;
 		f_what = 4;

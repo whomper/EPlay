@@ -48,6 +48,7 @@ void dspmp3_tick_status(void);
 void dspmp3_tick_push(void);
 int dspmp3_tick_asks(void);
 int dspmp3_tick_pushing(void);
+void dspmp3_tick_dry(void);	/* asked, nothing to give: not a stall */
 void dspmp3_tick_offer(const unsigned long *pk, int n);
 void dspmp3_stream_firsts(long *late_at, long *rsy_at);	/* frames at the first of each, -1 none */
 int dspmp3_stream_slots(void);	/* the DSP port's frame, time slots (0: no frame sync, -1: not told) */

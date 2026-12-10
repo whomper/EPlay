@@ -1140,7 +1140,8 @@ static void tick_mp3(void)
 			s_mute[0] = s_flags | 8;	/* (bit 3: silence) */
 			dspmp3_tick_offer(s_mute, s_end < 2 ? 1 : 0);
 			s_end++;
-		}
+		} else
+			dspmp3_tick_dry();	/* (a station's queue dry: the DSP waits for EPlay) */
 		if (t_split) {
 			unsigned long a = fine_now();
 			dspmp3_tick_push();

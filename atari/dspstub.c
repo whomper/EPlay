@@ -33,6 +33,7 @@ void dspmp3_tick_status(void) { }
 void dspmp3_tick_push(void) { }
 int dspmp3_tick_asks(void) { return 0; }
 int dspmp3_tick_pushing(void) { return 0; }
+void dspmp3_tick_dry(void) { }
 void dspmp3_tick_offer(const unsigned long *pk, int n) { (void)pk; (void)n; }
 void dspmp3_stream_firsts(long *late_at, long *rsy_at) { *late_at = *rsy_at = -1; }
 int dspmp3_stream_slots(void) { return -1; }
