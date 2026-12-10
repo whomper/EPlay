@@ -715,3 +715,9 @@ rig: all prof
 icons:
 	python3 common/tools/appicon.py EPLAY --rsc icons/eplay.rsc --rscnv icons/eplaynv.rsc \
 		--icn icons/eplay.icn --mask icons/eplaymk.icn --headers ui --docs docs
+
+# the real-world cases (guidelines 1.7): freely licensed recordings fetched into build/corpus and
+# checked, the WAV, AIFF and playlists made from them (docs/CORPUS.md); nothing committed
+.PHONY: corpus
+corpus:
+	python3 tools/fetch-corpus.py build/corpus

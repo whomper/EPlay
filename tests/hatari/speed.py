@@ -48,6 +48,17 @@ FWD10 = (419, 150)
 NEXT = (447, 150)
 ROW = [(300, 229 + 20 * i) for i in range(6)]	# the list's rows
 SECS = 120	# (long enough not to end before the last action, when the emulator runs fast)
+# the real-world cases (guidelines 1.7; docs/CORPUS.md, make corpus): kind -> the
+# file in build/corpus (or EPLAY_CORPUS) given at the start, its row's words, its
+# length in ms (the position bar's middle checked against it), and whether it
+# is an MP3 (none on an STE)
+CORPUS_KINDS = {
+    "cmp3": ("fugue.mp3", "a real MP3 (Chopin, VBR 48 kHz)", 160800, True),
+    "cmp3h": ("ballade1.mp3", "a long real MP3 (Chopin, 10 min VBR)", 613000, True),
+    "cwav": ("fugue.wav", "a real WAV (CD, 28 MB)", 160800, False),
+    "cwavh": ("fugue24.wav", "a real WAV (48 kHz 24-bit, 46 MB)", 160800, False),
+    "clist": ("chopin.m3u", "a real album's playlist (Chopin)", 276000, True),
+}
 
 # A redraw row (Erez's rule, 4 Nov 2026, the hub's ruling the same day): a
 # redraw of 300 ms or less is drawn whole, no event call between its pieces,
@@ -245,6 +256,20 @@ def session(work, spec, kind):
             return mini_session(r, src)
         elif kind == "url":
             return url_session(r, src)
+        elif kind in CORPUS_KINDS:
+            name, what, r.length_ms, mp3 = CORPUS_KINDS[kind]
+            if mp3 and r.m.name.startswith("STE"):
+                print("SKIP  %s: an STE plays no MP3" % kind)
+                return 0
+            corpus = os.environ.get("EPLAY_CORPUS", os.path.join(TOP, "build", "corpus"))
+            names = [name]
+            if name.endswith(".m3u"):
+                names += [l.strip() for l in open(os.path.join(corpus, name)) if l.strip() and l[0] != "#"]
+            for n in names:
+                if not os.path.exists(os.path.join(corpus, n)):
+                    sys.exit("speed.py %s: %s missing: make corpus first" % (kind, os.path.join(corpus, n)))
+                shutil.copy(os.path.join(corpus, n), os.path.join(r.hd, n.upper()))
+            name = name.upper()
         elif kind == "vgm":
             # a Mega Drive file (the YM2612 on the DSP, its drums from the
             # 68030's tick): EPLAY_SPEED_VGM names one kept outside the repo
@@ -353,11 +378,11 @@ def session(work, spec, kind):
                 print("ok    the 10 s buttons: %+d ms forward, %+d ms back (each with the seconds played between)" % (d1, d2))
         if kind == "vgm":
             print("ok    the position bar's middle went to %d ms (a VGM's own length)" % ms)
-        elif abs(ms - SECS * 500) > SECS * 50:
-            print("FAIL  the position bar's middle went to %d ms, not about %d" % (ms, SECS * 500))
+        elif abs(ms - getattr(r, "length_ms", SECS * 1000) // 2) > getattr(r, "length_ms", SECS * 1000) // 20:
+            print("FAIL  the position bar's middle went to %d ms, not about %d" % (ms, getattr(r, "length_ms", SECS * 1000) // 2))
             rc = 1
         else:
-            print("ok    the position bar's middle went to %d ms (of %d)" % (ms, SECS * 1000))
+            print("ok    the position bar's middle went to %d ms (of %d)" % (ms, getattr(r, "length_ms", SECS * 1000)))
         lines = r.console().split("\n")
         if kind == "mp3":
             log = ""
