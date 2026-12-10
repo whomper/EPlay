@@ -55,6 +55,7 @@
 #include "vgmfile.h"
 #include "vgmplay.h"
 #include "xalloc.h"
+#include "resamp.h"
 
 #define FBUF (64L * 1024)	/* the file's start: what it is, where it starts */
 #define PIECE 32768L		/* the most read at once (guidelines 6.5) */
@@ -152,8 +153,7 @@ static unsigned char cmp_in[CMP_IN];
 static long cmp_at, cmp_n;		/* the file's bytes waiting in cmp_in */
 static short cmp_pcm[1152 * 2];
 static long cmp_rin;			/* the file's rate */
-static unsigned long cmp_step, cmp_pos;	/* Q16: input samples an output sample */
-static short cmp_prev[2];
+static RESAMP cmp_lin;		/* (common's resamp.c: the straight line between samples) */
 #ifdef EPLAY_FB
 /* the FireBee: the DSP's 8-tap filter a sample at a time (mp3rss, its
    sums on the EMAC) in place of the straight line between two samples
@@ -1583,6 +1583,7 @@ static void net_rate(void)
 /* (cmp) ns samples a channel from cmp_pcm (ch channels) into the queue at
    the output's rate, linearly between the file's samples, as 16-bit
    big-endian stereo: the queue's room was checked */
+static short cmp_bounce[2 * 256];	/* (cmp_put: the samples across the queue's end; m up to 255) */
 static void cmp_put(int from, int ns, int ch)
 {
 	long at = q_woff, put = 0;
@@ -1610,22 +1611,39 @@ static void cmp_put(int from, int ns, int ch)
 		return;
 	}
 #endif
-	for (i = from; i < from + ns; i++) {
-		short l = cmp_pcm[i * ch], r = ch == 2 ? cmp_pcm[i * ch + 1] : l;
-		while (cmp_pos < 65536UL) {
-			long f = (long)(cmp_pos >> 1);	/* (Q15: the product stays in 32 bits) */
-			short *o = (short *)(q + at);
-			o[0] = (short)(cmp_prev[0] + (((long)(l - cmp_prev[0]) * f) >> 15));
-			o[1] = (short)(cmp_prev[1] + (((long)(r - cmp_prev[1]) * f) >> 15));
-			at += 4;
-			if (at >= q_size)
-				at = 0;
-			put += 4;
-			cmp_pos += cmp_step;
+	{
+		/* (common's rs_run writes straight into the queue up to its end;
+		   the few samples across the end through cmp_bounce) */
+		const short *in = cmp_pcm + (long)from * ch;
+		long left = ns, m = (long)(65536UL / cmp_lin.step + 1), room, k, n;
+		while (left > 0) {
+			room = (q_size - at) / 4;
+			k = rs_most(&cmp_lin, left) <= room ? left : (room - 1) / m;
+			if (k > 0) {
+				n = rs_run(&cmp_lin, in, k, ch, (short *)(q + at));
+				at += 4 * n;
+				if (at >= q_size)
+					at = 0;
+			} else {
+				k = (long)(sizeof(cmp_bounce) / 4 - 1) / m;
+				if (k > left)
+					k = left;
+				if (k < 1)
+					break;	/* (an input under 200 Hz: never so; not a hang) */
+				n = rs_run(&cmp_lin, in, k, ch, cmp_bounce);
+				for (i = 0; i < n; i++) {
+					short *o = (short *)(q + at);
+					o[0] = cmp_bounce[2 * i];
+					o[1] = cmp_bounce[2 * i + 1];
+					at += 4;
+					if (at >= q_size)
+						at = 0;
+				}
+			}
+			put += 4 * n;
+			in += k * ch;
+			left -= k;
 		}
-		cmp_pos -= 65536UL;
-		cmp_prev[0] = l;
-		cmp_prev[1] = r;
 	}
 	q_woff = at;
 	q_w += put;			/* (last: the tick sees the samples there) */
@@ -1656,7 +1674,7 @@ static void tick_syn(void)
 	int ns;
 	if (lead >= cmp_tick_low || src_done)
 		return;
-	need = (long)((unsigned long)CMP_TICK_N * 65536UL / cmp_step + 8) * 4 + 64;
+	need = (long)((unsigned long)CMP_TICK_N * 65536UL / cmp_lin.step + 8) * 4 + 64;
 	if (q_size - lead < need)
 		return;
 	if (cmp_vgm)
@@ -1705,7 +1723,7 @@ static void cmp_watch(void)
 	if (busy * 10UL > dms * 9UL && q_lead_ms() < 2000) {
 		cmp_rs_cheap = 1;
 		cmp_rs_cheap_at = play_ms();
-		cmp_pos = 65536UL;	/* (the line starts at the next sample: a few dropped, no click) */
+		rs_restart(&cmp_lin);	/* (the line starts at the next sample: a few dropped, no click) */
 		elog("the ColdFire behind (%lu ms of work for %lu ms of sound, the queue %ld ms ahead): the straight "
 		     "line between samples in place of the 8-tap filter for this play", busy, dms, q_lead_ms());
 	}
@@ -1756,7 +1774,7 @@ static void fill_cmp_(unsigned long t0, int ms, int low)
 		MP3OVL_INFO fi;
 		/* (from the step: an 8 kHz MP3 to 49,170 Hz has 6.15 outputs an
 		   input, more than the 49,170 / 22,050 this took until 1.53) */
-		long need = cmp_step ? (long)(1152UL * 65536UL / cmp_step + 8) * 4 + 64 : 1152L * 9 / 4 * 4 + 64;
+		long need = cmp_lin.step ? (long)(1152UL * 65536UL / cmp_lin.step + 8) * 4 + 64 : 1152L * 9 / 4 * 4 + 64;
 		if (room < need)
 			break;
 		must = 0;
@@ -2202,8 +2220,6 @@ int play_open(const char *path, char *err, int n)
 			fmt.rate = rate = get_cookie(0x5F435055L) < 40 && !snd_fdi && !snd_ext_rate ? 24585L : 44100L;
 			cmp_rin = rate;
 			cmp_at = cmp_n = 0;
-			cmp_pos = 65536UL;
-			cmp_prev[0] = cmp_prev[1] = 0;
 			CMP_RS_RESET();
 			cmp_skip = 0;
 			cmp_keep = -1;
@@ -2253,8 +2269,6 @@ int play_open(const char *path, char *err, int n)
 			fmt.rate = rate = vp_cpu_rate();
 			cmp_rin = rate;
 			cmp_at = cmp_n = 0;
-			cmp_pos = 65536UL;
-			cmp_prev[0] = cmp_prev[1] = 0;
 			CMP_RS_RESET();
 			cmp_skip = 0;
 			cmp_keep = -1;
@@ -2322,8 +2336,6 @@ int play_open(const char *path, char *err, int n)
 			cmp_at = cmp_n = 0;
 			cmp_skip = 0;
 			cmp_keep = -1;
-			cmp_pos = 0;
-			cmp_prev[0] = cmp_prev[1] = 0;
 			CMP_RS_RESET();
 			fmt.bits = 16;
 			fmt.channels = 2;
@@ -2515,8 +2527,6 @@ int play_open(const char *path, char *err, int n)
 				cmp_rin = rate;
 				cmp_at = cmp_n = 0;
 				cmp_busy_ms = cmp_snd = 0;
-				cmp_pos = 65536UL;
-				cmp_prev[0] = cmp_prev[1] = 0;
 				CMP_RS_RESET();
 				cmp3_reset();
 				cmp_trim(open_has_lt, &open_lt, open_fs, base_ms == 0);
@@ -2655,7 +2665,9 @@ made_ahead:
 #endif
 			/* (an MP3 on the CPU: fill_cmp resamples to the output's
 			   rate, so the queue plays at it as it is) */
-			cmp_step = ((unsigned long)cmp_rin << 16) / (unsigned long)out_rate;
+			rs_init(&cmp_lin, cmp_rin, out_rate);
+			if (CMP_WAV)
+				cmp_lin.pos = 0;	/* (a WAV's line from its first sample, as before: one 0 first) */
 #ifndef EPLAY_ST
 			cmp_tick_low = out_rate * 4 / 5;	/* (200 ms of the queue's 4-byte frames) */
 #endif
