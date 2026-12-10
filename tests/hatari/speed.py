@@ -243,6 +243,8 @@ def session(work, spec, kind):
             return add_session(r, src)
         elif kind == "mini":
             return mini_session(r, src)
+        elif kind == "url":
+            return url_session(r, src)
         elif kind == "vgm":
             # a Mega Drive file (the YM2612 on the DSP, its drums from the
             # 68030's tick): EPLAY_SPEED_VGM names one kept outside the repo
@@ -565,10 +567,38 @@ def mini_session(r, src):
     return rc
 
 
+# Open URL with its last stations shown, opened while a WAV plays: on the
+# STE's 68000 175 to 185 ms, accepted by the owner for this dialog, EPlay's
+# and EVideo's (decided 9 Dec 2026); a stock Falcon's 105 to 110
+URL_STE = 190
+
+
+def url_session(r, src):
+    """File > Open URL... (Shift+Control+O) with three stations in
+    eplay.inf's last stations, while a WAV plays: opened and closed (Undo:
+    Esc empties the field and never closes it) three times"""
+    short = os.path.join(r.work, "short.wav")
+    subprocess.run(["sox", src, short, "trim", "0", "60"], check=True)
+    shutil.copy(short, os.path.join(r.hd, "URL.WAV"))
+    r.write("eplay.inf", "URL1=http://192.168.1.10:8000/one.mp3\r\n"
+            "URL2=https://radio.example.org/two\r\n"
+            "URL3=http://stream.example.net:8080/three\r\n")
+    r.write("TAIL.TXT", "C:\\URL.WAV\n")
+    r.start("C:\\LAUNCH.PRG", ready="EPLAY playing")
+    r.results[-1] = ("started, a WAV playing", "AESSTART", speed.START)
+    dialog = URL_STE if r.m.name.startswith("STE") else speed.DIALOG
+    for i in (1, 2, 3):
+        r.act("Open URL opened (playing) %d" % i, dialog, lambda: r.key("ctrl+shift+o"))
+        if i == 1:
+            r.shot("url-open")
+        r.act("Open URL closed (Undo) %d" % i, speed.WINDOW, lambda: r.key("Undo"))
+    return r.report()
+
+
 def main():
     work = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "/tmp/eplay-speed")
     spec = sys.argv[2] if len(sys.argv) > 2 else "Falcon-4:16"
-    kinds = sys.argv[3:] or ["mp3", "wav", "list", "mini", "add"]	# (and vgm, asked for)
+    kinds = sys.argv[3:] or ["mp3", "wav", "list", "mini", "add", "url"]	# (and vgm, asked for)
     if spec.startswith("STE") and "mp3" in kinds:
         # (an STE plays no MP3: the session's start never came, 13 Nov 2026)
         print("speed: an STE plays no MP3: the mp3 session left out")
