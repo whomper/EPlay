@@ -488,7 +488,8 @@ The owner's first try, an 8-minute MP3 with the FDI on:
    3) and measured again to be sure. The FDI's driver is asked too (`Sndstatus($DD02)`, `$4711`,
    from `FDI_INIT.PRG` V 1.02). With the Falcon's own clock going to the FDI, whose S/PDIF runs on
    its own clock, the sound can't be right.
-3. **"The DSP stopped answering" after 3 seconds.** Not seen in Hatari, nor in the DSP's test on
+3. **"The DSP stopped answering" after 3 seconds.** Not seen in Hatari then (it has been since: "A DSP
+   that stalls while it plays"), nor in the DSP's test on
    the same kinds of file (VBR with a header frame, CRC, a big ID3v2 tag with a picture, mono,
    MPEG-2). The log now says where it stopped: sending or reading, which word of how many, the
    host port's status, the frame.
@@ -2528,6 +2529,13 @@ connected again; some 4 s for a station, its queue filled first), the FDI's cloc
 first (its figures in the log; a clock gone, the Falcon's own); a second within 20 s stops it as
 before. `STALLAT=ms` (the rigs') takes it as stalled there: the play rig's `stall`, stream_test's
 `stall`.
+
+**Seen in Hatari since (10 Dec 2026):** the same stall, with no FDI and on the Falcon's own clock: the
+DSP had taken every packet and asked for none (host status $06, HF2 0), once in 1.75's gate (lib_test's
+`vbrhead`, at frame 34, where the file's frames go from 64 to 256 kbit/s; the restart came, the rig's
+seconds of sound ended first) and in runs of 1.71, 1.72 and 1.73 (https, a whole file). Eight more runs
+of `vbrhead` and the gate's second didn't show it. So the output's clock pausing isn't its cause; the
+DSP's program or the host port's handshake is where to look, with a Hatari run that shows it.
 
 Its Direct connection (https, TLS.OVL) to the same station: the handshake whole, the request sent,
 the connection closed 30 ms later with no answer, twice; the same request from a computer gets the
