@@ -140,6 +140,8 @@ it plays: **FDI**, **DSP** or **DMA**.
 in the background, a file at a time). A click selects a row; a double click, or Return, plays it.
 Shift+click adds a row to the selection or takes it out, Control+click adds the rows from the last
 one clicked, and **Edit > Select all** (^A) selects them all; Del takes the selected rows out.
+Press a row and drag it to move it in the list: a line between the rows shows where it goes, and
+held above or below the rows shown, the list scrolls. The music goes on meanwhile.
 A right click, or Insert, opens the row's menu (for all the selected rows, when the row is one of them). Make the window taller for more rows; its
 fuller makes it as tall as the screen, and back. Where the AES can (MagiC, XaAES, N.AES), its
 iconifier shows EPlay as its icon, with Playing or Paused under it, while the music goes on.
@@ -148,8 +150,8 @@ it; `EPLAY.INF` keeps its place and height for the next start. The mini player k
 place (it stays as small as it is).
 
 - **File:** Open... (^O) opens **Add files**; Open URL... (Shift+^O) opens a web radio station;
-  Find station... finds one by name, genre, country or language;
-  Save playlist... (^S) writes the list as an `.M3U`, in the same file dialog as Open... (a name
+  Find station... finds one by name, genre, country or language; Library... (Shift+^L) opens the
+  library window (see [The library](#the-library)); Save playlist... (^S) writes the list as an `.M3U`, in the same file dialog as Open... (a name
   to save as, the folders and the playlists there; it asks before replacing a file, and the music
   goes on while it is open); Quit (^Q).
 - **Edit:** Remove from the list (Del), the selected rows; Clear the list keeps only the file that
@@ -165,7 +167,7 @@ place (it stays as small as it is).
   font and the fixed-width fonts NVDI or SpeedoGDOS has; menus, dialogs and everything else stay
   in the system font; `EPLAY.INF` keeps it); Direct connection or Through the Gateway, how a
   station is reached (see **Web radio**); Write a log, `EPLAY.LOG` kept beside EPlay (off until
-  you tick it; Settings' Files page has the same tick).
+  you tick it; `EPLAY.INF` keeps the tick).
 - **Help:** EPlay help (Help), this guide; Keys..., EPlay's keys in a box.
 
 A command that can't act now is greyed, and its key does nothing: Save playlist and Clear the list
@@ -300,8 +302,10 @@ program, keep the podcasts and what was heard of them.
 | Left, Right | 10 seconds back and forward in the file |
 | Shift+Left, Shift+Right | The previous and the next file |
 | Clr Home | Stop |
-| + and - | The volume, 3 dB a press |
+| + and - | Louder and softer, a step of the volume bar (1.5 dB near the top, more lower down) |
 | Up, Down | Select the row above or below |
+| Shift+click | Add a row to the selection, or take it out |
+| ^click | Add the rows up to the one clicked |
 | Return, Enter | Play the selected row |
 | ^A | Select every row |
 | Del | Take the selected rows out of the list |
@@ -313,6 +317,7 @@ program, keep the podcasts and what was heard of them.
 | ^, | Settings |
 | ^Q, ^U | Quit |
 | Help | This guide (without a help viewer: the keys) |
+| Esc, Undo | Stop connecting to a station |
 
 In the library window: Up, Down and Clr Home select a row; Return opens it or adds it, or searches
 when **Find** has new words in it; Esc empties **Find**, else goes back a level; Del stops a
@@ -336,16 +341,16 @@ list and Up or Down):
   keep up with there goes on by itself at 32,780 Hz, up to about 15 kHz; the info line shows the
   rate.
 
-**MIDI files** (on the Playing page too): **Synth**, EPlay's own (the start, where the machine
-has it), or **MIDI port**. A choice the machine hasn't is greyed: the synth in the STE's edition,
-the port on a machine without one.
-
 **ReplayGain** (on the Playing page too) evens out the loudness of the files from the gain their tags give (ReplayGain's
 values, or LAME's own): **Off**; **Track**, each file evened out on its own; **Album**, an album's
 own quiet and loud songs kept; **Auto** (the start), the album's gain while the list plays in
 order and the track's while it is shuffled. A file is made louder only as far as its peak lets it
 go without clipping, and not at all when its tags give no peak; on an STE it is only made
 quieter. A file with no ReplayGain values plays as it is.
+
+**MIDI files** (on the Playing page too): **Synth**, EPlay's own (the start, where the machine
+has it), or **MIDI port**. A choice the machine hasn't is greyed: the synth in the STE's edition,
+the port on a machine without one.
 
 **Library** chooses the music server: **Platform** (None, the start, or Jellyfin), its **Server**
 address (`http://192.168.1.x:8096`), the **User** and the **Password**, then **Sign in**; the line
@@ -359,17 +364,20 @@ system's own file selector (TOS's, or Selectric, FreeMiNT's, MagiC's) instead of
 dialog. It gives one file at a time and shows every file in the folder, and the music pauses while
 it is open.
 
-**Gateway** is the same page as in the other AERA programs. **Direct connection** (ticked, the
-start) is the Options menu's Direct connection, the two kept in step: EPlay reaches stations by
+**Gateway** is the same page as in the other AERA programs. **Direct connection: TLS on this
+Atari** (68020 or better; in the STE's edition **Direct connection** alone; ticked, the start) is
+the Options menu's Direct connection, the two kept in step: EPlay reaches stations by
 itself (with TLS for an https station on a 68020 or better; the STE's edition has no TLS, so it reaches http stations only, and plays them only with a 68060
 or a 68080: see [Web radio](#web-radio)).
 Unticked, stations go **Through the Gateway**, whose **Address** and **Port** are under it: the AERA
 Gateway's. The port is a number from 1 to 65535 (the Gateway's radio service: 8580); left empty it
 is 8580.
 
-A change of Output or of MIDI files takes effect at the next Play. `EPLAY.INF`, beside the program, keeps it with the volume,
-the window's place, the mini player, Shuffle, Repeat, the Add files dialog's folders, the way stations are reached and
-the last ten stations.
+A change of Output or of MIDI files takes effect at the next Play. `EPLAY.INF`, beside the program, keeps
+the settings with the volume, the window's place, the mini player, Shuffle, Repeat, the font, Write a log,
+the Add files dialog's folders, the way stations are reached, the last ten stations and the last
+search, the library window's place and each tab's view, the Performance window, and the library's
+server, user and the key its sign-in gave (never the password).
 
 EPlay holds the DSP only while it plays through it, and gives it back on Pause and Stop. When
 another program has it, an MP3 says so ("The DSP is in use by another program.") and a WAV plays
@@ -400,7 +408,36 @@ at the nearest rate instead.
 - **"There's no network: EPlay needs STinG or MiNTnet."** Web radio needs a TCP/IP stack and a
   network card.
 - **A station stops now and then.** The network fell behind for longer than the three seconds
-  EPlay gathered. With STinG, check the Delay in `STING.CPX` (10 on a Falcon).
+  EPlay gathered. EPlay waits for the station, and the music goes on when it comes again; the
+  info line says whether the station or the computer was behind. With STinG, check the Delay in
+  `STING.CPX` (10 on a Falcon).
+- **"The DSP stopped answering."** The DSP gave no sound for two seconds while EPlay was feeding
+  it: EPlay starts it again where the music was, a short break; a second time within 20 seconds
+  the music stops. Another program may have taken the DSP: close it and press Play.
+- **"The DSP didn't answer."** The DSP didn't take EPlay's decoder, so the file doesn't play.
+  Another program may hold or have left the DSP in use: close it, or start the computer again.
+- **"Another program is using the sound."** or **"EPlay can't play: the sound is in use by
+  another program."** Another program holds the sound system: stop or close it, then press Play.
+- **"There isn't the ST RAM to play."** The sound plays from ST RAM, and too little is left:
+  remove accessories or a RAM disk, or start EPlay before other programs.
+- **"The FDI's driver is there, but no clock came from it."** The FDI's program is loaded but
+  gave no 44.1 or 48 kHz clock: check its cable and its program's settings; `EPLAY.LOG`
+  (Options > Write a log) says what EPlay found.
+- **"The station isn't there (404)."** The address is wrong or the station has moved: find it
+  again with **File > Find station...**.
+- **"The station needs a secure connection: play it through the Gateway."** On an STE, which
+  has no TLS, an https station plays only through the Gateway.
+- **"The Gateway doesn't answer: is its radio service on?"** The Gateway is reached but its
+  radio service isn't: `aera-gateway install radio` on the Gateway's computer.
+- **"The Gateway has no station search: update it."** Find station through the Gateway needs a
+  newer AERA Gateway; or choose **Options > Direct connection**.
+- **"No station found."** Nothing in the directory matches: fewer words, or Any for the genre,
+  country or language.
+- **"The library needs LIBRARY.OVL beside EPlay."** Copy `library.ovl` from EPlay's release
+  beside `eplay.prg`.
+- **"Not signed in to the library: sign in in Settings, Library."** or **"This song is from a
+  library: choose its platform in Settings, Library."** The library's songs play from the
+  server named in **Settings, Library**: choose the platform, then **Sign in**.
 - **`EPLAY.LOG`**, beside the program, once **Options > Write a log** is ticked (off until then:
   EPlay writes nothing to the disk without it), says what EPlay found and did: the external clock and how it
   set the FDI, each file's format and length, how playing ended, how the DSP and the 68030 kept
