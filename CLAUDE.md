@@ -63,7 +63,11 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
   candidate has passed **the regression gate** (Erez, 17 Nov 2026: extra care over regressions, as
   the software has users, so testing across all configurations and no loss of performance; guidelines
   1.2, AERA-Atari a22574e), in this order:
-  1. this repo's checks;
+  1. this repo's checks, and the help file up to date with the candidate (decided 12 Dec 2026;
+     guidelines 1.2, AERA-Atari f2caf18): `docs/GUIDE.md` and `docs/front.json` checked against the
+     program as the candidate has it (every menu item, key, Settings row, `EPLAY.INF` key and alert, in
+     the screen's own words, nothing gone left in), `make help` building it with the candidate's version;
+     the candidate's message to the hub says so, with the commit;
   2. the rigs on the core six of standards/TEST-MATRIX.md ("The regression gate's six", AERA-Atari
      cf6a516) that EPlay runs on, on Erez's TOS images and NVDI (EmuTOS is no evidence for a
      release), each named with describe(): Falcon-4:256 with NVDI, Falcon-4:16, the STE (in place
