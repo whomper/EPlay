@@ -85,7 +85,8 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
 - **Messages to the owner** (decided 12 Dec 2026; the guidelines' "Messages to the owner"): only when a
   milestone is reached (a release out, a phase done, a body of work finished), an analysis has reached its
   conclusion, or Erez has a decision to make. No intermediate steps or progress logs; work between
-  milestones goes to the hub.
+  milestones goes to the hub. A turn that reaches none of these (a rig ended, a message read) ends with no
+  text at all: no "still running" or "nothing needs your decision" line, never the same status twice.
 - **Who decides what** (Erez, 31 Oct 2026; the guidelines' "Who decides what"). Erez's part, put
   to him before the work as a decision with a short context:
   - new programs and ideas, their core capabilities, and how they work with the other programs;
