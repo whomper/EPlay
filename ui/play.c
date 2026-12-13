@@ -3069,6 +3069,14 @@ static void chain_check(void)
 }
 
 
+/* the place the next play_open of a file starts at (the list of the last
+   session: its file where it was left, Erez, 13 Dec 2026); 0 for its start */
+void play_open_at(long ms)
+{
+	seek_ms = ms > 0 ? ms : 0;
+	seek_byte = 0;
+}
+
 int play_seek(long ms, char *err, int n)
 {
 	int was = state == PS_PLAYING, ok;

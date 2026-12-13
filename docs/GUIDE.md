@@ -26,7 +26,7 @@ Both packages hold the same names; the FireBee's are built for its ColdFire.
 Each package's `eplay.prg` names the other package on the wrong machine.
 
 - **Install:** copy `eplay.prg` into a folder of its own, such as `C:\EPLAY\`. It keeps its
-  settings (`EPLAY.INF`), its log (`EPLAY.LOG`, with Options > Write a log ticked), the album art it has unpacked (`cache\`) and any
+  settings (`EPLAY.INF`), the list for the next start (`EPLAY.M3U`), its log (`EPLAY.LOG`, with Options > Write a log ticked), the album art it has unpacked (`cache\`) and any
   `CRASH.LOG` beside itself. Copy `tls.ovl` and `CACERT.PEM` beside it too, for stations at
   https addresses (the FireBee's package has its own `tls.ovl`); on a CT60 or CT63, `tls060.ovl` as
   well.
@@ -34,7 +34,8 @@ Each package's `eplay.prg` names the other package on the wrong machine.
   **Help** in EPlay opens it in EHypView or ST-Guide.
 - **Play something:** start EPlay and choose **File > Open...** (^O), or drop MP3, WAV or AIFF
   (or VGM, VGZ and MIDI) files, a folder or an `.M3U` playlist on EPlay's window or on `eplay.prg`. What you give goes
-  into the list, and the first file plays.
+  into the list, and the first file plays. When EPlay quits it keeps the list, and the next start
+  brings it back (see **The list is kept**, below).
 
 **Needs:** a Falcon030 with TOS 4.0x or EmuTOS, or a TT, and a screen 640 pixels wide or more.
 MP3 needs the Falcon's DSP; WAV and AIFF play on the Falcon's sound DMA, or on the TT's 8-bit DMA
@@ -145,6 +146,14 @@ held above or below the rows shown, the list scrolls. The music goes on meanwhil
 A right click, or Insert, opens the row's menu (for all the selected rows, when the row is one of them). Make the window taller for more rows; its
 fuller makes it as tall as the screen, and back. Where the AES can (MagiC, XaAES, N.AES), its
 iconifier shows EPlay as its icon, with Playing or Paused under it, while the music goes on.
+**The list is kept.** When EPlay quits, it keeps the list in `EPLAY.M3U` beside the program, with
+the file it was on and where in that file. At the next start the list is back, that file's row
+selected and shown, and nothing plays until you press **Play** (Space): the file then carries on
+from where it was left (a station plays live, an episode from where it was heard). Files given at
+the start (dropped on `eplay.prg`, or opened from the desktop) go at the list's end, and the first
+of them plays from its start. To start the next time with an empty list, take every row out
+before quitting (^A, then Del).
+
 The first time, the window opens with six rows of the list, as the mini player's switch gives
 it; `EPLAY.INF` keeps its place and height for the next start. The mini player keeps its own
 place (it stays as small as it is).

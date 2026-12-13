@@ -90,6 +90,8 @@ void settings_set_loadwindow_line(int line);
 int settings_libwindow_open(void);
 void settings_set_libwindow(short x, short y, short w, short h, int open);
 void settings_set_mini(int on);
+int settings_kept(void);		/* the list kept in EPLAY.M3U at the last quit */
+void settings_set_kept(int on);
 
 /* the Add files dialog's folder and its last folders (ADDDIR=, FOLDER1=
    to FOLDER10= in the INF), saved by settings_flush once changed */

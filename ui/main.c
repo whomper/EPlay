@@ -225,6 +225,7 @@ static void keys_box(void)
 		 "\n"
 		 "^O             Open...\n"
 		 "Shift+^O       Open URL...\n"
+		 "Shift+^L       Library...\n"
 		 "^S             Save playlist...\n"
 		 "^,             Settings...\n"
 		 "Help           EPlay help\n"
@@ -689,10 +690,17 @@ static int no_seek(void)
 }
 
 /* the file played: opened (play.c), started; its art the step's (play_file) */
+/* the list of the last session (Erez, 13 Dec 2026): its file, and where
+   in it EPlay was left, for the first Play of it (a file on the disk; a
+   station plays live, an episode keeps its own place) */
+static char resume_path[256];
+static long resume_ms;
+
 static void play_now(const char *f)
 {
 	char err[160];
 	int opened, web;
+	long at = resume_path[0] && !strcmp(f, resume_path) ? resume_ms : 0;
 	char lib_url[1024];
 	int lib = libh_is_line(f);
 	long resume = 0;
@@ -789,8 +797,14 @@ static void play_now(const char *f)
 			elog("a whole file at a web address: %ld bytes, %ld ms%s: a track, gone into by its bytes",
 			     web_bytes, web_ms, e && e->len_ms > 0 ? " (the playlist's)" : " (its size over its bit rate)");
 		}
-	} else
+	} else {
+		if (at > 0)
+			elog("the last session's file, from %ld ms", at);
+		play_open_at(at);	/* (0: its start) */
 		opened = play_open(f, err, sizeof(err));
+		play_open_at(0);
+	}
+	resume_path[0] = 0;	/* (once: any file played after it from its start) */
 	PART("the file opened");
 	web = opened && !lib && surl_is(f);	/* (asked once: a file's start as 1.63's) */
 	if (web && !play_is_live() && web_pic(f)[0])
@@ -1875,12 +1889,132 @@ static const DL_TYPE save_types[] = { { "Playlists", "M3U" }, { "All files", "" 
 static const FP_SPEC save_spec = { "Save the list as a playlist", "Save", "No folder saved in yet", "EPLAY",
 				   save_types, (int)(sizeof(save_types) / sizeof(save_types[0])) };
 
+/* the list written as an M3U at full, paths relative to dir where they are
+   in it; head, if not 0, a line after #EXTM3U. 1 written, 0 the disk full
+   (the file taken away), -1 not made */
+static int list_write(const char *full, const char *dir, const char *head)
+{
+	char buf[4096];
+	long h, n, k;
+	int i, ok = 1;
+	h = Fcreate(full, 0);
+	if (h < 0)
+		return -1;
+	memcpy(buf, M3U_HEAD, sizeof(M3U_HEAD) - 1);
+	n = (long)sizeof(M3U_HEAD) - 1;
+	if (head) {
+		k = (long)strlen(head);
+		memcpy(buf + n, head, (size_t)k);
+		n += k;
+	}
+	for (i = 0; i < list_count() && ok; i++) {
+		ENTRY *t = list_at(i);
+		k = m3u_entry(buf + n, (long)sizeof(buf) - n, t->path, dir, t->read ? t->len_ms / 1000 : -1,
+			      t->artist, t->title);
+		if (k < 0) {
+			/* (full: written, and the entry again) */
+			ok = Fwrite((short)h, n, buf) == n;
+			n = 0;
+			k = m3u_entry(buf, (long)sizeof(buf), t->path, dir, t->read ? t->len_ms / 1000 : -1, t->artist,
+				      t->title);
+			if (k < 0)
+				continue;
+		}
+		n += k;
+	}
+	if (ok && n)
+		ok = Fwrite((short)h, n, buf) == n;
+	Fclose((short)h);
+	if (!ok)
+		Fdelete(full);
+	return ok;
+}
+
+/* the list kept for the next start (Erez, 13 Dec 2026: always, no
+   setting): EPLAY.M3U beside the program, with the row it was on and
+   where in that file (#EPLAY:row,ms); an empty list leaves none */
+#define KEPT_LIST "EPLAY.M3U"
+static void keep_list(void)
+{
+	char full[260], head[48];
+	int row = -1, ok;
+	long ms = 0;
+	snprintf(full, sizeof(full), "%s%s", app_dir(), KEPT_LIST);
+	if (!list_count()) {
+		if (settings_kept())
+			Fdelete(full);
+		settings_set_kept(0);
+		elog("quit: the list empty, none kept");
+		return;
+	}
+	if (list_cur >= 0 && (play_state() == PS_PLAYING || play_paused())) {
+		row = list_cur;
+		if (!play_is_live())
+			ms = play_ms();
+	} else if (list_sel >= 0)
+		row = list_sel;
+	else if (list_cur >= 0)
+		row = list_cur;
+	snprintf(head, sizeof(head), "#EPLAY:%d,%ld\r\n", row, ms > 0 ? ms : 0L);
+	ok = list_write(full, app_dir(), head);
+	settings_set_kept(ok > 0);
+	elog("quit: the list kept in %s: %d files, row %d at %ld ms%s", KEPT_LIST, list_count(), row, ms,
+	     ok > 0 ? "" : ok < 0 ? " (not made)" : " (the disk full: none kept)");
+}
+
+/* the list of the last session back (before files given at the start),
+   its row selected and shown; Play carries on in that file where it was */
+static void restore_list(void)
+{
+	char full[260], head[128];
+	long h, n;
+	int row = -1, first;
+	long ms = 0;
+	if (!settings_kept())
+		return;		/* (none kept: no Fopen, which costs a start on TOS 1.62 60 ms) */
+	snprintf(full, sizeof(full), "%s%s", app_dir(), KEPT_LIST);
+	h = Fopen(full, 0);
+	if (h < 0)
+		return;
+	n = Fread((short)h, (long)sizeof(head) - 1, head);
+	Fclose((short)h);
+	head[n > 0 ? n : 0] = 0;
+	{
+		const char *m = strstr(head, "#EPLAY:");
+		if (m) {
+			row = atoi(m + 7);
+			m = strchr(m, ',');
+			if (m)
+				ms = atol(m + 1);
+		}
+	}
+	first = add_playlist(full);
+	if (first < 0)
+		return;
+	list_unread = 1;
+	sliders();
+	redraw(0, BP_LIST);
+	if (row < 0 || row >= list_count())
+		row = 0;
+	select_row(row);
+	if (ms > 0) {
+		snprintf(resume_path, sizeof(resume_path), "%s", list_at(row)->path);
+		resume_ms = ms;
+	}
+	redraw(0, BP_TEXT);	/* (Play and Next light) */
+	elog("the list of the last session: %d files, row %d, at %ld ms", list_count(), row, ms);
+	{
+		char line[80];
+		snprintf(line, sizeof(line), "EPLAY kept list %d row %d at %ld\n", list_count(), row, ms);
+		nf_debug(line);		/* (the rigs) */
+	}
+}
+
 static void save_playlist(void)
 {
 	static char sdir[FP_PATH], name[FP_NAMEW] = "PLAYLIST.M3U";
-	char full[260], dir[200], *e, buf[4096];
-	long h, n = 0, k;
-	int i, ok = 1, got;
+	char full[260], dir[200], *e;
+	int ok, got;
 	if (!list_count())
 		return;			/* (greyed: menu_update) */
 	if (!sdir[0])
@@ -1900,33 +2034,12 @@ static void save_playlist(void)
 		e[1] = 0;
 	else
 		dir[0] = 0;
-	h = Fcreate(full, 0);
-	if (h < 0) {
+	ok = list_write(full, dir, 0);
+	if (ok < 0) {
 		alert(1, "[3][The playlist couldn't be saved|(%s).][ OK ]", name);
 		return;
 	}
-	memcpy(buf, M3U_HEAD, sizeof(M3U_HEAD) - 1);
-	n = (long)sizeof(M3U_HEAD) - 1;
-	for (i = 0; i < list_count() && ok; i++) {
-		ENTRY *t = list_at(i);
-		k = m3u_entry(buf + n, (long)sizeof(buf) - n, t->path, dir, t->read ? t->len_ms / 1000 : -1,
-			      t->artist, t->title);
-		if (k < 0) {
-			/* (full: written, and the entry again) */
-			ok = Fwrite((short)h, n, buf) == n;
-			n = 0;
-			k = m3u_entry(buf, (long)sizeof(buf), t->path, dir, t->read ? t->len_ms / 1000 : -1, t->artist,
-				      t->title);
-			if (k < 0)
-				continue;
-		}
-		n += k;
-	}
-	if (ok && n)
-		ok = Fwrite((short)h, n, buf) == n;
-	Fclose((short)h);
 	if (!ok) {
-		Fdelete(full);
 		alert(1, "[3][The playlist couldn't be saved|(%s): the disk is full?][ OK ]", name);
 		return;
 	}
@@ -2966,10 +3079,13 @@ int app_main(void)
 		libh_open();
 	if (settings_loadwindow_open())
 		loadw_open();		/* (open at the end before: where it was) */		/* (open at the end before: where it was, Erez, 30 Nov 2026) */
+	restore_list();			/* (the last session's list, before files given now) */
 	{
-		const char *cmd = av_command();	/* started with files */
-		if (*cmd)
+		const char *cmd = av_command();	/* started with files: at its end, the first played */
+		if (*cmd) {
+			resume_path[0] = 0;	/* (the given files from their start) */
 			add_names(cmd, 1);
+		}
 	}
 
 	while (!quit) {
@@ -3001,6 +3117,7 @@ int app_main(void)
 	}
 
 	pod_left(play_ms(), 0);		/* (EPlay left: an episode's place kept) */
+	keep_list();			/* (where it was: before the sound stops) */
 	play_log_stop();
 	play_stop();
 	snd_exit();

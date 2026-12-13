@@ -55,6 +55,7 @@ static long diskkbs;			/* DISKKBS=: the rigs' (read, never written). KB/s: a fil
 static int rigset = -1;			/* RIGSET=: the rigs' (read, never written). The page Settings opens on, then the next at each opening (settings_test.py) */
 static int qlate = 1;			/* QLATE=: the rigs' (read, never written). 1: Normal at the first granule late past the start (3 let a heavy file crackle six times first: Erez, 5 Nov 2026) */
 static int shuffle, shuffle_saved, repeat, repeat_saved;	/* the Play menu's, saved at the end */
+static int klist, klist_saved;	/* EPLAY.M3U written at the last quit (KEPT=) */
 static const char *const rnames[3] = { "OFF", "ALL", "ONE" };
 #define NOUT 3
 static const char *const names[NOUT] = { "AUTO", "FDI", "DSP" };
@@ -312,6 +313,8 @@ void settings_load(void)
 		libacct.kbps = atoi(v);
 	if (inf_get(inf, inf_n, "LIBVIEW", v, sizeof(v)))
 		libacct.views = atoi(v) & 31;
+	if (inf_get(inf, inf_n, "KEPT", v, sizeof(v)))
+		klist = klist_saved = v[0] == '1';
 	if (inf_get(inf, inf_n, "SYSFSEL", v, sizeof(v)))
 		filepick_system = v[0] == '1';
 	if (inf_get(inf, inf_n, "MIDI", v, sizeof(v)))
@@ -522,9 +525,17 @@ static void save_in(void)
 			static const char mnote[] = "; MIDI files: SYNTH for EPlay's own synth, PORT for the MIDI port (Settings)\r\n";
 			static const char snote[] =
 			    "; The synth on the DSP measured too slow on this 68030 by this version (EPlay's own: the MIDI port then)\r\n";
+			static const char knote[] = "; The list kept in EPLAY.M3U for the next start: 1 kept, 0 none\r\n";
 			n = inf_set(inf2, n, "MIDI", mid_names[midi_out], mnote, inf3, INF_MAX);
 			if (n < 0)
 				return;
+			/* (EPLAY.M3U opened at the start only when it is there: a
+			   missing file's Fopen cost the STE's start 60 ms) */
+			n = inf_set(inf3, n, "KEPT", klist ? "1" : "0", knote, inf2, INF_MAX);
+			if (n < 0)
+				return;
+			memcpy(inf3, inf2, (size_t)n);
+			klist_saved = klist;
 			if (gsdslow[0]) {
 				n = inf_set(inf3, n, "GSDSLOW", gsdslow, snote, inf2, INF_MAX);
 				if (n < 0)
@@ -959,8 +970,19 @@ void settings_flush(void)
 	if (volume != volume_saved || mini != mini_saved || memcmp(win, win_saved, sizeof(win)) || memcmp(mwin, mwin_saved, sizeof(mwin)) || recent_dirty ||
 	    memcmp(lwin, lwin_saved, sizeof(lwin)) || memcmp(ldwin, ldwin_saved, sizeof(ldwin)) || memcmp(font_, font_saved, sizeof(font_)) ||
 	    shuffle != shuffle_saved ||
-	    repeat != repeat_saved || gateway != gateway_saved || urls_dirty || gate_dirty)
+	    repeat != repeat_saved || gateway != gateway_saved || urls_dirty || gate_dirty || klist != klist_saved)
 		save();
+}
+
+/* the list kept in EPLAY.M3U at the last quit (Erez, 13 Dec 2026) */
+int settings_kept(void)
+{
+	return klist;
+}
+
+void settings_set_kept(int on)
+{
+	klist = on != 0;
 }
 
 char *settings_add_dir(void)

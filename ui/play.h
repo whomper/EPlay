@@ -17,6 +17,7 @@ void play_start(void);
 /* the file open again from ms on (its first whole MP3 frame there), playing
    on if it played: 0 and why in err if it can't be */
 int play_seek(long ms, char *err, int n);
+void play_open_at(long ms);	/* the next file's play_open from there (0: its start) */
 /* Pause: the sound stopped where it is and the DSP given back (the DSP
    rule); play_resume takes it up there (an MP3 at the frame that played).
    play_paused: 1 between the two */

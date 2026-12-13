@@ -319,6 +319,15 @@ CASES["quit"] = CASES["wav"]
 # same with Write a log ticked (LOG=1): EPLAY.LOG written, the quit's steps
 # in it; quit's own, the log off as it is by default, leaves none
 CASES["quitlog"] = CASES["wav"]
+# the list kept for the next start (Erez, 13 Dec 2026): keptquit plays a
+# 10 s file and quits after 4 s (EPLAY.M3U beside the program, its row and
+# where it was); kept starts with that EPLAY.M3U and no files given (the
+# list back, nothing playing; Space carries on where it was); keptgiven
+# starts with it and the file given (added at the end, played at once).
+# kept_test.py runs the three in turn
+CASES["keptquit"] = ("TONE.WAV", ["-r", "24585", "-c", "2", "-b", "16"], None, 24585, (1000, 1500), 10)
+CASES["kept"] = CASES["keptquit"]
+CASES["keptgiven"] = CASES["keptquit"]
 # (Write a log ticked: EPLAY.LOG on the disk while it plays, its start in it,
 # so a crash keeps it: Erez, 15 Nov 2026; the sound as the wav case's)
 CASES["logasgo"] = CASES["wav"]
@@ -831,6 +840,12 @@ def run(work, case, spec):
             tail = "C:\\MANY\\ALL.M3U"
         else:
             tail = "C:\\MANY\\"
+    if case == "kept":
+        tail = ""			# (no files given: the kept list alone)
+    if os.environ.get("EPLAY_RIG_KEPT") and case in ("kept", "keptgiven"):
+        shutil.copy(os.environ["EPLAY_RIG_KEPT"], os.path.join(hd, "EPLAY.M3U"))	# (kept_test.py's)
+        with open(os.path.join(hd, "eplay.inf"), "a", newline="") as fh:
+            fh.write("KEPT=1\r\n")		# (as the quit that kept it wrote: EPLAY.M3U looked for)
     with open(os.path.join(hd, "TAIL.TXT"), "w") as fh:
         fh.write(tail + "\r\n")
     if case in INFS:
@@ -862,6 +877,28 @@ def run(work, case, spec):
         if not wait_line(log, lambda l: l.startswith("LAUNCH shel_write"), 120):
             return False, m.describe(), "the launcher never ran"
         cmd(fifo, "hatari-shortcut", "recsound")
+        if case == "kept":
+            got = wait_line(log, lambda l: l.startswith(("EPLAY kept list", "EPLAY playing")), 60)
+            if not got or not got.startswith("EPLAY kept list"):
+                return False, m.describe(), "the kept list: %s" % (got or "no line")
+            time.sleep(3)
+            early = [l.strip() for l in open(log, errors="replace") if l.startswith("EPLAY playing")]
+            cmd(fifo, "hatari-event", "keypress", "0x39")	# Space: Play
+            played = wait_line(log, lambda l: l.startswith(("EPLAY playing", "EPLAY refused")), 30)
+            frm = [l.strip()[4:] for l in open(log, errors="replace") if l.startswith("LOG the last session's file")]
+            ms = int(re.findall(r"from (\d+) ms", frm[0])[0]) if frm else 0
+            ok = not early and played and played.startswith("EPLAY playing") and ms >= 3000
+            return ok, m.describe(), "%s; %s; Space: %s; %s" % (
+                got.strip(), "nothing played before Space" if not early else "played by itself: " + early[0],
+                played or "nothing", frm[0] if frm else "not from where it was")
+        if case == "keptgiven":
+            got = wait_line(log, lambda l: l.startswith(("EPLAY kept list", "EPLAY playing")), 60)
+            played = wait_line(log, lambda l: l.startswith(("EPLAY playing", "EPLAY refused")), 30)
+            frm = [l for l in open(log, errors="replace") if l.startswith("LOG the last session's file")]
+            ok = bool(got and got.startswith("EPLAY kept list 1 ") and played and played.startswith("EPLAY playing")
+                      and not frm)
+            return ok, m.describe(), "%s; %s; %s" % ((got or "no kept list").strip(), (played or "nothing played").strip(),
+                                                     "from the start" if not frm else "from the kept place")
         if case == "palkeep":
             pal0 = videl_pens(fifo, log)
         played = wait_line(log, lambda l: l.startswith(("EPLAY playing", "EPLAY refused", "EPLAY no sound")), 60)
@@ -1038,6 +1075,23 @@ def run(work, case, spec):
             got = [l.strip()[4:] for l in open(log, errors="replace")
                    if l.startswith("LOG ") and ("stopped at" in l or "least lead" in l or "VGM" in l)]
             return True, m.describe(), "after %.0f s of the host's clock: %s" % (secs, " | ".join(got))
+        if case == "keptquit":
+            time.sleep(4)
+            cmd(fifo, "hatari-event", "keydown", "0x1d")
+            cmd(fifo, "hatari-event", "keypress", "0x10")	# ^Q
+            cmd(fifo, "hatari-event", "keyup", "0x1d")
+            wait_line(log, lambda l: l.startswith("LOG quit: out of the AES"), 20)
+            time.sleep(1)
+            kf = machines.ci_path(hd, "EPLAY.M3U")
+            text = open(kf, errors="replace").read() if os.path.exists(kf) else ""
+            at = re.findall(r"^#EPLAY:(-?\d+),(\d+)", text, re.M)
+            inff = machines.ci_path(hd, "EPLAY.INF")
+            kept_on = os.path.exists(inff) and "KEPT=1" in open(inff, errors="replace").read()
+            ok = bool(at) and at[0][0] == "0" and int(at[0][1]) >= 3000 and f.upper() in text.upper() and kept_on
+            return ok, m.describe(), "EPLAY.M3U %s" % (("row %s at %s ms, %s" % (at[0][0], at[0][1], f + " in it"
+                                                        if f.upper() in text.upper() else "no " + f)) if at else
+                                                       "written without #EPLAY:" if text else "not written") + \
+                ("; EPLAY.INF: KEPT=1" if kept_on else "; EPLAY.INF without KEPT=1")
         if case in ("quit", "quitlog"):
             cmd(fifo, "hatari-event", "keydown", "0x1d")
             cmd(fifo, "hatari-event", "keypress", "0x10")

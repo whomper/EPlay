@@ -4338,3 +4338,34 @@ EPLAYST.PRG and EPLAYFB.PRG built from the common copy are the same bytes with o
 On the common copy (before the re-pad against 1.70): `make test`, `make fbtest`, play_test on
 Falcon-4:256 with NVDI (52 ok, 11 skipped: Hatari's DMA), the STE (53 ok) and TT:ttmed (53 ok),
 cpu_test (5 ok), and the XBIOS's sound alone on the 68060 Falcons with and without the DSP (12 ok).
+
+## The list kept for the next start (decided 13 Dec 2026)
+
+Erez: when EPlay closes it keeps the list, and the next start carries on from the last session.
+His choices: the list comes back ready, nothing playing until Play; the file it was on carries on
+where it was left; always, no setting; files given at the start go at the list's end and the
+first of them plays.
+
+- **At Quit** (`keep_list`, before the sound stops): the list as an M3U, `EPLAY.M3U` beside the
+  program, written as Save playlist writes one (`list_write`: each file's length and tags, paths
+  relative to EPlay's folder where they are in it, stations and the library's lines as they are),
+  with one line of EPlay's own after `#EXTM3U`: `#EPLAY:row,ms`, the row it was on (the one
+  playing or paused, else the one selected) and where in it (a station: 0). Other players read
+  the file as a playlist and pass the line over. An empty list leaves none (the old one taken away).
+  `EPLAY.INF`'s `KEPT=1` says one was written (`KEPT=0` none): the start opens `EPLAY.M3U` only
+  then, as an Fopen of a file that isn't there cost the STE's start with a WAV 60 ms (1,410 ->
+  1,470) and Falcon-4:16's 20 (630 -> 650), in every pair against 1.75. The key is the same from
+  one quit to the next, so `EPLAY.INF` is still written only when something changed.
+- **At the start** (`restore_list`, before the files given): the playlist read as Open reads one,
+  the row selected and shown, its tags read in the background as ever. Its path and place are
+  kept; the first `play_now` of that path opens it there (`play_open_at`, the place `play_seek`
+  gives `play_open`), and any first play clears them, so a file played after starts from its start.
+  Files given at the start clear them too (they play from their start).
+- **Where the place applies:** a file on the disk (MP3 on the DSP, WAV, AIFF, VGM, MIDI: wherever
+  the position bar goes). A station plays live; a podcast's episode keeps its own place
+  (`PODHEARD.TXT`); a library's song and a web track start from their start.
+- **Tests:** `tests/hatari/kept_test.py` (play_test's keptquit, kept and keptgiven): a 10 s WAV,
+  and where there is a DSP an MP3, quit after 4 s; started again with no files (nothing plays
+  until Space, then from where it was) and with the file given (played at once, from its start).
+- **The pads** made again against 1.75's map (`tools/mkpad.py`): every section at its place
+  there mod 256.
