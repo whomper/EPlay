@@ -366,9 +366,26 @@ int ns_tls(void)
 	return tls_available;
 }
 
+/* the library's own server (Settings: Library): spoken to directly, as
+   its pages are, with the Gateway chosen too; the Gateway takes no
+   address on the home network ("that station is on the home network",
+   its 403), so a Jellyfin song through it never played, nor its album's
+   picture came (sart.c's; 14 Dec 2026) */
+int ns_lib_server(const char *url)
+{
+	const ML_ACCOUNT *a = settings_lib();
+	size_t k = a ? strlen(a->server) : 0;
+	return k > 0 && !strncmp(url, a->server, k) && (url[k] == '/' || url[k] == 0);
+}
+
+static int via_gw(const char *url)
+{
+	return settings_gateway() && !ns_lib_server(url);
+}
+
 static int open_url(const char *url, char *err, int n)
 {
-	int hops, gw = settings_gateway();
+	int hops, gw = via_gw(url);
 	err[0] = 0;
 	if (!ns_net(err, n))
 		return 0;
@@ -400,7 +417,7 @@ int ns_open(const char *url, char *err, int n)
 	snprintf(url_given, sizeof(url_given), "%s", url);
 	got_from = 0;
 	got_total = -1;
-	if (settings_gateway())
+	if (via_gw(url))
 		range_from = 0;		/* (the Gateway's audio is made as it goes: no place in it) */
 	got_asked = range_from > 0;
 	r = open_url(url, err, n);

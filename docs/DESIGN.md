@@ -4369,3 +4369,15 @@ first of them plays.
   until Space, then from where it was) and with the file given (played at once, from its start).
 - **The pads** made again against 1.75's map (`tools/mkpad.py`): every section at its place
   there mod 256.
+
+## A library's songs not through the Gateway (14 Dec 2026, after 1.75)
+
+With Options > Through the Gateway chosen, 1.75 asked every network address of the Gateway's radio
+service, a library's songs too. The Gateway takes no address on the home network (its 403, "that
+station is on the home network"), and a library's server is there, so no Jellyfin song played, and
+no album picture came on the bar. A tester's log showed it. An address on the library's own server
+(Settings: Library, `ns_lib_server` in `ui/netsrc.c`) is now always asked directly, as the library's
+pages always were: the song in `open_url` and `ns_open` (its Range kept), its picture in `sart.c`.
+Stations and episodes still go through the Gateway when it is chosen. `lib_test.py gateway` is the
+case: the play case with the Gateway chosen and a stand-in Gateway that refuses every address; the
+songs play from the stand-in Jellyfin and the Gateway is asked nothing.

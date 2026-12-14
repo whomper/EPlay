@@ -27,6 +27,7 @@
 #include "elog.h"
 #include "busy.h"
 #include "sart.h"
+#include "netsrc.h"
 
 extern const char app_version[];
 
@@ -391,7 +392,7 @@ int sart_step(void)
 	}
 	{
 		const char *q = strchr(want, '?');
-		int gw = settings_gateway();
+		int gw = settings_gateway() && !ns_lib_server(want);	/* (a library's own: directly) */
 		snprintf(what, sizeof(what), "the station's picture %.*s%s", (int)(q ? q - want : (long)strlen(want)) > 100 ? 100 :
 			 (int)(q ? q - want : (long)strlen(want)), want, gw ? " (through the Gateway)" : "");
 		if (gw) {

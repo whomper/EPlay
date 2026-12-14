@@ -79,6 +79,12 @@ Cases:
           stand-in asked at /Users/AuthenticateByName, EPlay says it signed
           in, and OK and Control+Q keep LIBSERVER=http://127.0.0.1:8096 and
           the stand-in's key
+  gateway the play case with Through the Gateway chosen (EPLAY.INF's
+          FALCON=0, GATE and GATEPORT) and a stand-in Gateway that refuses
+          every address as the Gateway's radio service refuses one on the
+          home network (403): the songs go to the library's server directly,
+          the Gateway asked nothing (1.75 sent them through it, and a
+          Jellyfin song never played: 14 Dec 2026)
   resume  the episode heard to 12 s before (PODHEARD.TXT, with its bytes a
           second): its first request asks for its bytes from there, the
           time shown from 12 s; Space pauses, and PODHEARD.TXT then holds
@@ -129,7 +135,7 @@ def key(fifo, code):
 PASSWORD = "rigpass"        # (letters alone: xdotool's "-" came out another key through Hatari)
 PLAY_AT = ("432", "385")
 ROW1_AT = ("200", "122")               # (the window's first row, as it first opens)               # (the library window's Play button, as it first opens)
-CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "episode", "norange", "resume", "pictures", "gallery", "picplay", "web", "longhead", "vbrhead", "vbrnohead", "signin"]
+CASES = ["play", "window", "dblclick", "keep", "seek", "whole", "episode", "norange", "resume", "pictures", "gallery", "picplay", "web", "longhead", "vbrhead", "vbrnohead", "signin", "gateway"]
 UID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 KEY = "f00dfeedf00dfeedf00dfeedf00dfeed"
 ARTIST = "aa00000000000000000000000000000a"
@@ -336,11 +342,48 @@ def fnv(s):
     return h
 
 
+class RefusingGate(threading.Thread):
+    """a stand-in for the Gateway's radio service that refuses every
+    address as it refuses one on the home network, its requests kept"""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.sock = socket.socket()
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(4)
+        self.port = self.sock.getsockname()[1]
+        self.log = []
+        self.start()
+
+    def run(self):
+        while True:
+            try:
+                c, _ = self.sock.accept()
+            except OSError:
+                return
+            with c:
+                c.settimeout(5)
+                try:
+                    self.log.append(c.recv(4096).split(b"\r\n")[0].decode("latin-1"))
+                    body = b"radiogate: that station is on the home network\n"
+                    c.sendall(b"HTTP/1.0 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n"
+                              % len(body) + body)
+                except OSError:
+                    pass
+
+    def stop(self):
+        self.sock.close()
+
+
 def run(work, case, spec):
     w = os.path.join(work, spec.replace(":", "-") + "-" + case)
     longhead = case == "longhead"       # (the window case, every answer's head ~3.9 KB)
     if longhead:
         case = "window"
+    gw = case == "gateway"              # (the play case, Through the Gateway)
+    if gw:
+        case = "play"
     shutil.rmtree(w, ignore_errors=True)
     hd = os.path.join(w, "hd")
     os.makedirs(hd)
@@ -397,6 +440,7 @@ def run(work, case, spec):
         jf.pictures = True
         jf.artists = 12
     jf.start()
+    gate = RefusingGate() if gw else None
     if case == "signin":
         with open(os.path.join(hd, "eplay.inf"), "w", newline="") as fh:
             fh.write("LIBRARY=1\r\nLIBUSER=listener\r\nLIBDEVICE=atari-rig\r\nLOG=1\r\nRIGSET=1\r\n"
@@ -406,7 +450,8 @@ def run(work, case, spec):
         fh.write("LIBRARY=1\r\nLIBSERVER=http://127.0.0.1:%d\r\nLIBUSER=listener\r\nLIBUID=%s\r\nLIBKEY=%s\r\n"
                  "LIBDEVICE=atari-rig\r\nLIBKBPS=192\r\nLOG=1\r\nWINDOW=87,89,472,251\r\n%s\r\n" % (
                      jf.port, UID, KEY, "LIBWINDOW=39,64,400,300,1\r\n" if case == "keep" else
-                     "LIBVIEW=1\r\n" if case == "gallery" else ""))
+                     "LIBVIEW=1\r\n" if case == "gallery" else
+                     "FALCON=0\r\nGATE=127.0.0.1\r\nGATEPORT=%d\r\n" % gate.port if gw else ""))
     ep_url = "http://127.0.0.1:%d/ep.mp3" % jf.port
     if case == "resume":
         with open(os.path.join(hd, "PODHEARD.TXT"), "w", newline="") as fh:
@@ -800,6 +845,9 @@ def run(work, case, spec):
         elif case == "play":
             ok = ok and len(plays) >= 2 and "Song 1" in plays[0] and "Song 2" in plays[1] and \
                 "the song's stream ended" in elog
+            if gw:
+                note += "; the Gateway asked %d time(s)" % len(gate.log)
+                ok = ok and not gate.log
         else:
             bar_pic = [r for r in jf.log if "/Items/%s/Images/Primary" % ALBUM in r and "maxWidth=32&" not in r]
             note += "; the bar's picture %s" % ("asked" if bar_pic else "not asked")
@@ -811,6 +859,8 @@ def run(work, case, spec):
         p.wait()
         m.stop()                        # (its serial bridge: not left to the next case)
         jf.stop()
+        if gate:
+            gate.stop()
         if x:
             x.kill()
 

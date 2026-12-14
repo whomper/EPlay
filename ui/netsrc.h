@@ -54,4 +54,8 @@ const char *ns_picture(int *changed);	/* StreamUrl: a picture's address, or "" *
 const char *ns_title_peek(void);	/* the title now, its change left for ns_title */
 const char *ns_url(void);	/* the station's URL, after any redirect */
 
+/* the URL is the library's own server's (Settings: Library): asked
+   directly, the Gateway chosen or not */
+int ns_lib_server(const char *url);
+
 #endif
