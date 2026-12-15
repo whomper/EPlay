@@ -16,8 +16,6 @@
 static const MP3OVL *ov;
 static void *st;
 
-/* (atari/cpu080.S, by Supexec: where _CPU says 40) */
-long cpu_is080(void);
 
 static int kind = -1, is080;
 
@@ -36,8 +34,9 @@ int cmp3_kind(void)
 	   68080 without an FPU decodes on the CPU too) */
 	if (cpu == 80)
 		is080 = 1;	/* (a V4SA's TOS says 80: its tester's EPLAY.LOG, 1.40) */
-	else if (cpu == 40)
-		is080 = Supexec(cpu_is080) == 1;
+	else
+		is080 = cpu_is_080();	/* (common's probe, on any _CPU of 40 or more: FreeMiNT's
+					   040/060 kernel says 60 for a 68080, 15 Dec 2026) */
 	if (cpu < 60 && !is080)
 		return kind;
 	/* '_FPU': its type in the high word, 0 for none (an LC060 or EC060,

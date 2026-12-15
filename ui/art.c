@@ -694,6 +694,7 @@ void *art_palette(void)
 
 static void decode(void)
 {
+	const char *png_where;
 	PIC *p = 0;
 	int why = 0, kind, rc;
 	long i;
@@ -719,7 +720,7 @@ static void decode(void)
 	t_dec0 = now_ms();
 	t_feed1 = t_gapmax = 0;
 	t_slice = t_dec0;
-	port = dspjpeg_port_jpeg;
+	port = dspjpeg_port;	/* (JPEG, and a PNG's rows: on the DSP since 1.76) */
 	port.put16 = c_put16;
 	port.get16 = c_get16;
 	n_put16 = n_get = 0;
@@ -799,6 +800,7 @@ static void decode(void)
 			rc = 0;
 	}
 	pic_poll = 0;
+	png_where = pic_png_state();	/* (asked while pic_dsp is the port: NULL reads as the 68030) */
 	pic_dsp = 0;		/* (not left to the library's pictures: the DSP may play by then) */
 	busy = 0;
 	if (abandon) {			/* (EPlay quits) */
@@ -815,7 +817,8 @@ static void decode(void)
 	buf = 0;
 	snprintf(note, sizeof(note), "album art: %s, %ld KB, unpacked on the %s: read by %lu ms, its first poll %lu ms "
 		 "later, done %lu ms after (the longest between polls %lu; %ld scan words, %ld MCUs)",
-		 pic_kind_name(kind), (blen + 1023) / 1024, on_dsp ? pic_dsp_state() : CPU_WORD, t_dec0 - t_job,
+		 pic_kind_name(kind), (blen + 1023) / 1024,
+		 on_dsp ? (kind == PIC_PNG ? png_where : pic_dsp_state()) : CPU_WORD, t_dec0 - t_job,
 		 t_feed1 ? t_feed1 - t_dec0 : 0, now_ms() - (t_feed1 ? t_feed1 : t_dec0), t_gapmax, n_put16, n_get);
 	cache_store();
 	st = A_DITHER;

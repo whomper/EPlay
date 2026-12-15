@@ -79,6 +79,11 @@ CASES = {
     "mp3art": ("ART.MP3", ["-r", "32000", "-c", "2", "-b", "16"], ["-b", "128", "-m", "s", "ART",
                                                                  "--tt", "Tone", "--ta", "The rig", "--tl", "Art"],
                32780, (1000, 1500), 6),
+    # the same with a 500 x 500 PNG cover: its rows unfiltered and scaled
+    # on the DSP before the MP3 takes it (common's dsp/png.a56, 1.76)
+    "mp3png": ("ARTPNG.MP3", ["-r", "32000", "-c", "2", "-b", "16"], ["-b", "128", "-m", "s", "ARTPNG",
+                                                                    "--tt", "Tone", "--ta", "The rig", "--tl", "Art"],
+               32780, (1000, 1500), 6),
     # ten seconds at 320 kbit/s: the ring wraps four times, the file
     # buffer (64 KB) is refilled six times across the bit reservoir
     "mp3long": ("LONG.MP3", ["-r", "44100", "-c", "2", "-b", "16"], ["-b", "320", "-m", "s"], 49170,
@@ -490,18 +495,21 @@ def make_file(hd, case):
         subprocess.run(["sox", "-n"] + fmt + [src] + synth + ["gain", "-6"], check=True)
         tag = [] if "XING" in lame else ["-t"]          # (-t: no header frame)
         art = []
-        if "ART" in lame:
+        if "ART" in lame or "ARTPNG" in lame:
             from PIL import Image, ImageFilter
             import random
             random.seed(1)
             img = Image.new("RGB", (500, 500))
             img.putdata([(x * 255 // 499, y * 255 // 499, random.randrange(256))
                          for y in range(500) for x in range(500)])
-            cover = os.path.join(hd, "..", "cover.jpg")
-            img.filter(ImageFilter.GaussianBlur(1)).save(cover, quality=90)
+            cover = os.path.join(hd, "..", "cover.png" if "ARTPNG" in lame else "cover.jpg")
+            if "ARTPNG" in lame:
+                img.filter(ImageFilter.GaussianBlur(1)).save(cover)
+            else:
+                img.filter(ImageFilter.GaussianBlur(1)).save(cover, quality=90)
             art = ["--ti", cover]
         subprocess.run(["lame"] + tag + ["--quiet", "--noreplaygain"] + art +
-                       [a for a in lame if a not in ("XING", "ART")] + [src, out], check=True)
+                       [a for a in lame if a not in ("XING", "ART", "ARTPNG")] + [src, out], check=True)
     else:
         subprocess.run(["sox", "-n"] + fmt + [out] + synth + ["gain", "-6"], check=True)
     if case in RG_TAG:
@@ -998,12 +1006,15 @@ def run(work, case, spec):
                 return True, m.describe(), "the synth too slow here, the MIDI port (skipped): " + slow
         time.sleep(1.5)
         cmd(fifo, "hatari-shortcut", "screenshot")
-        if case == "mp3art":
+        if case in ("mp3art", "mp3png"):
             # (the cover drawn, some 3 s in on a Falcon: a second screenshot,
             # its dither to be seen; 6 s of sound for it, 3 until 1.54)
-            if wait_line(log, lambda l: l.startswith("LOG album art:") and "shown after" in l, 30):
+            al = wait_line(log, lambda l: l.startswith("LOG album art:") and "shown after" in l, 30)
+            if al:
                 time.sleep(0.5)
                 cmd(fifo, "hatari-shortcut", "screenshot")
+            if case == "mp3png" and spec.startswith("Falcon") and not (al and "PNG" in al and "unpacked on the DSP" in al):
+                return False, m.describe(), "the PNG cover: %s" % (al or "never shown")
         if case == "palkeep":
             pal1 = videl_pens(fifo, log)
             if not pal0 or pal0 != pal1:

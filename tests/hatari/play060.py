@@ -36,7 +36,7 @@ machines.MACHINES["Falcon-060lc"] = (
     machines.MACHINES["Falcon-060"][2], machines.MACHINES["Falcon-060"][3])
 
 # a 68040 (an Afterburner040's), the DSP there: _CPU 40, so cmp3.c asks
-# whether it is a 68080 (atari/cpu080.S), which a 68040 refuses; with
+# whether it is a 68080 (common's cpu_is_080), which a 68040 refuses; with
 # MP3CPU=1 its MP3 stays on the DSP all the same
 machines.MACHINES["Falcon-040"] = (
     machines.MACHINES["Falcon-060"][0].replace("68060", "68040"),
