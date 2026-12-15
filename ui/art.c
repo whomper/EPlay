@@ -720,7 +720,7 @@ static void decode(void)
 	t_dec0 = now_ms();
 	t_feed1 = t_gapmax = 0;
 	t_slice = t_dec0;
-	port = dspjpeg_port;	/* (JPEG, and a PNG's rows: on the DSP since 1.76) */
+	port = dspjpeg_port_jpeg;	/* (JPEG only: a PNG's rows on the CPU until common's PNG_PIECE skew is fixed, 15 Dec 2026) */
 	port.put16 = c_put16;
 	port.get16 = c_get16;
 	n_put16 = n_get = 0;

@@ -79,8 +79,8 @@ CASES = {
     "mp3art": ("ART.MP3", ["-r", "32000", "-c", "2", "-b", "16"], ["-b", "128", "-m", "s", "ART",
                                                                  "--tt", "Tone", "--ta", "The rig", "--tl", "Art"],
                32780, (1000, 1500), 6),
-    # the same with a 500 x 500 PNG cover: its rows unfiltered and scaled
-    # on the DSP before the MP3 takes it (common's dsp/png.a56, 1.76)
+    # the same with a 500 x 500 PNG cover (its rows on the CPU; common's
+    # dsp/png.a56 way waits for the PNG_PIECE skew's fix)
     "mp3png": ("ARTPNG.MP3", ["-r", "32000", "-c", "2", "-b", "16"], ["-b", "128", "-m", "s", "ARTPNG",
                                                                     "--tt", "Tone", "--ta", "The rig", "--tl", "Art"],
                32780, (1000, 1500), 6),
@@ -1013,7 +1013,9 @@ def run(work, case, spec):
             if al:
                 time.sleep(0.5)
                 cmd(fifo, "hatari-shortcut", "screenshot")
-            if case == "mp3png" and spec.startswith("Falcon") and not (al and "PNG" in al and "unpacked on the DSP" in al):
+            # (mp3png: the cover drawn; its rows on the CPU in 1.76, the DSP's
+            # way left out until common's PNG_PIECE skew is fixed)
+            if case == "mp3png" and spec.startswith("Falcon") and not (al and "PNG" in al):
                 return False, m.describe(), "the PNG cover: %s" % (al or "never shown")
         if case == "palkeep":
             pal1 = videl_pens(fifo, log)

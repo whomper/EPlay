@@ -270,14 +270,6 @@ $(OBJDIR)/pad_s.o: $(PADSRC) | $(OBJDIR)
 $(OBJDIR)/inflate_fast_s.o: common/atari/inflate_fast.S | $(OBJDIR)
 	$(CC) $(MCPU) -c -o $@ $<
 $(OBJDIR)/inflate.o: CFLAGS += -DINFLATE_ASM
-# a PNG's data unpacked in pieces (inflate_piece, the loop above), its
-# rows then unfiltered and scaled on the DSP where it is free (common
-# fc57725f, 15 Dec 2026)
-$(OBJDIR)/png.o: CFLAGS += -DPNG_PIECE
-# common's popup.c and filepick.c each have a static run(): two sections
-# .text.run, which the pads can't tell apart (tools/mkpad.py); popup's
-# named apart here until common renames it (15 Dec 2026)
-$(OBJDIR)/popup.o: CFLAGS += -Drun=popup_run
 $(OBJDIR)/sting_s.o: common/atari/sting.S | $(OBJDIR)
 	$(CC) $(MCPU) -c -o $@ $<
 
