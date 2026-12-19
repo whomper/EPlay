@@ -183,7 +183,7 @@ A command that can't act now is greyed, and its key does nothing: Save playlist 
 with an empty list, Remove from the list with no row selected, Stop with nothing playing,
 Previous and Next with nothing before or after.
 
-**The Performance window** (View > Performance) shows how much the music takes of the machine, each second. The
+**The Performance window** (View > Performance) shows how much the music takes of the machine, each second (each 5 seconds while another window is on top of it, a look at once when it comes back on top). The
 first meter is the processor's share (68030, 68000 or ColdFire): the time the sound's own work
 takes, feeding the sound and filling the queue, not what other programs or GEM take. On a Falcon
 the second is the DSP's: the MP3 decoder, the resampler (a WAV or AIFF played at the Falcon's own

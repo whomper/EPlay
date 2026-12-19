@@ -229,7 +229,7 @@ def session(work, spec, kind):
         # (an STE: the 68000's edition, make profst, under the same name)
         r.put(os.path.join(TOP, "build", "profst" if r.m.name.startswith("STE") else "prof", "eplay.prg"))
         r.put(os.path.join(HERE, "build", "LAUNCH.PRG"))
-        r.write("eplay.inf", "")		# (the place: Rig.write; a session's own INF replaces it)
+        r.write("eplay.inf", os.environ.get("EPLAY_SPEED_INF", ""))		# (the place: Rig.write; a session's own INF replaces it)
         src = os.path.join(r.work, "src.wav")
         subprocess.run(["sox", "-n", "-r", "44100", "-c", "2", "-b", "16", src, "synth", str(SECS),
                         "sine", "1000", "sine", "1500", "gain", "-6"], check=True)
