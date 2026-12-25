@@ -6,7 +6,7 @@ Your Atari as today's music player: your MP3s, internet radio, your own music se
 in a GEM window, on a Falcon (stock, or accelerated: a DFB1, a CT60 or CT63), a TT, an STE, the
 FireBee or the V4SA. The music plays on steadily while you carry on working.
 
-![EPlay on a Falcon in 256 colours: an album of twelve tracks in the list, the first playing, with its cover, title and artist in the bar](docs/showcase.png)
+![EPlay on a Falcon in 256 colors: an album of twelve tracks in the list, the first playing, with its cover, title and artist in the bar](docs/showcase.png)
 
 ## Highlights
 
@@ -19,7 +19,7 @@ FireBee or the V4SA. The music plays on steadily while you carry on working.
 - **MIDI files with a synth built in.** General MIDI from EPlay's own synth on an accelerated Falcon, a CT60 or CT63, or the FireBee, or sent to the synth on your MIDI port.
 - **Studio-clean through a SoundPool FDI.** Each file goes out bit for bit at its own 44.1 or 48 kHz, as Cubase Audio does.
 
-![EPlay's library on a Falcon in 256 colours: twelve artists from a Jellyfin server as a gallery, each with its cover](docs/gallery.png)
+![EPlay's library on a Falcon in 256 colors: twelve artists from a Jellyfin server as a gallery, each with its cover](docs/gallery.png)
 
 ## Getting started
 
@@ -60,7 +60,7 @@ EPlay is tested on a real Falcon and in daily use there, and on the family's emu
 STE, the TT, a 68060, the FireBee and MiNT, in Hatari, ARAnyM and qemu. `make test` and `make dsptest`
 run on the build machine, the rigs in `tests/hatari/`: see [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
-## Licence
+## License
 
 EPlay is free software: you can redistribute it and/or modify it under
 the terms of the GNU General Public License as published by the Free
@@ -69,7 +69,7 @@ any later version. It is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [COPYING](COPYING).
 
-Copyright (C) 2026 AERA | Erez Yaary. What it includes under other licences is in `NOTICES.TXT`.
+Copyright (C) 2026 AERA | Erez Yaary. What it includes under other licenses is in `NOTICES.TXT`.
 
 ---
 

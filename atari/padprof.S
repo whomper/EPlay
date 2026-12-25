@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-2.0-or-later
 | Copyright (C) 2026 AERA | Erez Yaary
 | pad.S - written by tools/mkpad.py against this commit's build/atari/eplay.map (the profiling build at the shipped layout): do not edit.
-| 730 pads, 125736 bytes, each section at its place there, mod the 68030's
+| 730 pads, 125740 bytes, each section at its place there, mod the 68030's
 | 256-byte caches (the 68030's build alone; the Makefile keeps each one)
 	.section ".text.!","ax"
 	.globl ep_pad_0
@@ -1870,7 +1870,7 @@ ep_pad_465:
 	.section ".rodata.redraw_in.str1.1!","a"
 	.globl ep_pad_466
 ep_pad_466:
-	.space 229
+	.space 233
 	.section ".rodata.rev8!","a"
 	.globl ep_pad_467
 ep_pad_467:

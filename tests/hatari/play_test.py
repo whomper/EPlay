@@ -336,7 +336,7 @@ CASES["keptgiven"] = CASES["keptquit"]
 # (Write a log ticked: EPLAY.LOG on the disk while it plays, its start in it,
 # so a crash keeps it: Erez, 15 Nov 2026; the sound as the wav case's)
 CASES["logasgo"] = CASES["wav"]
-QUIT_STEPS = ("the sound stopped", "settings saved", "the window closed", "colours, menu bar and VDI given back",
+QUIT_STEPS = ("the sound stopped", "settings saved", "the window closed", "colors, menu bar and VDI given back",
               "crash catcher off", "out of the AES")
 
 # the level of the middle (RMS), each case's, for wavvol's against wav's

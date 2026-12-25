@@ -1,4 +1,4 @@
-EPlay includes or uses, under their own licences (compatible with the GPL):
+EPlay includes or uses, under their own licenses (compatible with the GPL):
 
 - data/mp3huff.txt and data/mp3window.txt: the Huffman codes and the
   synthesis window of MPEG audio layer III (ISO/IEC 11172-3, Annex B), as
@@ -22,7 +22,7 @@ EPlay includes or uses, under their own licences (compatible with the GPL):
 
 - common/third_party/tjpgd: TJpgDec R0.03, the Tiny JPEG Decompressor,
   Copyright (C) 2021, ChaN, all right reserved (elm-chan.org/fsw/tjpgd/),
-  as the AERA family changed it (its README.txt). Its licence: "The TJpgDec
+  as the AERA family changed it (its README.txt). Its license: "The TJpgDec
   module is a free software and there is NO WARRANTY. No restriction on use.
   You can use, modify and redistribute it for personal, non-profit or
   commercial products UNDER YOUR RESPONSIBILITY. Redistributions of source
@@ -40,7 +40,7 @@ EPlay includes or uses, under their own licences (compatible with the GPL):
 
 - tls.ovl (common/tlsovl/): the AERA family's secure connections, for web
   radio stations at https addresses on a Direct connection. It is made with
-  BearSSL 0.6 by Thomas Pornin (common/third_party/bearssl/, MIT licence:
+  BearSSL 0.6 by Thomas Pornin (common/third_party/bearssl/, MIT license:
   "Permission is hereby granted, free of charge, to any person obtaining a
   copy of this software ... THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
   WARRANTY OF ANY KIND"; the whole text in its LICENSE.txt).

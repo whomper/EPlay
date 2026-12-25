@@ -56,7 +56,7 @@ disk --32 KB reads--> file buffer (TT RAM) --convert, in GEM steps--> ring (ST R
 disk --32 KB reads--> MP3 data (TT RAM) --host interrupt, as the DSP asks--> DSP: decode --> SSI --> matrix --> DAC / FDI
 ```
 
-- The DSP decodes the whole frame: the bitstream and its Huffman codes, dequantising, stereo, the
+- The DSP decodes the whole frame: the bitstream and its Huffman codes, dequantizing, stereo, the
   transform and the synthesis filter, as common's `jpeg.a56` decodes a JPEG's Huffman codes on the
   DSP. The 68030 does no decoding, so a stock Falcon plays as a DFB1 does.
 - The decoded samples leave the DSP through its SSI port, clocked by the codec's clock, and the
@@ -121,7 +121,7 @@ Their DMA sound is 8-bit stereo at 50066, 25033, 12517 Hz (and 6258 on the STE).
   `cpucheck.c` stops it on a 68000 with an alert that names `EPLAYST.PRG`.
 - What the machine can play comes from the `_SND` cookie, not the CPU (a TT has a 68030 too):
   bit 3 the DSP (MP3), bit 2 the Falcon's 16-bit DMA and matrix; bit 1 8-bit DMA alone (TT, STE).
-  Without the DSP, MP3 files show greyed in the playlist: "MP3 needs a Falcon's DSP."
+  Without the DSP, MP3 files show grayed in the playlist: "MP3 needs a Falcon's DSP."
 - To decide when this is built (the guidelines' Speed): what 44.1 kHz stereo costs an 8 MHz STE
   from its disk, and so which rates it plays from a file and which from memory.
 - **3 Nov 2026:** WAV and AIFF of 16 and 24 bits at 44.1 and 48 kHz should play well on the
@@ -129,7 +129,7 @@ Their DMA sound is 8-bit stereo at 50066, 25033, 12517 Hz (and 6258 on the STE).
   50,066 Hz with interpolation and a dither to 8 bits; the STE more simply (the nearest sample at
   50,066, or 25,033 Hz). **The plain ST is left out:** it has no DMA sound, and samples on its YM
   chip would be about 4 bits at 10 to 16 kHz, taking nearly all of the 68000.
-- **7 Nov 2026 (phase 6's decisions):** MP3 files on a TT or STE are shown greyed in the
+- **7 Nov 2026 (phase 6's decisions):** MP3 files on a TT or STE are shown grayed in the
   list with "MP3 needs a Falcon's DSP"; ST low (320 x 200), too narrow for the 56-column window,
   gets a message and EPlay stops; the plain ST stays out.
 
@@ -168,7 +168,7 @@ loop. The volume is the LMC1992's master volume through the Microwire (\$FF8922,
 1.5 dB steps as its 2 dB, 0 dB again at the end; the TT keeps play.c's gain on the samples. On
 Hatari's STE (EmuTOS, mono and medium) the 20 cases pass, a CD's 44.1 kHz at 50,066 Hz with no gap
 and no underrun, the tick some 72 % of the 68000 (24.5 kHz: 55 %). A row EPlay can't play is drawn
-light (VDI effect 2) where there's no grey pen, as in mono and four colours, where the dim pen had
+light (VDI effect 2) where there's no gray pen, as in mono and four colors, where the dim pen had
 been the ground. The machine is common's `STE` (`machines.py`: TOS 1.62 where the owner has it, else
 EmuTOS), sent to the AERA Orchestrator as patch 5.
 
@@ -267,7 +267,7 @@ of 576 samples, 38.3 times a second; the DSP has 16 million instructions a secon
 | inverse transform, window, overlap | 30.4 | 16.7 % |
 
 - The two together, as they would run: **48 %** of the DSP.
-- The rest of the decode (bitstream and Huffman codes, dequantising, stereo, alias reduction, the
+- The rest of the decode (bitstream and Huffman codes, dequantizing, stereo, alias reduction, the
   output) is estimated, not yet measured, at 25 to 35 instructions a sample: **15 to 20 %**.
 - So a plain decoder takes about **65 to 70 %** of a stock Falcon's DSP at 44.1 kHz stereo, at
   any bit rate (the bit rate changes only the Huffman part). Resampling to 49170 Hz, without an
@@ -293,7 +293,7 @@ words, are made by `tools/mkmp3tab.py` from the standard's (`data/`).
   MPEG-2.5 at 11.025, 12 and 8; 16 to 320 kbit/s and VBR; mono, stereo and joint stereo) and
   compares every sample with minimp3. All are within ISO/IEC 11172-4's limits for full accuracy,
   at 0.07 to 0.18 of the RMS limit and 0.05 to 0.28 of the largest error allowed.
-- **Headroom:** the dequantised lines and subband samples are held halved (`MP3_XS` 1). Each step
+- **Headroom:** the dequantized lines and subband samples are held halved (`MP3_XS` 1). Each step
   of headroom doubles the error (3 gave 0.7 of the limit); with 1, nothing is limited inside the
   decoder even for full-scale square waves.
 - **Covered:** mid/side stereo, short blocks, start and stop windows, big values with linbits.
@@ -321,7 +321,7 @@ the same 576 values, and it counts the cycles.
 
 The Huffman part grows with the bit rate (about 26 cycles a bit, mostly the two values' tests,
 signs and calls), so with the plain synthesis filter (31 %) and transform (17 %), and an estimated
-10 % for dequantising, stereo and alias reduction, a 320 kbit/s file would take about 85 % of a
+10 % for dequantizing, stereo and alias reduction, a 320 kbit/s file would take about 85 % of a
 stock Falcon's DSP: too close. The headroom planned above is now needed:
 - the synthesis filter's 32-point transform done fast (about 31 % to 15 %);
 - the 18-point transform done fast, and skipped for all-zero subbands (17 % to under 10 %);
@@ -360,7 +360,7 @@ on Hatari's DSP core.
   comes with its kernel.
 
 **Where 320 kbit/s at 44.1 kHz stands:** Huffman 16 %, synthesis 30 %, the transform about 17 %
-(the bench's; its kernel comes next), dequantising, stereo and alias reduction about 10 %
+(the bench's; its kernel comes next), dequantizing, stereo and alias reduction about 10 %
 (estimated): some 73 % of a stock Falcon's DSP, with the FDI's clock. Resampling to 49,170 Hz
 without it adds about 5 %. 128 kbit/s: about 65 %. Further room, if the rest measures worse: a
 second butterfly in the synthesis DCT (about 2 %), and the transform's zero subbands.
@@ -370,7 +370,7 @@ second butterfly in the synthesis DCT (about 2 %), and the transform's zero subb
 `dsp/mp3.a56` is the whole DSP side: a packet in, a frame's samples out, bit for bit as the model
 (`make dsptest`, `tests/dspmp3`: every sample of every frame of the 20 files compared, and the
 cycles counted on Hatari's DSP core). It holds the scalefactors (MPEG-1 and 2), the Huffman part,
-dequantising, mid/side and intensity stereo, reordering, alias reduction, the transform (long,
+dequantizing, mid/side and intensity stereo, reordering, alias reduction, the transform (long,
 short, start, stop and mixed blocks; subbands that are all zeros skipped) and the synthesis
 filter. The memory map is made by `tools/mkmp3tab.py` (`mp3map.inc` for the DSP, and the load list
 the 68030 will use: 13,800 words of tables, 2,500 of program outside internal P). The hot loops are
@@ -378,7 +378,7 @@ in internal P; the rest runs from P:$7000.
 
 Two changes to the model came with it, neither changing its accuracy: a long block's first 18
 outputs are rounded once with the overlap they are added to (the DSP's `macr`), and the sign of a
-dequantised line and the frequency inversion are put on before the one limit.
+dequantized line and the frequency inversion are put on before the one limit.
 
 **Measured, a 32 MHz DSP (a stock Falcon's):**
 
@@ -392,7 +392,7 @@ dequantised line and the frequency inversion are put on before the one limit.
 | 44.1 kHz stereo, 320 kbit/s | 92 % |
 | full-scale square waves, every granule short blocks | 114 % |
 
-Where the time goes at 320 kbit/s: the synthesis filter 29 %, the transform 17.5 %, dequantising
+Where the time goes at 320 kbit/s: the synthesis filter 29 %, the transform 17.5 %, dequantizing
 15.5 %, the Huffman part 14 %, alias reduction 4 %. About half (the filter, the transform, the
 alias reduction) doesn't depend on the bit rate: 128 kbit/s is already 76 %.
 
@@ -403,10 +403,10 @@ every file bit for bit:
 - internal P (512 words) holds only loops now: the synthesis filter's set-up runs from external
   P and calls its four loops; the transform's 32 subbands are one internal loop with the line,
   overlap and output pointers running on (no per-subband address work); alias reduction,
-  mid/side, the window's two single outputs and the dequantiser's arithmetic moved in;
+  mid/side, the window's two single outputs and the dequantizer's arithmetic moved in;
 - the synthesis DCT has a second butterfly: 384 multiply-accumulates a slot, not 512 (the model
   changed with it; accuracy unchanged, 0.18 of the limit at most);
-- the dequantiser's cache is at internal Y 0, so |v| is its address, and its loop lost three
+- the dequantizer's cache is at internal Y 0, so |v| is its address, and its loop lost three
   instructions.
 
 | Files | Before | Now |
@@ -418,7 +418,7 @@ every file bit for bit:
 | MPEG-2 and 2.5 | 12 to 41 % | 11 to 38 % |
 | full-scale square waves, all short blocks | 114 % | 111 % |
 
-At 320 kbit/s: the synthesis filter 29 %, the transform 19 %, dequantising 17 %, the Huffman part
+At 320 kbit/s: the synthesis filter 29 %, the transform 19 %, dequantizing 17 %, the Huffman part
 17 % (43 % of it from external P: count1 and the linbits' slow path), alias reduction 3 %. The
 filter and the transform are at the floor of their form (their time is multiply-accumulates).
 What is left, a few percent: count1 and the short blocks' transform in internal P (it is full),
@@ -436,7 +436,7 @@ keys and MiNT/MagiC; 6 the TT and STE; then 1.0. Release numbers count releases,
 `EPLAY.PRG` plays a WAV, an AIFF or an MP3 given on its command line (the desktop's way) or from
 File > Open…, in one small window (the file, its format, the output, the time; Open, Play, Stop).
 Checked in Hatari (`tests/hatari/play_test.py`, `Falcon` and `Falcon-4`, EmuTOS): Hatari's sound
-recorded and analysed: the tone the file holds at the pitch the output rate gives, both
+recorded and analyzed: the tone the file holds at the pitch the output rate gives, both
 channels, no gap, the length, silence after the end, and no underrun counted by the tick. Ten
 cases: a WAV, an AIFF, a short and a long MP3 (320 kbit/s, ten seconds: the ring and the queue
 round several times), and the file selector held open 5 s while an MP3 plays. All pass.
@@ -680,7 +680,7 @@ one the machine has.
   Falcon, else the 68030), or one of the three; only what the machine has is offered. In
   EPLAY.INF. **As built (2 Nov 2026):** Options > Settings... (^,), one page: one sentence
   on what Output is ("Output: how EPlay plays the music."), then the four choices, Auto, FDI, DSP
-  and 68030, as radio buttons with no notes. A choice the machine hasn't is greyed (the 68030
+  and 68030, as radio buttons with no notes. A choice the machine hasn't is grayed (the 68030
   until its decoder is in). A change takes effect at the next Play; what plays goes on as it is.
   An FDI chosen and its driver not loaded this time plays Auto and stays chosen. **Volume is not
   a setting** (decided): it is the player's, a control in its window (phase 3), so 0 dB until then.
@@ -823,7 +823,7 @@ Three logs:
   it to pass (13 ms), and a granule plays twice. Hatari's DSP doesn't show it (it runs faster
   than its cycles), so the cycle counts are the measure. Where the cycles go (mix320.mp3 at
   49,170 Hz): the resampler 12 %; the synthesis filter's DCT 11 % and its window 10 %;
-  dequantising about 15 %; Huffman about 15 %. Next: the DCT in Lee's form (#14), about 8 %.
+  dequantizing about 15 %; Huffman about 15 %. Next: the DCT in Lee's form (#14), about 8 %.
 - **The Analog 8's channel 3** played white noise at full volume while the music played on
   channels 1 and 2, and so did the Falcon's own analog out. Setting one stereo pair (0.8) hadn't
   changed it. The DAC was joined to the DSP on the FDI's clock, which it doesn't run on. On the
@@ -988,7 +988,7 @@ slots of 32 a second:
 | Falcon in Hatari (32 MHz, its most) | 1,833 | 150 % |
 | the owner's DFB1 (50 MHz), scaled from 32 | about 2,860 | about 96 % |
 
-The rest of a decoder (Huffman, dequantising, the transform, the DCT) about doubles it. So no
+The rest of a decoder (Huffman, dequantizing, the transform, the DCT) about doubles it. So no
 68030 plays MP3 at High, nor at Normal's 15 kHz (two thirds of the rate). Half the rate (16
 subbands, about 11 kHz) halves the window: about 50 % of a DFB1 for it, 150 % of a stock
 Falcon. Mono halves it again. Put to the owner as a decision (the capability is the owner's): every
@@ -1110,8 +1110,8 @@ meters, D Compact bar and list), with album art, and with B's small kbps and kHz
 
 **The window, as chosen:** the window's own parts (name, closer, mover, iconifier, fuller,
 sizer, the info line as the status: "Playing 2 of 6 · 44.1 kHz · FDI"). Its work area:
-- **The bar** across the top, 68 pixels high, dark (`#1d2230` in 256 colours; black in 16
-  colours and mono, its text white):
+- **The bar** across the top, 68 pixels high, dark (`#1d2230` in 256 colors; black in 16
+  colors and mono, its text white):
   - at the left, the **album art**, 56 × 56: the file's own picture (ID3v2's APIC, a JPEG or PNG,
     through common's `pic.c` at that size, dithered to the screen's pens), else EPlay's;
   - the **title** and **artist** (ID3 tags, else the file's name), and under them the small
@@ -1122,11 +1122,11 @@ sizer, the info line as the status: "Playing 2 of 6 · 44.1 kHz · FDI"). Its wo
   - at the right, the **output** label (FDI, DSP or DMA) and the **volume**: a speaker and a
     bar.
 - **The list** under it, with its columns (#, Title, Artist, Album, Time), the playing row in
-  the bar's colours, and the AES's own slider column at the right (5.1).
+  the bar's colors, and the AES's own slider column at the right (5.1).
 - **The small player** (phase 5) is the bar alone, the album art 40 × 40.
 
 Every button in the bar works as 5.8 has it (drawn pressed on the press, its action on the
-release over it). In mono and 16 colours every state shows without colour (5.2): Play/Pause by
+release over it). In mono and 16 colors every state shows without color (5.2): Play/Pause by
 its symbol, Shuffle and Repeat with a bar under them when on, the position and the volume by
 their bars' lengths.
 
@@ -1146,7 +1146,7 @@ their bars' lengths.
 
 **Part 2 as built** (`ui/bar.c`): every shape is the VDI's filled rectangles and lines (a triangle
 or the round button is its rows), so nothing needs a bitmap in ST RAM. Pens 16 to 22 hold the
-bar's colours in 256 colours and more, put back at the end; 16 colours take the nearest of pens 0
+bar's colors in 256 colors and more, put back at the end; 16 colors take the nearest of pens 0
 to 15 with the bar black. The times and the position are drawn each second off the screen
 (common's offdraw) and shown in one step. Until Pause (part 3) the round button plays and stops,
 as Space does; Shuffle, Previous, Next and Repeat are drawn dim. The volume shows 0 dB, as it
@@ -1204,7 +1204,7 @@ columns, one row** (448 pixels):
 - the album art 56 x 56; under the title and artist the KBPS and KHZ labels;
 - in the middle Previous, Play/Pause and Next, the position bar under them with the times beside it;
 - at the right the output (FDI, DSP, DMA) over the speaker and the volume;
-- **Shuffle and Repeat** go to the Play menu (greyed until the playlist, phase 4);
+- **Shuffle and Repeat** go to the Play menu (grayed until the playlist, phase 4);
 - the list's columns #, Title (20), Artist (11), Album (12), Time.
 
 **The volume** is "like the progress bar, click and drag", and + and - too:
@@ -1392,7 +1392,7 @@ DSP some 940 waits a frame (Hatari's DSP: about 6,900 on the same kind of file),
 came late, each a click, then Normal by itself.
 
 Where the time goes (tests/dspmp3, mix320.mp3 resampled to 49,170 Hz: 92.1 % of Hatari's DSP):
-the synthesis window 12 %, the resampler 10 %, dequantising about 16 %, the bits and Huffman codes
+the synthesis window 12 %, the resampler 10 %, dequantizing about 16 %, the bits and Huffman codes
 about 19 %, the synthesis DCT 11 %, the transform (9-point DCTs, windows) about 13 %. Without the
 resampling (the FDI at 44.1 kHz) the same file takes 82 %.
 
@@ -1545,7 +1545,7 @@ the queue's ring and the list both taken).
 1. **Is MP3 possible on a stock Falcon's DSP?** Yes, with room (above): the two heaviest parts
    measured on Hatari's DSP core, the rest estimated. The C model of the whole decoder is done
    (above), MPEG-2 and 2.5 with it, and the whole DSP decoder, `dsp/mp3.a56`, bit for bit and
-   counted (above), with the DSP's last gains: 320 kbit/s at 86 % on a stock Falcon. To decide: the 68030 taking the Huffman part and dequantising where it is fast (the DFB1), a
+   counted (above), with the DSP's last gains: 320 kbit/s at 86 % on a stock Falcon. To decide: the 68030 taking the Huffman part and dequantizing where it is fast (the DFB1), a
    lighter decode of the top subbands when a stock Falcon falls behind, or both.
 2. **The sound core on the Falcon**: the ST RAM ring, the interrupts, the matrix and the external
    clock found and timed; WAV and AIFF playing. Done in phase 1 (above), with MP3 through the DSP
@@ -1690,7 +1690,7 @@ measured first; Ogg unlikely to fit the DSP's memory).
   then. Nothing piles up in memory.
 - **The bar** for a station: the song now playing on the top line (the stream's titles), the
   station's name on the second; "Live" and the time since it started in place of the length; the
-  position bar greyed.
+  position bar grayed.
 
 **The buttons (8 Nov 2026):** from five drawn at the bar's pixels (A as it was, B bare
 symbols, C keys, D a strip, E bare in the accent), **E**: Play/Pause without its disc, the triangle
@@ -1928,7 +1928,7 @@ The YM2612's way: a model, the DSP's arithmetic, the program held to it bit for 
 
 **Done (OPL2, 12 Nov 2026):**
 
-- **The model** (`src/opld.c`, `src/oplfast.c`) written from the chip's documented behaviour, its
+- **The model** (`src/opld.c`, `src/oplfast.c`) written from the chip's documented behavior, its
   timings measured against Nuked-OPL3 as a black box (`tests/opl/compare.py`): the envelope
   clocked each of the chip's samples (clock / 72), a rate R's pattern stepped each 2^(12 - R) of
   them up to R 12, then each one at twice and four times the increments, R 15's decay 4 and its
@@ -2385,7 +2385,7 @@ the DSP is there (Hatari's can't be taken away). The steps, each released when d
    them when `snd_xb` is set at the start), files resampled to 49,170 Hz by the CPU (play.c's
    path for the FireBee, now chosen at run time), a VGM's chips played at their own Falcon rate
    (Devconnect's prescale), Buffptr read in GEM's turn and the tick counting by the 200 Hz clock.
-   No DSP is used then (its programs refuse; Settings' DSP greyed), MP3 decoded by a 68060 with
+   No DSP is used then (its programs refuse; Settings' DSP grayed), MP3 decoded by a 68060 with
    MP3FPU.OVL, a station's MP3 not played yet, a file's AY made on the CPU (no YM2149). The tick's
    MFP Timer A is taken as on the Falcon (a Milan has the MFP). `SNDXBIOS=1` (the rigs') makes it so
    on a Falcon: play_test on Falcon-4:256 (wav, aiff, list, quit; MP3 refused, as on a 68030 with
@@ -2613,7 +2613,7 @@ on the CPU with little load (MxPlay's ColdFire module; AniPlayer on the MCF5474'
   some 52 % of a 66 MHz 68060, 34 % at 100 MHz. So `MP3FPU.OVL` is minimp3 as it is, with
   EPlay's frame parser around it (gapless, ReplayGain, the resampler to the DMA's rates on the
   CPU). `MP3INT.OVL` (the 68LC060 and 68EC060, no FPU) needs a fixed-point decoder, and the
-  68060 has no 32 x 32 → 64 multiply either: its third-party choice (licence first) is still
+  68060 has no 32 x 32 → 64 multiply either: its third-party choice (license first) is still
   open.
 - **VGM on the 68060 too (12 Nov 2026: "make sure to have the VGM player also supported in
   68060").** Two cases:
@@ -2799,7 +2799,7 @@ it in 1.44".
   AES only for a press just outside a 3D button; a turn between a dialog's screen save and its
   drawing; describe() names NVDI on the TT too.
 - **The 10 s buttons' sign smaller** (18 Nov 2026: "too big ... and also the 10 is not
-  centered"): 18x13 on the VGA (was 22x22), 18x9 at low resolution, a 3x5 "10" centred, a gap after
+  centered"): 18x13 on the VGA (was 22x22), 18x9 at low resolution, a 3x5 "10" centerd, a gap after
   the arrowhead. The low resolution's 10 s buttons a pixel wider.
 - **pad.S against 1.47's link map** (every section at 1.47's places mod 256): with the pads against
   1.42's the synced build's WAV start under NVDI was 700 -> 725 ms; against 1.47's, 700.
@@ -2852,12 +2852,12 @@ it in 1.44".
 - **A tester, through the AERA Orchestrator (21 Nov 2026):** the list opened over the desk's whole
   height; they preferred the height the mini player's switch gives, and the place and size kept
   across runs. Decided (21 Nov 2026): the first start (no `WINDOW=` kept) opens at the bar's
-  own height, six rows of the list, centred as the mini player's switch gives it, in place of
+  own height, six rows of the list, centerd as the mini player's switch gives it, in place of
   D39's whole height; and the mini player keeps its own place, `MINIWINDOW=x,y` beside the full
   window's `WINDOW=x,y,w,h` (D43), each kept on the desk at the start and written at the quit
   only when it changed (6.1). Switching between them while EPlay runs keeps the corner where it
   was, as before; each player's place is remembered as it moves. The rigs: `firstrun` (six rows,
-  centred), `miniplace` (a `MINIWINDOW=` past the desk opens at its corner; the quit writes the
+  centerd), `miniplace` (a `MINIWINDOW=` past the desk opens at its corner; the quit writes the
   place, `WINDOW=` left as it was), `place` as before.
 - **The first start still goes through `sized()`** (gate g51b, 21 Nov 2026). The first
   candidate opened the six rows without it; the window was the same on the screen, but the
@@ -2880,7 +2880,7 @@ it in 1.44".
   excused.
 - **The Output DSP crackle stays open.** 8c5bb34c8 put left and right in step once at a
   stream's start, not before each frame; gate g51 then played them swapped in about a third of
-  the DSP runs (Falcon-4:16, the reference configuration, true colour with NVDI), so the per-frame
+  the DSP runs (Falcon-4:16, the reference configuration, true color with NVDI), so the per-frame
   salign was putting a real slip right. Reverted (14069b173): `dsp/mp3.a56` is 1.50's.
 
 ## 1.54: Output DSP's right channel in time (22 Nov 2026)
@@ -3144,32 +3144,32 @@ it in 1.44".
   underrun, and Save paused and went on at the same millisecond. On the CPU path the pop-up is
   judged by EPlay's count, Hatari 2.4's DMA recording a silent track there (`holdnone`'s skip).
 
-## 1.57: 256 colours, the system's palette left as it is (24 Nov 2026)
+## 1.57: 256 colors, the system's palette left as it is (24 Nov 2026)
 
 A tester on a Raven (68060, EmuTOS and MagiC) found that EPlay changed pens 16 to 22 while it ran:
-a desktop picture in 256 colours that uses them came out wrong until EPlay quit. Decided 24 Nov
-2026: in 256 colours EPlay leaves the palette alone. The bar's seven colours (`bar.c`'s `theme`)
+a desktop picture in 256 colors that uses them came out wrong until EPlay quit. Decided 24 Nov
+2026: in 256 colors EPlay leaves the palette alone. The bar's seven colors (`bar.c`'s `theme`)
 are each the nearest of the screen's own 256 pens (pen_nearest's weights), the bar's text not the
-bar's pen, the accent not the bar's or the text's, the track none of those. In true colour the pens are still set (there is no palette there for a picture to lose),
-and put back at the end; in 16 colours and mono nothing changes. The album art never took pens of
+bar's pen, the accent not the bar's or the text's, the track none of those. In true color the pens are still set (there is no palette there for a picture to lose),
+and put back at the end; in 16 colors and mono nothing changes. The album art never took pens of
 its own: it is dithered to the screen's 256.
 
 The rig's `palkeep` reads the Falcon's palette registers for pens 16 to 22 ($FF9840) through
 Hatari's debugger as EPlay starts and again while it plays, and wants them the same: 1.56 fails
-it (EPlay's own blue-greys in the second read), 1.57 passes, with NVDI's palette and TOS's.
+it (EPlay's own blue-grays in the second read), 1.57 passes, with NVDI's palette and TOS's.
 
 The first candidate read all 256 pens and searched them at every start: 32 ms on a stock Falcon
 (the 256 `vq_color` calls 16 ms, the seven searches 16), and the speed pairs against 1.56 showed it
 on every start row of Falcon-4:256 with NVDI (650 -> 685 ms and the like). So the search's answers
 on the standard palettes, TOS 4's (NVDI's the same: pens 255, 0, 253, 80, 254, 250, 254) and
-EmuTOS's (29, 0, 21, 73, 26, 17, 26), are kept in `bar.c` with the colours those pens hold there.
+EmuTOS's (29, 0, 21, 73, 26, 17, 26), are kept in `bar.c` with the colors those pens hold there.
 At the start EPlay reads those six pens (`std_holds`, under a millisecond); while they hold those
-colours it takes them. A picture or a palette of its own that changes any of them has all 256 read
+colors it takes them. A picture or a palette of its own that changes any of them has all 256 read
 into memory taken for the search alone and given back after (a 1.5 KB table kept in the program
 made the starts slower, below) and searched, the
 search now leaving a pen as soon as its sum passes the best (the same answers as before: 200,000
 random palettes compared on the host). A picture that changes other pens but not those six leaves
-the bar in its standard pens, which still hold their colours.
+the bar in its standard pens, which still hold their colors.
 
 The same pairs showed Falcon-4:16's "started, 8 files given" at 680 against 655, and the STE's
 at 1970 against 1960. Rounding the queue down to whole pieces, tried for it, made the queue 16 KB
@@ -3345,7 +3345,7 @@ module on the MIDI port; and it plays on a fast 68060 or 68080 as well as on the
   combines with the GPL's version 3 only). The set was chosen over TimGM6mb (GPL-2, 6 MB), GeneralUser
   GS (30 MB) and FluidR3 (141 MB): it is the only free one that fits a stock Falcon's 4 MB.
 - Looked at first (26 Nov 2026): Softjee's Expand and MidPlay (Falcon, late 1990s, commercial, no
-  licence) both run their sound on the DSP: `Dsp_ExecProg` with a program of their own (Expand 426
+  license) both run their sound on the DSP: `Dsp_ExecProg` with a program of their own (Expand 426
   words of P, MidPlay 318), its SSI transmit interrupt sending the samples to the DAC; MidPlay's GM
   set is 7.1 MB of 8-bit 24,585 Hz samples. Neither's code nor sounds are used.
 
@@ -3759,7 +3759,7 @@ user it was given for: either changed and not signed in again, the key
 is dropped. This Atari's name to the server (LIBDEVICE) is made once, at
 the first sign-in.
 
-Podcasts (Erez, 28 Nov 2026: File > Library... is never greyed, as its
+Podcasts (Erez, 28 Nov 2026: File > Library... is never grayed, as its
 Podcasts tab needs no platform; with Platform: None the window opens on
 it, and the other tabs say to choose one. The tab is one list as the
 others are, not the two panes first drawn): the podcasts subscribed to,
@@ -3893,7 +3893,7 @@ there it falls behind and steps down to a lower rate, as any file the 68000 can'
 with does. A hand-written 68000 loop might double that; it is not done.
 
 
-## The library's pictures beside a station; pictures in true colour (1 Dec 2026)
+## The library's pictures beside a station; pictures in true color (1 Dec 2026)
 
 **A station stuttered as the library window's pictures came in** (reported 1 Dec 2026). 1.65's
 `lp_step` did a row's picture in one go: the fetch with only `busy_idle` in its waits, then
@@ -3909,16 +3909,16 @@ them. Now:
   library's too, while the DSP played.
 
 lib_test's `picplay`: the stand-in's `/live.mp3` sent at the music's own pace after a 3 s burst,
-the library window opened on twelve artists with a colourful 400 x 400 JPEG each. On the reference
+the library window opened on twelve artists with a colorful 400 x 400 JPEG each. On the reference
 Falcon 1.65 had 1,050 gaps in 49 s of the recording; this change none.
 
-**Pictures in the screen's colours at every depth** (Erez, 1 Dec 2026: pictures decoded in the
-screen's colours, 16, 256 or true colour). With 16 or 256 colours the album art and the library's
+**Pictures in the screen's colors at every depth** (Erez, 1 Dec 2026: pictures decoded in the
+screen's colors, 16, 256 or true color). With 16 or 256 colors the album art and the library's
 pictures were already dithered to the palette as it is (`vq_color`, never pens of EPlay's own).
-In true colour only the Falcon's 5-6-5 was right: a screen of 24 or 32 planes was dithered to 256
+In true color only the Falcon's 5-6-5 was right: a screen of 24 or 32 planes was dithered to 256
 pens into a form sized for 16 planes, too small for the pens' blits. `src/scrfmt.c` now puts each
 pixel in the screen's own format:
-- from NVDI's `vq_scrninfo` where it answers (packed pixels, each colour's bit numbers, word 14's
+- from NVDI's `vq_scrninfo` where it answers (packed pixels, each color's bit numbers, word 14's
   bit 7 for Intel's byte order): three tables of a channel's value to its bits in the pixel;
 - else the machine's own: 16 planes 5-6-5, 15 x-5-5-5, 24 R G B, 32 x R G B;
 - the Falcon's 5-6-5 (big-endian, no swap) is a copy of the picture's rows, as before.
@@ -3926,7 +3926,7 @@ The forms are sized by the pixel's bytes, drawn with the screen's planes. `tests
 the defaults and NVDI's layouts (5-6-5 both byte orders, 15 in 16, 24 and 32 bits in other
 orders, an answer out of range) against each format worked out bit by bit. Hatari's screens stop
 at 16 planes, so 24 and 32 are tested there alone; EPLAY.LOG names the format taken
-("the screen: 32 planes, true colour, 4 bytes a pixel, as the VDI's").
+("the screen: 32 planes, true color, 4 bytes a pixel, as the VDI's").
 
 ## The library's gallery (decided 1 Dec 2026)
 
@@ -4209,7 +4209,7 @@ size, its queue 1.67's to the byte (1,835), nor play.c's functions padded back t
 
 A WAV or AIFF at a rate the FDI was set to (44.1 or 48 kHz) was played by the sound DMA on the FDI's
 clock to the DSP port and to the codec (`DAC | EXTOUT`): the port's sound was whole, the Falcon's
-analogue output digital noise, the codec on a clock it can't play on. An MP3 there, and a WAV the DSP
+analog output digital noise, the codec on a clock it can't play on. An MP3 there, and a WAV the DSP
 resamples, had gone to the port alone since 0.9, when the codec on the FDI's clock played white noise
 the same way. One rule now (`atari/sndroute.h`, `snd_to_dac`) for every way of playing: the codec
 on the Falcon's clock, or on an external clock with no FDI's driver (a clock alone, as Cubase Audio
@@ -4218,7 +4218,7 @@ and that every `Devconnect` on the external clock in atari/snd.c goes through it
 measure (its adder off) and the FDI's lines set as Cubase Audio sets them (tests/snd/route.py, which
 fails on 1.68's snd.c). Hatari has no external clock, so no rig plays this path.
 
-**1.69 was not enough** (the owner, 4 Dec 2026: the analogue output still gave noise in FDI mode). The
+**1.69 was not enough** (the owner, 4 Dec 2026: the analog output still gave noise in FDI mode). The
 matrix keeps each destination's source until a `Devconnect` names that destination: sending the sound
 to the port alone left the DAC on the source it had, the DMA from TOS's start or from a play on the
 Falcon's clock, now running on the FDI's. Now `snd_route` (`atari/sndroute.h`) plays every way through
@@ -4244,17 +4244,17 @@ needs saying. The rigs' lines keep the old name ("EPLAY load ...").
 View > Load opened a window of its own (the owner's choices, 3 Dec 2026: its own window, the music
 ready kept in it, its place and whether it is open kept in `EPLAY.INF` as `LOADWINDOW=x,y,open`).
 It shows, each second, the processor's share and, on a Falcon, the DSP's: 25 segments of 4 % each,
-green to 60 %, yellow to 84 %, red beyond, unlit ones dark grey; the figure; the most in the last
+green to 60 %, yellow to 84 %, red beyond, unlit ones dark gray; the figure; the most in the last
 10 s, a segment held lit. Then the music ready ahead, a cyan bar on a scale of 1, 2, 5, 10, 20, 30 s,
 1, 2, 5, 10 min and on, the step at or over the most ahead seen in this play, and no more than the
 queue holds (4 Dec 2026: on the queue's whole, a station's scale read some 500 s and its bar was a
-sliver). One line a row, bold, but the DSP's, whose second line says what it does, in the dark grey pen
-(black under 16 colours) as the footer is, not the VDI's light effect (the owner, 4 Dec 2026) (the owner, 4 Dec
+sliver). One line a row, bold, but the DSP's, whose second line says what it does, in the dark gray pen
+(black under 16 colors) as the footer is, not the VDI's light effect (the owner, 4 Dec 2026) (the owner, 4 Dec
 2026: no "most" figure, no lines under the processor and the music ready, a smaller window). The
 small figures of the scales put the VDI's text height back at once: the list's rows, the bar and
 common's dialogs take it as set (4 Dec 2026, rows drawn in the small size; `load_test` checks the
 height the window leaves, and a 32 kbit/s MP3's scale, the queue minutes long). Under
-16 colours the colours are patterns (half, three quarters, solid; an unlit segment a dot). The look
+16 colors the colors are patterns (half, three quarters, solid; an unlit segment a dot). The look
 is `play_load` once a second from GEM's turn; only the segments and figures that changed are drawn
 again; shut, it costs nothing (the queue's fill is timed only while it is open: two reads of the
 200 Hz clock a turn).

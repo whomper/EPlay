@@ -3140,7 +3140,7 @@ int app_main(void)
 	bar_colours_back();
 	av_exit();
 	v_clsvwk(vdi_h);
-	quit_step("colours, menu bar and VDI given back");
+	quit_step("colors, menu bar and VDI given back");
 	if (back_prg[0] && aes_count() == 1 && !get_cookie(0x4D616758L)) {	/* (MagX: MagiC runs it beside) */
 		/* the program that started EPlay with --back=, started again
 		   once EPlay has ended (TOS's AES runs it after this one), with

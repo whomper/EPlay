@@ -20,7 +20,7 @@ Both packages hold the same names; the FireBee's are built for its ColdFire.
 | `library.ovl` | the library window, loaded only when it opens |
 | `mp3fpu.ovl`, `mp3int.ovl` | MP3 decoded by a 68060 or a 68080 where there's no DSP free, with an FPU or without (the standard package only: the FireBee's program decodes MP3 itself) |
 | `fbprobe.prg` | for FireBee testers: says what the machine's sound can do, in `FBPROBE.TXT` (the FireBee's package only) |
-| `notices.txt` | the licences of the parts EPlay is made with |
+| `notices.txt` | the licenses of the parts EPlay is made with |
 | `icons/` | the desktop icons: `eplay.rsc` (`eplaynv.rsc` under NVDI with its own palette), or `eplay.icn` and `eplaymk.icn` for desktops that take them |
 
 Each package's `eplay.prg` names the other package on the wrong machine.
@@ -127,7 +127,7 @@ EPlay has one window. **The bar** across its top shows what plays: the album art
 DSP, then kept in `cache\`), the title and artist from its tags, its bit rate and rate, and where
 it plays: **FDI**, **DSP** or **DMA**.
 
-- **Play/Pause**, the symbol in the middle (in the accent colour), plays and pauses. The rings
+- **Play/Pause**, the symbol in the middle (in the accent color), plays and pauses. The rings
   with "10" either side of it go 10 seconds back and forward in the file (as Left and Right do),
   and the arrows beyond them go to the previous and next file.
 - **The position bar:** click or drag on it to go to that place in the file.
@@ -179,7 +179,7 @@ place (it stays as small as it is).
   you tick it; `EPLAY.INF` keeps the tick).
 - **Help:** EPlay help (Help), this guide; Keys..., EPlay's keys in a box.
 
-A command that can't act now is greyed, and its key does nothing: Save playlist and Clear the list
+A command that can't act now is grayed, and its key does nothing: Save playlist and Clear the list
 with an empty list, Remove from the list with no row selected, Stop with nothing playing,
 Previous and Next with nothing before or after.
 
@@ -193,7 +193,7 @@ beyond, with the figure beside it, and the most in the last 10 seconds (a segmen
 ready is how far ahead of the sound the music is: the queue for a file or a station, the internal
 synth's notes worked out ahead, on a scale of 1, 2, 5, 10, 20 or 30 seconds or minutes that grows
 to the most it has been in this play; none for a VGM on the YM2149 or MIDI to the MIDI port. On a mono or
-four-colour screen the colours are patterns. A click in the window makes it one line: the processor,
+four-color screen the colors are patterns. A click in the window makes it one line: the processor,
 the DSP and the music ready side by side, without the scales; a click again brings the whole window
 back. The window keeps its place and its form, and if it was open at the end it opens again at the
 next start (`EPLAY.INF`).
@@ -347,7 +347,7 @@ list and Up or Down):
 
 - **Auto:** the FDI if its driver answers, else the DSP.
 - **FDI:** a SoundPool FDI on the DSP port, set to each file's rate (44.1 or 48 kHz), as Cubase
-  Audio does. Through the FDI the music is always whole. Greyed when its driver isn't loaded.
+  Audio does. Through the FDI the music is always whole. Grayed when its driver isn't loaded.
 - **DSP:** the Falcon's own output, at 49,170 Hz without an external clock. An MP3 the DSP can't
   keep up with there goes on by itself at 32,780 Hz, up to about 15 kHz; the info line shows the
   rate.
@@ -360,7 +360,7 @@ go without clipping, and not at all when its tags give no peak; on an STE it is 
 quieter. A file with no ReplayGain values plays as it is.
 
 **MIDI files** (on the Playing page too): **Synth**, EPlay's own (the start, where the machine
-has it), or **MIDI port**. A choice the machine hasn't is greyed: the synth in the STE's edition,
+has it), or **MIDI port**. A choice the machine hasn't is grayed: the synth in the STE's edition,
 the port on a machine without one.
 
 **Library** chooses the music server: **Platform** (None, the start, or Jellyfin), its **Server**
@@ -403,7 +403,7 @@ at the nearest rate instead.
 - **"The list is full: no memory for more files."** The list needs memory left over after NVDI
   and the accessories. EPlay always leaves 40 KB of ST RAM for the AES. A Falcon with TT RAM has
   room for thousands of files.
-- **The FDI is greyed in Settings.** Its driver didn't answer: load the FDI's program at boot.
+- **The FDI is grayed in Settings.** Its driver didn't answer: load the FDI's program at boot.
 - **"The station doesn't answer."** Check the address, and that the network is up (STinG or
   MiNTnet). Through the Gateway: **"The Gateway doesn't answer: is it on?"**
 - **"The station sends AAC: play it through the Gateway."** (or Ogg, or HLS) EPlay plays MP3
@@ -463,7 +463,7 @@ EFTP, EHypView, ClaudeST, EWeb, EUpdate, EPDF and EPlay), which look and behave 
 
 Its MP3 decoder runs on the Falcon's DSP56001, written for EPlay and tested bit for bit against a
 model of its arithmetic, which is held to the MP3 standard's full accuracy. EPlay is free software
-under the GNU General Public License, version 2 or later; `notices.txt` names the licences of the
+under the GNU General Public License, version 2 or later; `notices.txt` names the licenses of the
 parts it is made with.
 
 The source, the releases and the design: github.com/whomper/EPlay

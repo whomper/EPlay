@@ -20,7 +20,7 @@
  *   4. made into the screen's pens (Floyd-Steinberg against the palette as
  *      it is, a few rows a step), then into a small form of the screen's own
  *      kind in ST RAM, a pen at a time (vrt_cpyfm of a 1-plane mask, as
- *      common's About box draws its icon); in true colour as it is.
+ *      common's About box draws its icon); in true color as it is.
  * From then on the art is one vro_cpyfm, cut to the redraw by hand (a
  * raster copy isn't clipped).
  *
@@ -113,7 +113,7 @@ long art_cpu_turns(void)
 	return cpu_turns;
 }
 
-/* a true colour screen's pixel format (scrfmt.h), asked of the VDI once;
+/* a true color screen's pixel format (scrfmt.h), asked of the VDI once;
    0 with 8 planes or fewer, or a depth EPlay can't draw */
 static SCRFMT sf;
 static int sf_made, sf_ok;
@@ -125,10 +125,10 @@ const SCRFMT *art_scrfmt(void)
 		sf_made = 1;
 		sf_ok = scrfmt_set(&sf, planes, has ? info : 0);
 		if (sf_ok)
-			elog("the screen: %d planes, true colour, %d bytes a pixel%s, as %s", planes, sf.bytes,
+			elog("the screen: %d planes, true color, %d bytes a pixel%s, as %s", planes, sf.bytes,
 			     sf.swap ? " (Intel's order)" : "", sf.from);
 		else if (planes > 8)
-			elog("the screen: %d planes, a true colour EPlay doesn't draw pictures in", planes);
+			elog("the screen: %d planes, a true color EPlay doesn't draw pictures in", planes);
 	}
 	return sf_ok ? &sf : 0;
 }
@@ -884,11 +884,11 @@ int art_step(int (*turn)(void))
 			break;			/* (a step of its own) */
 		} else if (st == A_DITHER) {
 			if (planes > 8) {
-				/* (true colour: each pixel in the screen's own format) */
+				/* (true color: each pixel in the screen's own format) */
 				const SCRFMT *f = art_scrfmt();
 				short y;
 				if (!f) {
-					fail("not drawn in this screen's colours");
+					fail("not drawn in this screen's colors");
 					break;
 				}
 				for (y = 0; y < side; y++)

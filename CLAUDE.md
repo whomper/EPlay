@@ -126,7 +126,7 @@ These come from AERA-Atari's repo template and are the same in every app's CLAUD
     things, his messages and words, his machine's settings; nor quoted in a commit message, test name or
     note. A fault he reports becomes a case made from scratch that shows the same thing
 - **README:** keep the section order from the template (Highlights, Getting started, How it reaches the
-  servers, Building, Source, Tests, Licence, family footer). Use British English.
+  servers, Building, Source, Tests, License, family footer). Use US English (guidelines 1.8).
 
 ## EPlay
 
