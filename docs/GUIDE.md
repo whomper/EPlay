@@ -26,7 +26,7 @@ Both packages hold the same names; the FireBee's are built for its ColdFire.
 Each package's `eplay.prg` names the other package on the wrong machine.
 
 - **Install:** copy `eplay.prg` into a folder of its own, such as `C:\EPLAY\`. It keeps its
-  settings (`EPLAY.INF`), the list for the next start (`EPLAY.M3U`), its log (`EPLAY.LOG`, with Options > Write a log ticked), the album art it has unpacked (`cache\`) and any
+  settings (`EPLAY.INF`), the list for the next start (`EPLAY.M3U`), its log (`EPLAY.LOG`, with Options > Write a log checked), the album art it has unpacked (`cache\`) and any
   `CRASH.LOG` beside itself. Copy `tls.ovl` and `CACERT.PEM` beside it too, for stations at
   https addresses (the FireBee's package has its own `tls.ovl`); on a CT60 or CT63, `tls060.ovl` as
   well.
@@ -176,7 +176,7 @@ place (it stays as small as it is).
   font and the fixed-width fonts NVDI or SpeedoGDOS has; menus, dialogs and everything else stay
   in the system font; `EPLAY.INF` keeps it); Direct connection or Through the Gateway, how a
   station is reached (see **Web radio**); Write a log, `EPLAY.LOG` kept beside EPlay (off until
-  you tick it; `EPLAY.INF` keeps the tick).
+  you check it; `EPLAY.INF` keeps the check).
 - **Help:** EPlay help (Help), this guide; Keys..., EPlay's keys in a box.
 
 A command that can't act now is grayed, and its key does nothing: Save playlist and Clear the list
@@ -376,11 +376,11 @@ dialog. It gives one file at a time and shows every file in the folder, and the 
 it is open.
 
 **Gateway** is the same page as in the other AERA programs. **Direct connection: TLS on this
-Atari** (68020 or better; in the STE's edition **Direct connection** alone; ticked, the start) is
+Atari** (68020 or better; in the STE's edition **Direct connection** alone; checked, the start) is
 the Options menu's Direct connection, the two kept in step: EPlay reaches stations by
 itself (with TLS for an https station on a 68020 or better; the STE's edition has no TLS, so it reaches http stations only, and plays them only with a 68060
 or a 68080: see [Web radio](#web-radio)).
-Unticked, stations go **Through the Gateway**, whose **Address** and **Port** are under it: the AERA
+Unchecked, stations go **Through the Gateway**, whose **Address** and **Port** are under it: the AERA
 Gateway's. The port is a number from 1 to 65535 (the Gateway's radio service: 8580); left empty it
 is 8580.
 
@@ -449,7 +449,7 @@ at the nearest rate instead.
 - **"Not signed in to the library: sign in in Settings, Library."** or **"This song is from a
   library: choose its platform in Settings, Library."** The library's songs play from the
   server named in **Settings, Library**: choose the platform, then **Sign in**.
-- **`EPLAY.LOG`**, beside the program, once **Options > Write a log** is ticked (off until then:
+- **`EPLAY.LOG`**, beside the program, once **Options > Write a log** is checked (off until then:
   EPlay writes nothing to the disk without it), says what EPlay found and did: the external clock and how it
   set the FDI, each file's format and length, how playing ended, how the DSP and the 68030 kept
   up, and how each connection to a station went (the secure connection's steps among them). Each

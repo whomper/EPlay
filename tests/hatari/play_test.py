@@ -321,7 +321,7 @@ INFS["miniplace"] = "MINI=1\r\nMINIWINDOW=2000,2000\r\nWINDOW=24,96,480,330\r\n\
 # the catcher hooked over), no CRASH.LOG
 CASES["quit"] = CASES["wav"]
 # (the guidelines' 6.5, Erez 14 Nov 2026: no log without its switch) the
-# same with Write a log ticked (LOG=1): EPLAY.LOG written, the quit's steps
+# same with Write a log checked (LOG=1): EPLAY.LOG written, the quit's steps
 # in it; quit's own, the log off as it is by default, leaves none
 CASES["quitlog"] = CASES["wav"]
 # the list kept for the next start (Erez, 13 Dec 2026): keptquit plays a
@@ -333,7 +333,7 @@ CASES["quitlog"] = CASES["wav"]
 CASES["keptquit"] = ("TONE.WAV", ["-r", "24585", "-c", "2", "-b", "16"], None, 24585, (1000, 1500), 10)
 CASES["kept"] = CASES["keptquit"]
 CASES["keptgiven"] = CASES["keptquit"]
-# (Write a log ticked: EPLAY.LOG on the disk while it plays, its start in it,
+# (Write a log checked: EPLAY.LOG on the disk while it plays, its start in it,
 # so a crash keeps it: Erez, 15 Nov 2026; the sound as the wav case's)
 CASES["logasgo"] = CASES["wav"]
 QUIT_STEPS = ("the sound stopped", "settings saved", "the window closed", "colors, menu bar and VDI given back",

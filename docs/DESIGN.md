@@ -1684,7 +1684,7 @@ measured first; Ogg unlikely to fit the DSP's memory).
   stations to choose from, as Add files' Folders has them; the station goes into the list and
   plays. Station URLs in `.m3u` and `.pls` playlists play too.
 - **The connection:** the Options menu has "Direct connection" and "Through the Gateway", one
-  ticked; the Gateway's address and port in Settings. Direct by default (most stations are plain
+  checked; the Gateway's address and port in Settings. Direct by default (most stations are plain
   HTTP; https on a Direct connection takes TLS.OVL).
 - **Pause** on a live station ends the connection; Play connects again and plays it live from
   then. Nothing piles up in memory.
@@ -2251,14 +2251,14 @@ What EPlay needs beyond common's layer:
 
 ## Write a log (14 Nov 2026; the guidelines' 6.5, AERA-Atari 84aeb6e)
 
-"No log without its switch": EPLAY.LOG is written only with **Options > Write a log** ticked (last
+"No log without its switch": EPLAY.LOG is written only with **Options > Write a log** checked (last
 in Options, after a line; until 3 Dec 2026 also on Settings' Files page, which the guidelines'
-3.1 now keeps out of Settings), `LOG=` in EPLAY.INF, off until ticked. With it off nothing goes to the disk
+3.1 now keeps out of Settings), `LOG=` in EPLAY.INF, off until checked. With it off nothing goes to the disk
 (`elog_switch`: conn.c's file name empty, the lines held since the start dropped, a crash's report
 CRASH.LOG's alone); each line still goes to the emulator's console for the rigs. The status line's
-"see EPLAY.LOG" (the FDI's clock) says "tick Write a log" with it off. The play rig's `quit` (no
+"see EPLAY.LOG" (the FDI's clock) says "check Write a log" with it off. The play rig's `quit` (no
 EPLAY.LOG) and `quitlog` (`LOG=1`: written, the quit's steps in it); the speed rig's MP3 session
-reads the console's lines where there is no file. With it ticked, EPLAY.LOG is written as it goes, each
+reads the console's lines where there is no file. With it checked, EPLAY.LOG is written as it goes, each
 line at once (15 Nov 2026: "if the LOG is only written in the end, when the app crashes there will
 be no log"; a FireBee tester's 1.36 crashed under MiNT and under FireTOS and left neither its lines nor
 CRASH.LOG): common's conn.c from AERA-Atari c9a6896 (one open and one append a line; conn_log_hold holds

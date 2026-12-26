@@ -135,9 +135,9 @@ static int iconified;			/* the window shown as EPlay's icon (WM_ICONIFY) */
 
 static MBAR mb;
 
-/* the Play menu as Shuffle and Repeat are: Shuffle ticked, Repeat's text
+/* the Play menu as Shuffle and Repeat are: Shuffle checked, Repeat's text
    ("Repeat: off", "all", "one": the item's own, the same length) */
-/* the Options menu as the connection is: one of the two ticked */
+/* the Options menu as the connection is: one of the two checked */
 static void conn_menu_shown(void)
 {
 	menu_icheck(mb.tree, mbar_object(&mb, C_DIRECT), !settings_gateway());
@@ -3070,7 +3070,7 @@ int app_main(void)
 					       "An external clock at 48 kHz (the FDI).");
 	else if (snd_fdi)
 		status(settings_log() ? "The FDI's driver is there, but no clock came from it: see EPLAY.LOG." :
-		       "The FDI's driver is there, but no clock came from it: tick Write a log.");
+		       "The FDI's driver is there, but no clock came from it: check Write a log.");
 	else
 		status("No external clock: the Falcon's own rates.");
 	}
